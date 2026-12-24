@@ -27,7 +27,7 @@ xcodebuild build -project apple/Chek.xcodeproj -scheme Chek \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 ```
 
-CI runs this on every pull request, then the unit tests in `apple/ChekTests` on an iPhone simulator:
+CI runs the unit tests in `apple/ChekTests` on every pull request, on an iPhone simulator of its own named "Chek CI" that it leaves running between runs. Building for that simulator is CI's build check, so it doesn't also run the build above unless no simulator can start:
 
 ```sh
 xcodebuild test -project apple/Chek.xcodeproj -scheme Chek \

@@ -19,6 +19,9 @@ jobs:
   ios:
     name: iOS app
     runs-on: ${{ vars.SELF_HOSTED_MAC == 'true' && github.event.pull_request.head.repo.fork != true && fromJSON('["self-hosted","chek-mac"]') || 'xcode-27' }}
+    # Under two minutes on the Mac and ten on GitHub's runners. A stuck run
+    # stops here instead of holding the Mac for GitHub's six-hour limit.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       # Use Xcode 27 wherever it's installed, since the machine's selected
@@ -76,9 +79,54 @@ jobs:
           done
           echo "::error::Packages couldn't be downloaded after 4 tries. GitHub is likely down; re-run the job once it's back."
           exit 1
+      # Unit tests need a simulator to host the app, and starting one took
+      # most of the job. CI keeps a simulator of its own, named so nobody
+      # else picks it, and leaves it running between runs, so a run usually
+      # finds it booted. Building for it is the build check too, so the app
+      # is built once rather than for a generic simulator first.
+      - name: Start CI's simulator
+        id: simulator
+        run: |
+          NAME="Chek CI"
+          UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          name = sys.argv[1]
+          found = [d["udid"] for key, ds in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in key for d in ds if d["name"] == name]
+          print(found[-1] if found else "")
+          ' "$NAME")
+          if [ -z "$UDID" ]; then
+            RUNTIME=$(xcrun simctl list runtimes available --json | python3 -c '
+          import json, sys
+          ios = [r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS"]
+          print(ios[-1] if ios else "")
+          ')
+            TYPE=$(xcrun simctl list devicetypes --json | python3 -c '
+          import json, sys
+          phones = [t["identifier"] for t in json.load(sys.stdin)["devicetypes"] if t["name"].startswith("iPhone") and "Pro" in t["name"] and "Max" not in t["name"]]
+          print(phones[-1] if phones else "")
+          ')
+            if [ -n "$RUNTIME" ] && [ -n "$TYPE" ]; then
+              UDID=$(xcrun simctl create "$NAME" "$TYPE" "$RUNTIME") || UDID=""
+            fi
+          fi
+          if [ -z "$UDID" ] || ! xcrun simctl bootstatus "$UDID" -b; then
+            echo "::warning::No iPhone simulator could be started, so the unit tests will be skipped"
+            exit 0
+          fi
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
       # Packages are already resolved, so building and testing don't go
       # back to the network for them.
+      - name: Build and run unit tests
+        if: steps.simulator.outputs.udid != ''
+        run: >
+          xcodebuild test -project apple/Chek.xcodeproj -scheme Chek
+          -destination 'id=${{ steps.simulator.outputs.udid }}'
+          -disablePackageRepositoryCache
+          -clonedSourcePackagesDirPath "$PACKAGES"
+          -skipPackageUpdates
+          CODE_SIGNING_ALLOWED=NO
       - name: Build for iOS Simulator
+        if: steps.simulator.outputs.udid == ''
         run: >
           xcodebuild build -project apple/Chek.xcodeproj -scheme Chek
           -destination 'generic/platform=iOS Simulator'
@@ -86,31 +134,11 @@ jobs:
           -clonedSourcePackagesDirPath "$PACKAGES"
           -skipPackageUpdates
           CODE_SIGNING_ALLOWED=NO
-      # Unit tests need a simulator to host the app. An iPhone that isn't
-      # booted is preferred, so a simulator someone is using on the
-      # maintainers' Mac isn't taken over.
-      - name: Run unit tests
-        run: |
-          UDID=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = [d for key, ds in json.load(sys.stdin)["devices"].items() if "iOS" in key for d in ds if d["name"].startswith("iPhone")]
-          devices.sort(key=lambda d: d["state"] != "Shutdown")
-          print(devices[0]["udid"] if devices else "")
-          ')
-          if [ -z "$UDID" ]; then
-            echo "::warning::No iPhone simulator is available, so the unit tests were skipped"
-            exit 0
-          fi
-          xcodebuild test -project apple/Chek.xcodeproj -scheme Chek \
-            -destination "id=$UDID" \
-            -disablePackageRepositoryCache \
-            -clonedSourcePackagesDirPath "$PACKAGES" \
-            -skipPackageUpdates \
-            CODE_SIGNING_ALLOWED=NO
 
   web:
     name: Web app
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: web
