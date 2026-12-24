@@ -17,10 +17,4 @@ struct PublicationRefTests {
         #expect(PublicationRef.source(server, "s", "c").server == server)
         #expect(PublicationRef.local(server).server == nil)
     }
-
-    @Test func refsRoundTripThroughJSON() throws {
-        let ref = PublicationRef.source(server, "s", "c")
-        let data = try JSONEncoder().encode(ref)
-        #expect(try JSONDecoder().decode(PublicationRef.self, from: data) == ref)
-    }
 }

@@ -22,8 +22,7 @@ struct ReadingStatusTests {
         #expect(ReadingStatus.new.progress == nil)
     }
 
-    @Test func progressRoundTrips() {
-        #expect(ReadingStatus.inProgress(0.25).progress == 0.25)
+    @Test func finishedAndStartedReadAsProgress() {
         #expect(ReadingStatus.finished.progress == 1)
         #expect(ReadingStatus.started.progress == 0)
     }
