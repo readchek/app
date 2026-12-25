@@ -1,5 +1,7 @@
 package page.chek.app.settings
 
+import androidx.compose.material.icons.outlined.VisibilityOff
+import page.chek.app.reader.hiddenCommenters
 import page.chek.app.shared.forgetPerson
 import page.chek.app.shared.libraryOrder
 import page.chek.app.shared.readableWidth
@@ -74,6 +76,7 @@ fun SettingsScreen() {
     val scope = rememberCoroutineScope()
     var selectedAccount by remember { mutableStateOf<String?>(null) }
     var sampleOpening by remember { mutableStateOf(false) }
+    var showingHidden by remember { mutableStateOf(false) }
     val version = remember { versionDescription(context) }
     val open: (String) -> Unit = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 
@@ -110,6 +113,20 @@ fun SettingsScreen() {
                     }
                 }
             }
+
+            section("Comments")
+            item {
+                val hidden by app.hiddenCommenters.all.collectAsStateWithLifecycle()
+                val count = hidden.values.sumOf { it.size }
+                SettingsRow(
+                    "Hidden Commenters",
+                    icon = Icons.Outlined.VisibilityOff,
+                    onClick = { showingHidden = true },
+                    // A count only when there's someone to count.
+                    trailing = if (count > 0) ({ Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+                )
+            }
+            footer("Comments come from each site and are read-only. To report one, use its menu to open it on its site.")
 
             section("Shared Libraries")
             app.libraryOrder.sorted(accounts, order).forEach { account ->
@@ -172,6 +189,7 @@ fun SettingsScreen() {
         }
     }
 
+    if (showingHidden) HiddenCommentersSheet(onDismiss = { showingHidden = false })
     selectedAccount?.let { id ->
         val account = accounts.firstOrNull { it.id == id }
         if (account == null) selectedAccount = null
