@@ -19,7 +19,11 @@ export function Users() {
   // Grants can name libraries that were deleted since, so only live ones count.
   const access = (user: User) => {
     if (user.role === "admin") return "Every library"
-    const granted = all()?.filter((l) => user.libraryIds.includes(l.id)) ?? []
+    if (all.error) return "Couldn't load libraries"
+    const live = all()
+    // Until libraries answer, say nothing rather than "No libraries yet".
+    if (!live) return ""
+    const granted = live.filter((l) => user.libraryIds.includes(l.id))
     if (granted.length === 0) return "No libraries yet"
     if (granted.length <= 2) return granted.map((l) => l.name).join(" and ")
     return count(granted.length, "library", "libraries")
