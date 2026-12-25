@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,6 +34,9 @@ fun AppearanceSheet(
     isBook: Boolean,
     onChange: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onDismiss: () -> Unit,
+    isPaged: Boolean = true,
+    turnsWithVolumeButtons: Boolean = false,
+    onTurnsWithVolumeButtons: (Boolean) -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -71,8 +75,19 @@ fun AppearanceSheet(
                 Section("Read As", footnote = settings.readingMode.footnote) {
                     Choices(ReaderSettings.ReadingMode.entries, settings.readingMode, { it.label }) { mode -> onChange { it.copy(readingMode = mode) } }
                 }
+                if (settings.readingMode != ReaderSettings.ReadingMode.Webtoon) {
+                    Section("Pages", footnote = settings.spreads.footnote) {
+                        Choices(ReaderSettings.Spreads.entries, settings.spreads, { it.label }) { spreads -> onChange { it.copy(spreads = spreads) } }
+                    }
+                }
                 Section("Background") {
                     Choices(ReaderSettings.BookTheme.entries, settings.theme, { it.label }) { theme -> onChange { it.copy(theme = theme) } }
+                }
+            }
+            if (isPaged) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Turn Pages with Volume Buttons", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = turnsWithVolumeButtons, onCheckedChange = onTurnsWithVolumeButtons)
                 }
             }
             Spacer(Modifier.navigationBarsPadding().padding(bottom = 8.dp))
