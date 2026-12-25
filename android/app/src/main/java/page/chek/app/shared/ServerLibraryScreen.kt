@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.LibraryBooks
+import androidx.compose.material.icons.outlined.NoAccounts
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -46,6 +48,7 @@ import kotlinx.coroutines.launch
 import page.chek.app.LocalApp
 import page.chek.app.data.api.ChekApi
 import page.chek.app.data.api.ChekClient
+import page.chek.app.data.api.ChekError
 import page.chek.app.data.api.search
 import page.chek.app.data.api.series
 import page.chek.app.data.servers.withSession
@@ -127,7 +130,7 @@ fun ServerLibraryScreen(route: Routes.ServerLibrary) {
 @Composable
 private fun SeriesGrid(accountId: String, client: ChekClient?, series: PagedList<ChekApi.Series>) {
     val router = LocalRouter.current
-    PagedOverlay(series, emptyTitle = "No Series", emptyMessage = "There are no series here yet.") {
+    PagedOverlay(series, accountId, emptyTitle = "No Series", emptyMessage = "There are no series here yet.") {
         PullToRefreshBox(isRefreshing = false, onRefresh = { series.reload() }) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(108.dp),
@@ -180,7 +183,7 @@ fun PublicationList(
     val router = LocalRouter.current
     val scope = rememberCoroutineScope()
     val positions by app.progress.positions.collectAsStateWithLifecycle()
-    PagedOverlay(list, emptyTitle, emptyMessage) {
+    PagedOverlay(list, accountId, emptyTitle, emptyMessage) {
         LazyColumn(Modifier.fillMaxSize()) {
             itemsIndexed(list.items, key = { _, it -> it.id }) { index, pub ->
                 LaunchedEffect(index) { list.loadMore(index) }
@@ -196,12 +199,33 @@ fun PublicationList(
     }
 }
 
-/** The loading, failed and empty states every paged screen shares. */
+/**
+ * The loading, failed and empty states every paged screen shares. A
+ * session that ended offers to sign in, and the list loads again once
+ * you have.
+ */
 @Composable
-fun <T> PagedOverlay(list: PagedList<T>, emptyTitle: String, emptyMessage: String, content: @Composable () -> Unit) {
+fun <T> PagedOverlay(list: PagedList<T>, accountId: String, emptyTitle: String, emptyMessage: String, content: @Composable () -> Unit) {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val accounts by app.servers.accounts.collectAsStateWithLifecycle()
+    val signedIn = remember(accounts) { app.servers.isSignedIn(accountId) }
+    LaunchedEffect(signedIn) {
+        if (signedIn && list.phase is PagedPhase.Failed) list.reload()
+    }
     when (val phase = list.phase) {
         PagedPhase.Idle, PagedPhase.Loading -> if (list.items.isEmpty()) LoadingState() else content()
-        is PagedPhase.Failed -> ErrorState(phase.error, onRetry = { list.reload() })
+        is PagedPhase.Failed -> if (phase.error is ChekError.Unauthorized || !signedIn) {
+            EmptyState(
+                title = "Signed Out",
+                message = "Sign in to keep reading.",
+                icon = Icons.Outlined.NoAccounts,
+                actionLabel = "Sign In",
+                onAction = { router.push(Routes.SignIn(accountId)) },
+            )
+        } else {
+            ErrorState(phase.error, onRetry = { list.reload() })
+        }
         PagedPhase.Complete -> if (list.items.isEmpty()) {
             EmptyState(emptyTitle, emptyMessage, icon = Icons.Outlined.LibraryBooks)
         } else content()

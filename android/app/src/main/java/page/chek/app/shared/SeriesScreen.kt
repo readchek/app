@@ -79,7 +79,7 @@ fun SeriesScreen(route: Routes.Series) {
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            PagedOverlay(list, emptyTitle = "Empty Series", emptyMessage = "This series is empty.") {
+            PagedOverlay(list, route.accountId, emptyTitle = "Empty Series", emptyMessage = "This series is empty.") {
                 PullToRefreshBox(isRefreshing = false, onRefresh = { list.reload() }) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         list.items.firstOrNull()?.let { first ->

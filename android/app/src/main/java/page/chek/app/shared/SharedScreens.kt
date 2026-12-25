@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -112,6 +113,9 @@ fun ServerRow(account: ServerAccount, signedIn: Boolean, onEdit: (ServerEdit) ->
                         else -> "${account.userName} · ${hostOf(account)}"
                     },
                 )
+            },
+            trailingContent = {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
             },
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
         )
