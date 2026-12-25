@@ -24,6 +24,8 @@ import page.chek.app.data.api.asChekError
 import page.chek.app.data.api.pages
 import page.chek.app.data.api.progress
 import page.chek.app.data.api.saveProgress
+import page.chek.app.data.api.sourceChapterContent
+import page.chek.app.data.api.sourceImageUrl
 import java.io.File
 import kotlin.math.abs
 
@@ -89,11 +91,11 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     var navigator: ReaderNavigator? = null
     var otherDevice by mutableStateOf<OtherDevicePosition?>(null)
         private set
-    var commentCount by mutableStateOf<Int?>(null)
-        private set
 
     /** Where to open: the saved place here, else where the item says. */
-    var start: Locator? = app.progress.position(item.ref.storageKey)?.locator ?: item.startLocator
+    // A chapter marked finished by hand is saved with an empty href: no real place to open at.
+    var start: Locator? = app.progress.position(item.ref.storageKey)?.locator?.takeIf { it.href.isNotEmpty() }
+        ?: item.startLocator?.takeIf { it.href.isNotEmpty() }
         private set
 
     private val client: ChekClient? = item.ref.serverId?.let { app.servers.client(it) }
@@ -112,11 +114,14 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
             }
         }
         scope.launch { syncFromServer() }
-        val chapter = (item.content as? ReadingContent.SourceChapter)?.chapter
-        if (chapter != null && client != null) {
-            scope.launch { commentCount = runCatching { client.commentCountStub(chapter.source, chapter.chapterId) }.getOrNull() }
-        }
+        comments?.let { scope.launch { it.look() } }
     }
+
+    /** The chapter's comments from its site, for a chapter read from one. */
+    val comments: ChapterComments? = (item.content as? ReadingContent.SourceChapter)?.chapter?.let { ChapterComments(it, app) }
+
+    /** How many comments the chapter has, once known. */
+    val commentCount: Int? get() = comments?.count
 
     private suspend fun open(): OpenedContent = when (val content = item.content) {
         is ReadingContent.LocalFile -> openFile(content.file, content.format.lowercase())
@@ -134,14 +139,25 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         is ReadingContent.SourceChapter -> {
             val client = client ?: throw ChekError.Unauthorized
             val chapter = content.chapter
-            if (item.kind == PublicationKind.Book || item.kind == PublicationKind.Text) {
-                val html = client.sourceContentStub(chapter.source, chapter.chapterId)
-                val file = File(readerCache(), "source-${chapter.chapterId.hashCode()}.html")
-                withContext(Dispatchers.IO) { file.writeText(html) }
-                OpenedContent.Book(file, "html")
-            } else {
-                val pages = client.sourcePagesStub(chapter.source, chapter.chapterId)
-                OpenedContent.Comic(pages.map { authorized(client, it.url) }, chapter.isRightToLeft)
+            // One call says whether the chapter is pages or a file, whatever the site's kind suggested.
+            val answer = client.sourceChapterContent(chapter.source, chapter.chapterId)
+            val pages = answer.pages
+            val file = answer.file
+            when {
+                answer.format == "images" || (file == null && pages != null) -> {
+                    val list = pages.orEmpty()
+                    if (list.isEmpty()) throw ReaderFailure.Damaged
+                    OpenedContent.Comic(list.map { authorized(client, client.sourceImageUrl(it.url).toString()) }, chapter.isRightToLeft)
+                }
+                file != null -> {
+                    val format = when {
+                        answer.format == "pdf" || file.mediaType.contains("pdf") -> "pdf"
+                        else -> "epub"
+                    }
+                    val name = "source-${chapter.serverId.hashCode()}-${chapter.source.hashCode()}-${chapter.chapterId.hashCode()}.$format"
+                    openFile(download(client, client.sourceImageUrl(file.url), name), format)
+                }
+                else -> throw ReaderFailure.Unsupported
             }
         }
     }
@@ -169,10 +185,13 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     private fun readerCache() = File(app.context.cacheDir, "reader").apply { mkdirs() }
 
     /** Server files are read from a copy here, kept until the cache is cleared. */
-    private suspend fun download(client: ChekClient, content: ReadingContent.ServerPublication): File {
-        val file = File(readerCache(), "${content.serverId.hashCode()}-${content.publicationId}.${content.format.lowercase()}")
+    private suspend fun download(client: ChekClient, content: ReadingContent.ServerPublication): File =
+        download(client, client.fileUrl(content.publicationId), "${content.serverId.hashCode()}-${content.publicationId}.${content.format.lowercase()}")
+
+    private suspend fun download(client: ChekClient, url: okhttp3.HttpUrl, name: String): File {
+        val file = File(readerCache(), name)
         if (file.exists() && file.length() > 0) return file
-        val response = client.execute(client.request(client.fileUrl(content.publicationId)).get().build())
+        val response = client.execute(client.request(url).get().build())
         response.use {
             client.check(it)
             withContext(Dispatchers.IO) {

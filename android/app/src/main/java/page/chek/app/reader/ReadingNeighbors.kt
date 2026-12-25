@@ -5,6 +5,9 @@ import page.chek.app.AppContainer
 import page.chek.app.data.api.ChekApi
 import page.chek.app.data.api.publication
 import page.chek.app.data.api.publications
+import page.chek.app.data.api.SourceChapter
+import page.chek.app.data.api.sourceChapters
+import page.chek.app.sources.readingItem
 
 /** What comes before and after: chapters of a site's series, or books of a server series. */
 data class ReadingNeighbors(
@@ -60,21 +63,13 @@ data class ReadingNeighbors(
 
         private suspend fun chapters(app: AppContainer, item: ReadingItem, chapter: SourceChapterRef): ReadingNeighbors {
             val client = app.servers.client(chapter.serverId) ?: return None
-            val list = client.sourceChaptersStub(chapter.source, chapter.seriesId)
-            val index = list.indexOfFirst { it.id == chapter.chapterId }
+            val list = client.sourceChapters(chapter.source, chapter.seriesId)
+            // A chapter opened in another group's release is found by any of its releases.
+            val index = list.indexOfFirst { found -> found.allReleases.any { it.id == chapter.chapterId } }
             if (index < 0) return None
-            fun neighbor(found: SourceChapterStub?): ReadingItem? = found?.let {
-                val next = chapter.copy(chapterId = it.id, chapterTitle = it.title)
-                ReadingItem(
-                    ref = next.ref,
-                    title = it.title,
-                    subtitle = chapter.seriesTitle,
-                    kind = item.kind,
-                    content = ReadingContent.SourceChapter(next),
-                    startLocator = app.progress.position(next.ref.storageKey)?.locator,
-                    series = chapter.seriesTitle,
-                    seriesKey = item.seriesKey,
-                )
+            fun neighbor(found: SourceChapter?): ReadingItem? = found?.let {
+                val ref = chapter.copy(chapterId = it.id, chapterTitle = it.displayTitle)
+                if (ref.chapterId == chapter.chapterId) item else app.readingItem(ref)
             }
             return ReadingNeighbors(
                 neighbor(list.getOrNull(index - 1)),

@@ -197,7 +197,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
             onChange = { change -> app.readerSettings.update(item.settingsKey, change) },
             onDismiss = { sheet = ReaderSheet.None },
         )
-        ReaderSheet.Comments -> chapter?.let { CommentsSheet(it, onDismiss = { sheet = ReaderSheet.None }) }
+        ReaderSheet.Comments -> session.comments?.let { CommentsSheet(it, onDismiss = { sheet = ReaderSheet.None }) }
     }
 
     OtherDevicePrompt(session)
