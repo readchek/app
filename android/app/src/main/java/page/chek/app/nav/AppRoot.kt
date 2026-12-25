@@ -144,10 +144,17 @@ fun AppRoot() {
                         startDestination = Routes.Home,
                         // Quiet transitions: a short fade with a slight slide,
                         // which predictive back plays as you swipe.
-                        enterTransition = { fadeIn(tween(QUIET_MS)) + slideIntoContainer(SlideDirection.Start, tween(QUIET_MS)) { it / 12 } },
+                        // Switching tabs only fades, since tabs sit side by side rather than on a stack.
+                        enterTransition = {
+                            if (targetState.destination.isTab()) fadeIn(tween(QUIET_MS))
+                            else fadeIn(tween(QUIET_MS)) + slideIntoContainer(SlideDirection.Start, tween(QUIET_MS)) { it / 12 }
+                        },
                         exitTransition = { fadeOut(tween(QUIET_MS)) },
                         popEnterTransition = { fadeIn(tween(QUIET_MS)) },
-                        popExitTransition = { fadeOut(tween(QUIET_MS)) + slideOutOfContainer(SlideDirection.End, tween(QUIET_MS)) { it / 12 } },
+                        popExitTransition = {
+                            if (initialState.destination.isTab()) fadeOut(tween(QUIET_MS))
+                            else fadeOut(tween(QUIET_MS)) + slideOutOfContainer(SlideDirection.End, tween(QUIET_MS)) { it / 12 }
+                        },
                     ) {
                         composable<Routes.Home> { HomeScreen() }
                         composable<Routes.Library> { LibraryScreen() }
@@ -188,6 +195,8 @@ fun AppRoot() {
         }
     }
 }
+
+private fun androidx.navigation.NavDestination.isTab(): Boolean = tabs.any { hasRoute(it.route) }
 
 /** The shared library whose screens are showing, if any. */
 private fun openLibraryOf(router: AppRouter): String? {
