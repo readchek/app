@@ -66,7 +66,7 @@ fun SharedScreen() {
     val accounts by app.servers.accounts.collectAsStateWithLifecycle()
     val order by app.libraryOrder.order.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ServerEdit?>(null) }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {

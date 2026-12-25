@@ -141,7 +141,7 @@ fun HomeScreen() {
     val follows by app.follows.follows.collectAsStateWithLifecycle()
     val hasShelves = continueReading.isNotEmpty() || newBooks.isNotEmpty() || servers.shelves.isNotEmpty() || sites.isNotEmpty() || follows.isNotEmpty()
 
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {

@@ -122,7 +122,7 @@ fun LibraryScreen() {
         selection = selection?.let { if (book.id in it) it - book.id else it + book.id }
     }
 
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection).bookDrop { library.importBooks(it) },
         topBar = {

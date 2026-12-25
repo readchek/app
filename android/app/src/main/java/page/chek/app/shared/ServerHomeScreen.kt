@@ -156,7 +156,7 @@ fun ServerHomeScreen(route: Routes.Server) {
     var editing by remember { mutableStateOf<ServerEdit?>(null) }
     var menu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val downloadStates by app.downloads.states.collectAsStateWithLifecycle()
     // Re-read whenever a download finishes or is removed.
     val kept by produceState(emptyList<ChekApi.PublicationSummary>(), route.accountId, downloadStates) {

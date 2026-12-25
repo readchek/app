@@ -91,7 +91,7 @@ fun SearchScreen() {
     val recents = app.recentSearches
     val recentItems by recents.items.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),

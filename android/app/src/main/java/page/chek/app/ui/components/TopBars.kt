@@ -6,7 +6,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -15,11 +14,11 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.style.TextOverflow
 import page.chek.app.nav.LocalRouter
-import page.chek.app.ui.theme.Bricolage
 
 /**
- * A tab's top bar: a large Bricolage title that collapses on scroll, the
- * one place the brand's type shows.
+ * A tab's top bar: a standard Material top app bar, which is what Android
+ * people expect. The big collapsing title is an iOS habit and looked out
+ * of place here (Arya, 2026-12-25).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,8 +29,8 @@ fun ChekLargeTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val router = LocalRouter.current
-    LargeTopAppBar(
-        title = { Text(title, fontFamily = Bricolage, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    TopAppBar(
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { if (showBack) BackButton { router.back() } },
         actions = actions,
         scrollBehavior = scrollBehavior,
