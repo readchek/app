@@ -1,0 +1,256 @@
+package page.chek.app.sources
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import page.chek.app.LocalApp
+import page.chek.app.data.api.SourceChapter
+import page.chek.app.data.api.sourceDate
+import page.chek.app.data.api.sourceImageUrl
+import page.chek.app.nav.LocalRouter
+import page.chek.app.nav.Routes
+import page.chek.app.ui.components.ChekTopBar
+import page.chek.app.ui.components.Cover
+import page.chek.app.ui.components.EmptyState
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/** One new chapter, with the series it's in. */
+private data class UpdateEntry(val follow: FollowedSeries, val chapter: NewChapter) {
+    /** When it came out, or when a check found it when the site gives no date. */
+    val day: LocalDate
+        get() = (sourceDate(chapter.published) ?: Instant.ofEpochMilli(chapter.foundAt)).atZone(ZoneId.systemDefault()).toLocalDate()
+}
+
+/**
+ * The series you follow: every chapter of theirs you haven't seen yet,
+ * newest first and grouped by day, then the series themselves.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun UpdatesScreen() {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val scope = rememberCoroutineScope()
+    val follows by app.follows.follows.collectAsState()
+    val isChecking by app.follows.isChecking.collectAsState()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    LaunchedEffect(Unit) { app.follows.checkForNewChapters() }
+
+    val entries = follows
+        .flatMap { follow -> follow.unseen.map { UpdateEntry(follow, it) } }
+        .sortedWith(compareByDescending<UpdateEntry> { sourceDate(it.chapter.published) ?: Instant.ofEpochMilli(it.chapter.foundAt) })
+    val days = entries.groupBy { it.day }
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            ChekTopBar("Following", scrollBehavior, actions = {
+                if (entries.isNotEmpty()) {
+                    IconButton(onClick = { app.follows.markAllSeen() }) { Icon(Icons.Outlined.DoneAll, "Mark All as Seen") }
+                }
+            })
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            if (follows.isEmpty()) {
+                EmptyState(
+                    title = "No Series Followed",
+                    message = "Series you follow appear here, with their new chapters.",
+                    icon = Icons.Outlined.Notifications,
+                )
+                return@Box
+            }
+            PullToRefreshBox(
+                isRefreshing = isChecking,
+                onRefresh = { scope.launch { app.follows.checkForNewChapters(force = true) } },
+            ) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (entries.isEmpty()) {
+                        item {
+                            Text(
+                                if (isChecking) "Checking for new chapters…" else "No new chapters. Pull down to check now.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                    }
+                    days.forEach { (day, dayEntries) ->
+                        header(dayTitle(day))
+                        items(dayEntries, key = { it.follow.key + "/" + it.chapter.id }) { entry ->
+                            val client = remember(entry.follow.serverId) { app.servers.client(entry.follow.serverId) }
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    // Opening it is seeing it.
+                                    app.follows.markSeen(entry.follow.key, entry.chapter.id)
+                                    val follow = entry.follow
+                                    val ref = chapterRef(
+                                        follow.serverId, follow.source, follow.seriesId, follow.title, follow.isRightToLeft, follow.coverPath,
+                                        SourceChapter(id = entry.chapter.id, title = entry.chapter.title),
+                                    ).copy(chapterTitle = entry.chapter.title)
+                                    router.open(app.readingItem(ref))
+                                },
+                                leadingContent = {
+                                    Cover(
+                                        model = entry.follow.coverPath?.let { client?.sourceImageUrl(it) },
+                                        title = entry.follow.title,
+                                        client = client,
+                                        modifier = Modifier.width(44.dp),
+                                    )
+                                },
+                                headlineContent = { Text(entry.chapter.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = { Text(entry.follow.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
+                    }
+                    header("Series")
+                    items(follows.sortedByDescending { it.followedAt }, key = { "series/" + it.key }) { follow ->
+                        FollowedRow(follow)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FollowedRow(follow: FollowedSeries) {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val client = remember(follow.serverId) { app.servers.client(follow.serverId) }
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        ListItem(
+            modifier = Modifier.combinedClickable(
+                onClick = { router.push(Routes.SourceSeries(follow.serverId, follow.source, follow.seriesId, follow.title)) },
+                onLongClick = { menu = true },
+            ),
+            leadingContent = {
+                Cover(follow.coverPath?.let { client?.sourceImageUrl(it) }, follow.title, Modifier.width(44.dp), client)
+            },
+            headlineContent = { Text(follow.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            supportingContent = {
+                val count = follow.unseen.size
+                Text(
+                    when (count) {
+                        0 -> app.servers.account(follow.serverId)?.name ?: ""
+                        1 -> "1 new chapter"
+                        else -> "$count new chapters"
+                    },
+                    color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Unfollow") }, onClick = { menu = false; app.follows.unfollow(follow.key) })
+        }
+    }
+}
+
+private fun dayTitle(day: LocalDate): String {
+    val today = LocalDate.now()
+    return when (day) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
+    }
+}
+
+/**
+ * A shelf of the series you follow for Home, newest followed first, each
+ * with how many new chapters it has. Shows nothing when you follow none.
+ * Its header opens [UpdatesScreen].
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FollowingShelf(modifier: Modifier = Modifier) {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val follows by app.follows.follows.collectAsState()
+    LaunchedEffect(Unit) { app.follows.checkForNewChapters() }
+    if (follows.isEmpty()) return
+    Column(modifier) {
+        Row(
+            Modifier.fillMaxWidth().clickable { router.push(Routes.Updates) }.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text("Following", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(follows.sortedByDescending { it.followedAt }, key = { it.key }) { follow ->
+                val client = remember(follow.serverId) { app.servers.client(follow.serverId) }
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    Column(
+                        Modifier.width(104.dp).combinedClickable(
+                            onClick = { router.push(Routes.SourceSeries(follow.serverId, follow.source, follow.seriesId, follow.title)) },
+                            onLongClick = { menu = true },
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Cover(follow.coverPath?.let { client?.sourceImageUrl(it) }, follow.title, Modifier.fillMaxWidth(), client)
+                        Text(follow.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val unseen = follow.unseen.size
+                        if (unseen > 0) {
+                            Text(
+                                if (unseen == 1) "1 new" else "$unseen new",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Unfollow") }, onClick = { menu = false; app.follows.unfollow(follow.key) })
+                    }
+                }
+            }
+        }
+    }
+}
