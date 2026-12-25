@@ -127,6 +127,12 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     is OpenedContent.Book -> {
                         // The book opens once what's after it is known, since its end page is drawn at open.
                         val known = neighbors
+                        // Taps come from the page; if it never gets as far as a place, the controls
+                        // come up on their own so there's always a way to close or change settings.
+                        LaunchedEffect(content) {
+                            kotlinx.coroutines.delay(4_000)
+                            if (session.location == null) controlsShown = true
+                        }
                         if (known != null) {
                             BookReader(
                                 session = session,

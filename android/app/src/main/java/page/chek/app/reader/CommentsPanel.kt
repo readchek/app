@@ -426,8 +426,9 @@ private fun CommentImages(paths: List<String>, client: ChekClient) {
 private fun authorizedImage(client: ChekClient, path: String): ImageRequest {
     val context = LocalContext.current
     return remember(client, path) {
-        ImageRequest.Builder(context).data(client.sourceImageUrl(path).toString()).apply {
-            client.token?.let { httpHeaders(NetworkHeaders.Builder().set("Authorization", "Bearer $it").build()) }
+        val url = client.sourceImageUrl(path)
+        ImageRequest.Builder(context).data(url.toString()).apply {
+            client.token?.takeIf { client.owns(url) }?.let { httpHeaders(NetworkHeaders.Builder().set("Authorization", "Bearer $it").build()) }
         }.build()
     }
 }

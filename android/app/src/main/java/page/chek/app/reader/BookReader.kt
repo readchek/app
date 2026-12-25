@@ -85,7 +85,7 @@ fun BookReader(
         val loader = WebViewAssetLoader.Builder()
             .setDomain(HOST)
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
-            .addPathHandler("/book/", BookFileHandler(book.file))
+            .addPathHandler("/book/", BookFileHandler(book.file, book.format))
             .build()
         WebView(context).apply {
             this.settings.javaScriptEnabled = true
@@ -179,6 +179,7 @@ fun BookReader(
                 webView.evaluateJavascript("window.chek.goToHref(${JsonPrimitive(href)})", null)
         }
         onDispose {
+            bridge.close()
             session.navigator = null
             webView.removeJavascriptInterface("ChekHost")
             webView.destroy()
@@ -206,22 +207,44 @@ fun BookReader(
     AndroidView(factory = { webView }, modifier = modifier.fillMaxSize())
 }
 
-/** Hears the host page, and hands each message to the main thread. */
+/**
+ * Hears the host page, and hands each message to the main thread. Messages
+ * arrive on a binder thread and can still be queued when the reader
+ * closes, so once [close]d nothing reaches the destroyed WebView.
+ */
 private class BookBridge(private val receive: (JsonObject) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
+    @Volatile private var closed = false
 
     @JavascriptInterface
     fun post(json: String) {
+        if (closed) return
         val message = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return
-        main.post { receive(message) }
+        main.post { if (!closed) receive(message) }
+    }
+
+    fun close() {
+        closed = true
+        main.removeCallbacksAndMessages(null)
     }
 }
 
 /** Serves the one book file, whatever name the page asks for under /book/. */
-private class BookFileHandler(private val file: File) : WebViewAssetLoader.PathHandler {
+private class BookFileHandler(private val file: File, format: String) : WebViewAssetLoader.PathHandler {
+    private val type = when (format) {
+        "epub" -> "application/epub+zip"
+        "txt", "text" -> "text/plain"
+        "md", "markdown" -> "text/markdown"
+        "html" -> "text/html"
+        else -> "application/octet-stream"
+    }
+
+    // The page reads the whole file with one fetch, so ranges aren't needed. A missing file answers 404, which the page reports.
     override fun handle(path: String): WebResourceResponse? = runCatching {
-        WebResourceResponse("application/octet-stream", null, FileInputStream(file))
-    }.getOrNull()
+        WebResourceResponse(type, null, FileInputStream(file)).apply {
+            responseHeaders = mapOf("Content-Length" to file.length().toString(), "Cache-Control" to "no-store")
+        }
+    }.getOrElse { WebResourceResponse(type, null, 404, "Not Found", emptyMap(), null) }
 }
 
 private fun preferences(settings: ReaderSettings, theme: ResolvedTheme, systemScale: Float) = buildJsonObject {

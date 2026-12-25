@@ -40,7 +40,8 @@ fun Cover(
     val context = LocalContext.current
     val request = when {
         model == null -> null
-        client?.token != null && (model is String || model is okhttp3.HttpUrl) -> ImageRequest.Builder(context)
+        // Only the account's own server gets its token; a site's cover URL never does.
+        client?.token != null && (model is String || model is okhttp3.HttpUrl) && client.owns(model.toString()) -> ImageRequest.Builder(context)
             .data(model.toString())
             .httpHeaders(NetworkHeaders.Builder().set("Authorization", "Bearer ${client.token}").build())
             .build()

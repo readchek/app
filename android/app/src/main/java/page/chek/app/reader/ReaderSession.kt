@@ -110,9 +110,13 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     private var localSave: Job? = null
     private var serverSave: Job? = null
 
+    private var loading: Job? = null
+
     fun load() {
         phase = ReaderPhase.Loading
-        scope.launch {
+        // Trying again replaces the earlier attempt, so a slow first answer can't land over the second.
+        loading?.cancel()
+        loading = scope.launch {
             phase = try {
                 ReaderPhase.Ready(open())
             } catch (e: Throwable) {
@@ -182,9 +186,9 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     }
 
     private fun authorized(client: ChekClient, url: String): ImageRequest {
-        val sameServer = url.startsWith(client.baseUrl.toString().trimEnd('/'))
+        // By host, not by prefix: "https://a.example" is a prefix of "https://a.example.evil".
         return ImageRequest.Builder(app.context).data(url).apply {
-            if (sameServer && client.token != null) {
+            if (client.owns(url) && client.token != null) {
                 httpHeaders(NetworkHeaders.Builder().set("Authorization", "Bearer ${client.token}").build())
             }
         }.build()
