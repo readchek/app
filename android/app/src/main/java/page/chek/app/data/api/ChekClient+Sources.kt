@@ -244,14 +244,24 @@ suspend fun ChekClient.refreshRepository(repository: Long) =
     sendEmpty(request(url("api/v1/extension-repositories/$repository/refresh")).post(ByteArray(0).toRequestBody()).build())
 
 @Serializable
-private data class AddRepositoryBody(val url: String)
+private data class AddRepositoryBody(val url: String, val credentials: kotlinx.serialization.json.JsonObject? = null)
 
 /**
  * Adds a repository by what was typed: its address, the folder holding
  * its `index.json`, or `github:owner/repo`. The server reads it first.
  */
-suspend fun ChekClient.addRepository(address: String): ExtensionRepository =
-    post("api/v1/extension-repositories", AddRepositoryBody(address))
+suspend fun ChekClient.addRepository(address: String, credentials: kotlinx.serialization.json.JsonObject? = null): ExtensionRepository =
+    post("api/v1/extension-repositories", AddRepositoryBody(address, credentials))
+
+/**
+ * Replaces how the server signs in to a private repository, or removes it
+ * with null. The server reads the index with the new details first.
+ */
+suspend fun ChekClient.setRepositoryCredentials(repository: Long, credentials: kotlinx.serialization.json.JsonObject?): ExtensionRepository =
+    patch(
+        "api/v1/extension-repositories/$repository",
+        kotlinx.serialization.json.buildJsonObject { put("credentials", credentials ?: kotlinx.serialization.json.JsonNull) },
+    )
 
 /** Removes a repository and every extension installed from it. */
 suspend fun ChekClient.removeRepository(repository: Long) = delete("api/v1/extension-repositories/$repository")

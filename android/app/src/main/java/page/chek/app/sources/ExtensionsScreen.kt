@@ -15,8 +15,10 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -66,6 +68,7 @@ import page.chek.app.data.api.installExtension
 import page.chek.app.data.api.installedExtensions
 import page.chek.app.data.api.refreshRepository
 import page.chek.app.data.api.removeRepository
+import page.chek.app.data.api.setRepositoryCredentials
 import page.chek.app.data.api.saveServerSettings
 import page.chek.app.data.api.serverSettings
 import page.chek.app.data.api.uninstallExtension
@@ -96,7 +99,7 @@ data class ExtensionsContent(
 }
 
 /** A failure to show in a dialog. */
-data class Failure(val title: String, val message: String?)
+data class Failure(val title: String, val message: String?, val asks: RepositorySignIn.Kind? = null)
 
 /** Owns Sites' content and the changes running on it, one at a time per extension. */
 @Stable
@@ -167,9 +170,20 @@ class ExtensionsModel(private val app: AppContainer, val account: String) {
     }
 
     /** Adds a repository, giving back why it couldn't, for the form to show. */
-    suspend fun addRepository(address: String): Failure? {
+    suspend fun addRepository(address: String, signIn: RepositorySignIn = RepositorySignIn()): Failure? {
         try {
-            app.servers.withSession(account) { it.addRepository(address.trim()) }
+            app.servers.withSession(account) { it.addRepository(address.trim(), signIn.credentials) }
+        } catch (e: Exception) {
+            return describe(e.asChekError())
+        }
+        load()
+        return null
+    }
+
+    /** Replaces or removes how the server signs in to [repository]. */
+    suspend fun setSignIn(signIn: RepositorySignIn, repository: ExtensionRepository): Failure? {
+        try {
+            app.servers.withSession(account) { it.setRepositoryCredentials(repository.id, signIn.credentials) }
         } catch (e: Exception) {
             return describe(e.asChekError())
         }
@@ -204,8 +218,12 @@ class ExtensionsModel(private val app: AppContainer, val account: String) {
     private fun describe(error: ChekError): Failure {
         val server = error as? ChekError.Server
         return when {
-            server?.code == "repository_needs_token" || server?.code == "repository_needs_password" || server?.code == "repository_needs_credentials" ->
-                Failure("Private Repository", "Sign-in details for private repositories can be added in the Chek web app.")
+            server?.code == "repository_needs_token" ->
+                Failure("Private Repository", "Sign in with a token. For a private GitHub repository, use a fine-grained token that can read its contents.", RepositorySignIn.Kind.Token)
+            server?.code == "repository_needs_password" ->
+                Failure("Private Repository", "Sign in with its user name and password.", RepositorySignIn.Kind.Password)
+            server?.code == "repository_needs_credentials" ->
+                Failure("Private Repository", "Sign in with the headers its host asks for, such as a Cloudflare Access service token's ID and secret.", RepositorySignIn.Kind.Header)
             server?.code == "repository_credentials_refused" ->
                 Failure("Sign-In Details Refused", "Check the details and that they still have access to the repository.")
             server?.code == "demo_account" ->
@@ -444,6 +462,7 @@ private fun LazyListScope.repositories(content: ExtensionsContent, model: Extens
 private fun RepositoryRow(repository: ExtensionRepository, model: ExtensionsModel, canManage: Boolean) {
     val scope = rememberCoroutineScope()
     var confirming by remember { mutableStateOf(false) }
+    var signingIn by remember { mutableStateOf(false) }
     val sites = if (repository.extensionCount == 1) "1 site" else "${repository.extensionCount} sites"
     ListItem(
         headlineContent = {
@@ -465,10 +484,16 @@ private fun RepositoryRow(repository: ExtensionRepository, model: ExtensionsMode
             if (repository.id in model.removingRepositories) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             } else if (canManage) {
-                IconButton(onClick = { confirming = true }) { Icon(Icons.Outlined.Delete, "Remove") }
+                Row {
+                    IconButton(onClick = { signingIn = true }) { Icon(Icons.Outlined.Key, "Sign-In Details") }
+                    IconButton(onClick = { confirming = true }) { Icon(Icons.Outlined.Delete, "Remove") }
+                }
             }
         },
     )
+    if (signingIn) {
+        RepositorySignInDialog(repository, model, onDismiss = { signingIn = false })
+    }
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
@@ -488,42 +513,110 @@ private fun RepositoryRow(repository: ExtensionRepository, model: ExtensionsMode
 private fun AddRepositoryDialog(model: ExtensionsModel, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
+    var signIn by remember { mutableStateOf(RepositorySignIn()) }
     var phase by remember { mutableStateOf<AddPhase>(AddPhase.Editing(null)) }
+    val adding = phase is AddPhase.Adding
     AlertDialog(
-        onDismissRequest = { if (phase !is AddPhase.Adding) onDismiss() },
+        onDismissRequest = { if (!adding) onDismiss() },
         title = { Text("Add Repository") },
         text = {
-            androidx.compose.foundation.layout.Column {
+            androidx.compose.foundation.layout.Column(
+                Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
                 OutlinedTextField(
                     value = address,
-                    onValueChange = { address = it },
+                    onValueChange = {
+                        address = it
+                        // Typing again after a failure means you're fixing it.
+                        if (phase is AddPhase.Editing) phase = AddPhase.Editing(null)
+                    },
                     label = { Text("Address") },
-                    placeholder = { Text("https:// or github:owner/repo") },
+                    placeholder = { Text("chek.page/extensions") },
                     singleLine = true,
-                    enabled = phase !is AddPhase.Adding,
+                    enabled = !adding,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                (phase as? AddPhase.Editing)?.failure?.let {
-                    Text(it.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
-                    it.message?.let { m -> Text(m, style = MaterialTheme.typography.bodySmall) }
-                }
+                RepositorySignInFields(signIn, onChange = { signIn = it }, enabled = !adding)
+                (phase as? AddPhase.Editing)?.failure?.let { FailureText(it) }
             }
         },
         confirmButton = {
-            if (phase is AddPhase.Adding) {
+            if (adding) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             } else {
-                TextButton(enabled = address.isNotBlank(), onClick = {
+                TextButton(enabled = address.isNotBlank() && signIn.isComplete, onClick = {
                     phase = AddPhase.Adding
                     scope.launch {
-                        val failure = model.addRepository(address)
-                        if (failure == null) onDismiss() else phase = AddPhase.Editing(failure)
+                        val failure = model.addRepository(address, signIn)
+                        if (failure == null) onDismiss() else {
+                            // Straight to the fields the repository asked for.
+                            failure.asks?.let { signIn = signIn.copy(kind = it) }
+                            phase = AddPhase.Editing(failure)
+                        }
                     }
                 }) { Text("Add") }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = phase !is AddPhase.Adding) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !adding) { Text("Cancel") } },
     )
+}
+
+/** Replaces or removes how the server signs in to a repository. What's saved is never sent back, so it starts empty. */
+@Composable
+private fun RepositorySignInDialog(repository: ExtensionRepository, model: ExtensionsModel, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val hasCredentials = repository.hasCredentials == true
+    var signIn by remember { mutableStateOf(RepositorySignIn(kind = if (hasCredentials) RepositorySignIn.Kind.Token else RepositorySignIn.Kind.None)) }
+    var phase by remember { mutableStateOf<AddPhase>(AddPhase.Editing(null)) }
+    val saving = phase is AddPhase.Adding
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Sign-In Details") },
+        text = {
+            androidx.compose.foundation.layout.Column(
+                Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                Text(repositoryName(repository), style = MaterialTheme.typography.bodyLarge)
+                if (hasCredentials) {
+                    Text(
+                        "Its saved details aren't shown. Enter new ones to replace them, or choose None to remove them.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                RepositorySignInFields(signIn, onChange = { signIn = it }, enabled = !saving)
+                (phase as? AddPhase.Editing)?.failure?.let { FailureText(it) }
+            }
+        },
+        confirmButton = {
+            if (saving) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            } else {
+                // Choosing None for a public repository changes nothing.
+                TextButton(enabled = signIn.isComplete && (signIn.kind != RepositorySignIn.Kind.None || hasCredentials), onClick = {
+                    phase = AddPhase.Adding
+                    scope.launch {
+                        val failure = model.setSignIn(signIn, repository)
+                        if (failure == null) onDismiss() else {
+                            failure.asks?.let { signIn = signIn.copy(kind = it) }
+                            phase = AddPhase.Editing(failure)
+                        }
+                    }
+                }) { Text("Save") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun FailureText(failure: Failure) {
+    androidx.compose.foundation.layout.Column {
+        Text(failure.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+        failure.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
 }
 
 private sealed interface AddPhase {
