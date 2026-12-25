@@ -119,8 +119,10 @@ class ReaderSettingsStore(context: Context) {
 
     private fun save() {
         runCatching {
-            val stored = StoredReaderSettings(settings = _all.value, turnsWithVolumeButtons = _volumeButtons.value)
-            StoreFiles.writeLater(file, ChekJson.encodeToString(StoredReaderSettings.serializer(), stored))
+            StoreFiles.writeLater(file) {
+                val stored = StoredReaderSettings(settings = _all.value, turnsWithVolumeButtons = _volumeButtons.value)
+                ChekJson.encodeToString(StoredReaderSettings.serializer(), stored)
+            }
         }
     }
 

@@ -28,9 +28,13 @@ object StoreFiles {
         }
     }
 
-    /** Writes [text] to [file] on the store thread, after any write asked for before it. */
-    fun writeLater(file: File, text: String) {
-        writer.execute { runCatching { write(file, text) } }
+    /**
+     * Writes what [text] gives to [file] on the store thread, after any
+     * write asked for before it. [text] runs there, so it reads the store's
+     * value as it is then, and a write queued late never lands older data.
+     */
+    fun writeLater(file: File, text: () -> String) {
+        writer.execute { runCatching { write(file, text()) } }
     }
 
     /** Reads [file], or null when it's missing or unreadable. */
