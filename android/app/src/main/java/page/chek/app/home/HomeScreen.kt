@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -155,7 +157,8 @@ fun HomeScreen() {
     ) { padding ->
         val inner = Modifier.padding(padding)
         when {
-            !hasShelves && accounts.isEmpty() -> HomeStartView(onAddBooks = pick, modifier = inner)
+            // Only truly nothing gets the welcome: finished books still count as a library.
+            !hasShelves && accounts.isEmpty() && books.isEmpty() -> HomeStartView(onAddBooks = pick, modifier = inner)
             !hasShelves && signedOut.isNotEmpty() -> EmptyState(
                 title = "Signed Out",
                 message = if (signedOut.size == 1) "Sign in to ${signedOut[0].name} to keep reading, or add books from your files."
@@ -172,6 +175,14 @@ fun HomeScreen() {
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) { CircularProgressIndicator() }
+            !hasShelves && accounts.isEmpty() -> EmptyState(
+                title = "All Caught Up",
+                message = "You've finished every book in your library. Add more from your files.",
+                icon = Icons.Outlined.AutoStories,
+                actionLabel = "Add Books",
+                onAction = pick,
+                modifier = inner,
+            )
             !hasShelves -> EmptyState(
                 title = "Nothing to Read Yet",
                 message = "Look through your libraries in Shared, or add books from your files.",
@@ -188,7 +199,15 @@ fun HomeScreen() {
                 },
                 modifier = Modifier.padding(padding.withoutBottom()).fillMaxSize(),
             ) {
+                // A LazyColumn keeps its first visible item in place, so a Continue Reading shelf
+                // that appears above Recently Added would sit off screen. Near the top, show it.
+                val listState = rememberLazyListState()
+                val continueFirst = continueReading.firstOrNull()?.key
+                LaunchedEffect(continueFirst) {
+                    if (continueFirst != null && listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
+                }
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(top = 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(Metrics.sectionSpacing),
                     modifier = Modifier.fillMaxSize(),
@@ -249,6 +268,15 @@ private fun continueReading(books: List<Book>, positions: Map<String, SavedPosit
         dated += HomeItem.Remote(e.accountId, e.item.publication, ReadingStatus.InProgress(fraction), e.item.progress) to
             maxOf(e.date, local?.updatedAt ?: 0L)
     }
+    // A server that doesn't keep places (the Sample Library keeps them on the device) never
+    // lists what you're reading, so a place saved here for a book on a shelf counts too.
+    for (shelf in servers.shelves) for (pub in shelf.publications) {
+        val key = "server/${shelf.accountId}/${pub.id}"
+        val position = positions[key] ?: continue
+        if (!seen.add(key)) continue
+        val status = ReadingStatus.of(position)
+        if (status is ReadingStatus.InProgress) dated += HomeItem.Remote(shelf.accountId, pub, status) to position.updatedAt
+    }
     return dated.sortedByDescending { it.second }.take(20).map { it.first }
 }
 
@@ -280,7 +308,11 @@ private fun Shelf(
             }
         }
         val width: Dp = if (featured) Metrics.featuredCoverWidth else Metrics.shelfCoverWidth
+        // A LazyRow keeps its first visible item in place, so a book added at the front would
+        // land off screen. A shelf whose front changes starts over at its start.
+        val rowState = key(items.firstOrNull()?.key) { rememberLazyListState() }
         LazyRow(
+            state = rowState,
             contentPadding = PaddingValues(horizontal = Metrics.margin),
             horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
         ) {

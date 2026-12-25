@@ -97,7 +97,8 @@ fun statusDetail(status: ReadingStatus, subtitle: String?, featured: Boolean = f
 fun CoverCaption(title: String, detail: String?, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (detail != null) {
+        // A one-shot's series is named after the book, and saying it twice reads as a glitch.
+        if (detail != null && !detail.equals(title, ignoreCase = true)) {
             Text(
                 detail,
                 style = MaterialTheme.typography.labelSmall,

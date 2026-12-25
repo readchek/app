@@ -219,7 +219,8 @@ fun PublicationShelf(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 6.dp),
                     )
-                    Text(
+                    // A one-shot's series is named after the book; saying it twice reads as a glitch.
+                    if (!pub.series.title.equals(pub.title, ignoreCase = true)) Text(
                         pub.series.title,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -262,7 +263,7 @@ fun PublicationRow(
     val download = downloads[DownloadStore.key(accountId, pub.id)] ?: DownloadState.None
     val scope = rememberCoroutineScope()
     val detail = listOfNotNull(
-        if (showsSeries) pub.series.title else pub.numberLabel?.takeIf { it != pub.title },
+        if (showsSeries) pub.series.title.takeUnless { it.equals(pub.title, ignoreCase = true) } else pub.numberLabel?.takeIf { it != pub.title },
         status.label(),
         if (!pub.available) "Unavailable" else null,
     ).joinToString(" · ")
