@@ -1,5 +1,10 @@
 package page.chek.app.library
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
 import page.chek.app.shared.DemoBanner
 import android.text.format.DateFormat
 import android.text.format.Formatter
@@ -119,7 +124,7 @@ fun LibraryScreen() {
 
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection).bookDrop { library.importBooks(it) },
         topBar = {
             Column {
                 val chosen = selection
@@ -226,6 +231,7 @@ fun LibraryScreen() {
                 items(shown, key = { it.id }) { book ->
                     val status = ReadingStatus.of(positions[book.ref.storageKey])
                     Box(Modifier.animateItem()) {
+                        DeleteSwipe(enabled = selection == null, onDelete = { bookToRemove = book }) {
                         BookRow(
                             book = book,
                             detail = statusDetail(status, book.authors.ifEmpty { null }),
@@ -243,6 +249,7 @@ fun LibraryScreen() {
                                 }
                             },
                         )
+                        }
                         bookActions(book)
                     }
                 }
@@ -506,4 +513,34 @@ fun formatName(format: String): String = when (format) {
     "txt" -> "Text"
     "md" -> "Markdown"
     else -> format.uppercase()
+}
+
+/**
+ * A swipe toward the start that asks to delete, then springs back, so
+ * the row stays until you've confirmed and the list never disagrees with
+ * the books it shows.
+ */
+@Composable
+private fun DeleteSwipe(enabled: Boolean, onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = false,
+        gesturesEnabled = enabled,
+        onDismiss = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) onDelete()
+            scope.launch { state.reset() }
+        },
+        backgroundContent = {
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 24.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        },
+    ) {
+        Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
+    }
 }
