@@ -63,6 +63,7 @@ class FollowCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val app = (applicationContext as ChekApplication).container
         val found = runCatching { app.follows.checkForNewChapters(force = true) }.getOrElse { return Result.retry() }
+        app.follows.saved()
         FollowNotifications.notify(applicationContext, found)
         return Result.success()
     }

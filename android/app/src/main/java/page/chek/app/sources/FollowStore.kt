@@ -214,6 +214,9 @@ class FollowStore(
             .map { NewChapter(it.id, it.displayTitle, it.published) }
     }
 
+    /** Waits for every save made so far, as before a background check lets the process go. */
+    suspend fun saved() = kotlinx.coroutines.withContext(writer) {}
+
     private fun update(change: (List<FollowedSeries>) -> List<FollowedSeries>) {
         val next = change(_follows.value)
         _follows.value = next
