@@ -260,6 +260,15 @@ private fun continueReading(books: List<Book>, positions: Map<String, SavedPosit
         dated += HomeItem.Remote(e.accountId, e.item.publication, ReadingStatus.InProgress(fraction), e.item.progress) to
             maxOf(e.date, local?.updatedAt ?: 0L)
     }
+    // A server that doesn't keep places (the Sample Library keeps them on the device) never
+    // lists what you're reading, so a place saved here for a book on a shelf counts too.
+    for (shelf in servers.shelves) for (pub in shelf.publications) {
+        val key = "server/${shelf.accountId}/${pub.id}"
+        val position = positions[key] ?: continue
+        if (!seen.add(key)) continue
+        val status = ReadingStatus.of(position)
+        if (status is ReadingStatus.InProgress) dated += HomeItem.Remote(shelf.accountId, pub, status) to position.updatedAt
+    }
     return dated.sortedByDescending { it.second }.take(20).map { it.first }
 }
 
