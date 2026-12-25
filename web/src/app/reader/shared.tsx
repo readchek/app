@@ -11,20 +11,15 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog.tsx"
 import { cn } from "../../lib/cn.ts"
-import { type Locator, type Progress, ProgressConflict } from "../client.ts"
+import type { Progress } from "../client.ts"
+import type { createKeeper } from "./keeper.ts"
 import { useTitle } from "../title.ts"
 
 // What the comic and book readers share: keeping the reader's place, the
 // prompt when another device read on, the bars over the page, and what to
 // read next.
 
-/** Where a reader keeps its place: the server for a publication, this browser for a site chapter. */
-export type Positions = {
-  /** Keeps a place. Throws `ProgressConflict` when another device saved since. */
-  save(locator: Locator): Promise<void>
-  /** Takes another device's saved place as the one to save over next. */
-  prefer(other: Progress): void
-}
+export { type Positions, createKeeper } from "./keeper.ts"
 
 /** The chapter or book next to the one open, in its series. */
 export type Neighbor = {
@@ -97,71 +92,6 @@ export function settleWheel(element: HTMLElement) {
     },
     { capture: true, passive: false },
   )
-}
-
-// Positions are saved a moment after the page settles, so flipping
-// through a book saves once rather than for every page passed.
-const saveDelay = 800
-
-/**
- * Keeps the reader's place as it moves, and on leaving. When another
- * device saved a place since, `conflict` holds it until the reader picks.
- */
-export function createKeeper(positions: Positions) {
-  const [conflict, setConflict] = createSignal<Progress>()
-  let pending: Locator | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
-
-  const save = async () => {
-    clearTimeout(timer)
-    const locator = pending
-    pending = undefined
-    if (!locator) return
-    try {
-      await positions.save(locator)
-    } catch (error) {
-      if (error instanceof ProgressConflict) {
-        // Another device read on. The reader picks which place to keep.
-        pending = locator
-        setConflict(error.current)
-      }
-      // Anything else, such as being offline, waits for the next page turn.
-      else pending ??= locator
-    }
-  }
-
-  const leave = () => void save()
-  addEventListener("pagehide", leave)
-  onCleanup(() => {
-    removeEventListener("pagehide", leave)
-    void save()
-  })
-
-  return {
-    conflict,
-    keep(locator: Locator) {
-      pending = locator
-      clearTimeout(timer)
-      if (!conflict()) timer = setTimeout(() => void save(), saveDelay)
-    },
-    /** Keeps this device's place, saving it over the other device's. */
-    keepMine() {
-      const other = conflict()
-      if (!other) return
-      positions.prefer(other)
-      setConflict(undefined)
-      void save()
-    },
-    /** Takes the other device's place; the reader goes there. */
-    takeTheirs(): Progress | undefined {
-      const other = conflict()
-      if (!other) return undefined
-      positions.prefer(other)
-      pending = undefined
-      setConflict(undefined)
-      return other
-    },
-  }
 }
 
 /** Asks which place to keep when another device read on. */
