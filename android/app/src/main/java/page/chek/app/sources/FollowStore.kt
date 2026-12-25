@@ -66,11 +66,11 @@ data class FoundChapters(val follow: FollowedSeries, val count: Int)
  * new chapters. Kept as versioned JSON in the app's files.
  */
 class FollowStore(
-    filesDir: File,
+    private val context: android.content.Context,
     private val servers: ServerStore,
     private val progress: ProgressStore,
 ) {
-    private val file = File(filesDir, "follows.json")
+    private val file = File(context.filesDir, "follows.json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     // One writer, so saves land in the order they were made.
     private val writer = Dispatchers.IO.limitedParallelism(1)
@@ -78,6 +78,11 @@ class FollowStore(
         runCatching { ChekJson.decodeFromString<StoredFollows>(file.readText()).follows }.getOrDefault(emptyList())
     )
     val follows: StateFlow<List<FollowedSeries>> = _follows.asStateFlow()
+
+    init {
+        // Asked again each launch, which keeps the existing schedule.
+        if (_follows.value.isNotEmpty()) FollowRefresh.schedule(context)
+    }
 
     private val _isChecking = MutableStateFlow(false)
     val isChecking: StateFlow<Boolean> = _isChecking.asStateFlow()
@@ -91,9 +96,14 @@ class FollowStore(
     fun followed(server: String, source: String, series: String): FollowedSeries? =
         _follows.value.firstOrNull { it.key == FollowedSeries.key(server, source, series) }
 
-    /** Follows a series that lists [count] releases now, so only later ones count as new. */
-    fun follow(series: SourceSeries, count: Int, server: String, source: String) {
-        if (followed(server, source, series.id) != null) return
+    /**
+     * Follows a series that lists [count] releases now, so only later ones
+     * count as new. Returns whether it's the first series followed, which
+     * is when asking to notify first means something.
+     */
+    fun follow(series: SourceSeries, count: Int, server: String, source: String): Boolean {
+        if (followed(server, source, series.id) != null) return false
+        val isFirst = _follows.value.isEmpty()
         update {
             it + FollowedSeries(
                 serverId = server,
@@ -106,9 +116,14 @@ class FollowStore(
                 lastCheckedAt = System.currentTimeMillis(),
             )
         }
+        FollowRefresh.schedule(context)
+        return isFirst
     }
 
-    fun unfollow(key: String) = update { list -> list.filterNot { it.key == key } }
+    fun unfollow(key: String) {
+        update { list -> list.filterNot { it.key == key } }
+        if (_follows.value.isEmpty()) FollowRefresh.cancel(context)
+    }
 
     /** Notes that you've seen the series' chapters, so none count as new. */
     fun didOpen(server: String, source: String, series: SourceSeries, count: Int) {
@@ -208,7 +223,7 @@ class FollowStore(
     }
 }
 
-val AppContainer.follows: FollowStore get() = single { FollowStore(it.context.filesDir, it.servers, it.progress) }
+val AppContainer.follows: FollowStore get() = single { FollowStore(it.context, it.servers, it.progress) }
 
 /** How many new chapters the series you follow have, for a badge on Home or Updates. */
 fun AppContainer.newChapterCount(): StateFlow<Int> = follows.newChapterCount
