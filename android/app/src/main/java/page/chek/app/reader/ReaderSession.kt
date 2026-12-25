@@ -138,7 +138,7 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     val commentCount: Int? get() = comments?.count
 
     private suspend fun open(): OpenedContent = when (val content = item.content) {
-        is ReadingContent.LocalFile -> openFile(content.file, content.format.lowercase())
+        is ReadingContent.LocalFile -> openFile(content.file, content.format.lowercase(), content.isRightToLeft)
         is ReadingContent.ServerPublication -> {
             val client = client ?: throw ChekError.Unauthorized
             val format = content.format.lowercase()
@@ -177,13 +177,13 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         }
     }
 
-    private suspend fun openFile(file: File, format: String): OpenedContent = when (format) {
+    private suspend fun openFile(file: File, format: String, rightToLeft: Boolean = false): OpenedContent = when (format) {
         "epub", "txt", "text", "md", "markdown" -> OpenedContent.Book(file, format)
         "pdf" -> OpenedContent.Pdf(file)
         "cbz", "zip" -> {
             val pages = withContext(Dispatchers.IO) { cbzPages(file) }
             if (pages.isEmpty()) throw ReaderFailure.Damaged
-            OpenedContent.Comic(pages, false)
+            OpenedContent.Comic(pages, rightToLeft)
         }
         else -> throw ReaderFailure.Unsupported
     }

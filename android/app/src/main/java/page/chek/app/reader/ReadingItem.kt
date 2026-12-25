@@ -40,7 +40,12 @@ data class SourceChapterRef(
 /** Where the reader gets a publication's bytes or pages. */
 sealed interface ReadingContent {
     /** A file on this device; [format] is its extension, e.g. `epub` or `cbz`. */
-    data class LocalFile(val file: File, val format: String) : ReadingContent
+    data class LocalFile(
+        val file: File,
+        val format: String,
+        /** For a downloaded chapter, which keeps its site's reading direction offline. */
+        val isRightToLeft: Boolean = false,
+    ) : ReadingContent
 
     /** A publication on a Chek server, streamed page by page or as a file. */
     data class ServerPublication(

@@ -40,7 +40,7 @@ fun AppContainer.readingItem(ref: SourceChapterRef): ReadingItem {
         title = ref.chapterTitle,
         subtitle = ref.seriesTitle,
         kind = sourceFormats.kind(ref.source, ref.serverId),
-        content = local?.let { (file, format) -> ReadingContent.LocalFile(file, format) } ?: ReadingContent.SourceChapter(ref),
+        content = local?.let { (file, format) -> ReadingContent.LocalFile(file, format, ref.isRightToLeft) } ?: ReadingContent.SourceChapter(ref),
         // A chapter marked finished by hand has no real place in it.
         startLocator = saved?.takeIf { it.href.isNotEmpty() },
         series = ref.seriesTitle,
