@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CoroutineScope
@@ -12,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import page.chek.app.AppContainer
+import page.chek.app.data.StoreFiles
 import page.chek.app.data.api.ChapterOrder
 import page.chek.app.data.api.ChekJson
 import page.chek.app.data.api.SourceChapter
@@ -156,8 +158,8 @@ class FollowStore(
     suspend fun checkForNewChapters(force: Boolean = false): List<FoundChapters> {
         val now = System.currentTimeMillis()
         if (!force && now - lastCheck < 15 * 60 * 1000) return emptyList()
-        if (_isChecking.value) return emptyList()
-        _isChecking.value = true
+        // The background worker and pull to refresh can both start a check; only one runs.
+        if (!_isChecking.compareAndSet(expect = false, update = true)) return emptyList()
         lastCheck = now
         val found = mutableListOf<FoundChapters>()
         try {
@@ -169,13 +171,17 @@ class FollowStore(
                     }
                 }.getOrNull() ?: continue
                 val fresh = freshChapters(follow, page.items, page.total)
-                val current = followed(follow.serverId, follow.source, follow.seriesId) ?: continue
-                val updated = current.copy(
-                    unseen = current.unseen + fresh,
-                    chapterCount = maxOf(page.total, current.chapterCount),
-                    lastCheckedAt = System.currentTimeMillis(),
-                )
-                update { list -> list.map { if (it.key == updated.key) updated else it } }
+                // Applied to the series as it is now, since it may have been opened or unfollowed during the request.
+                update { list ->
+                    list.map {
+                        if (it.key != follow.key) it else it.copy(
+                            unseen = it.unseen + fresh.filter { chapter -> it.unseen.none { seen -> seen.id == chapter.id } },
+                            chapterCount = maxOf(page.total, it.chapterCount),
+                            lastCheckedAt = System.currentTimeMillis(),
+                        )
+                    }
+                }
+                val updated = followed(follow.serverId, follow.source, follow.seriesId) ?: continue
                 if (fresh.isNotEmpty()) found += FoundChapters(updated, fresh.size)
             }
         } finally {
@@ -218,10 +224,10 @@ class FollowStore(
     suspend fun saved() = kotlinx.coroutines.withContext(writer) {}
 
     private fun update(change: (List<FollowedSeries>) -> List<FollowedSeries>) {
-        val next = change(_follows.value)
-        _follows.value = next
+        // The background check and the screens both change follows, so the change is applied atomically.
+        _follows.update(change)
         scope.launch(writer) {
-            file.writeText(ChekJson.encodeToString(StoredFollows.serializer(), StoredFollows(follows = next)))
+            runCatching { StoreFiles.write(file, ChekJson.encodeToString(StoredFollows.serializer(), StoredFollows(follows = _follows.value))) }
         }
     }
 }

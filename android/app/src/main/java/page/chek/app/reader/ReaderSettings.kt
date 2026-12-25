@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import page.chek.app.AppContainer
+import page.chek.app.data.StoreFiles
 import page.chek.app.data.api.ChekJson
 import java.io.File
 
@@ -99,23 +100,27 @@ class ReaderSettingsStore(context: Context) {
     val turnsWithVolumeButtons: StateFlow<Boolean> = _volumeButtons.asStateFlow()
 
     fun setTurnsWithVolumeButtons(on: Boolean) {
-        _volumeButtons.value = on
-        save()
+        synchronized(this) {
+            _volumeButtons.value = on
+            save()
+        }
     }
 
     fun settings(key: String): ReaderSettings = _all.value[key] ?: _all.value[DEFAULTS] ?: ReaderSettings()
 
     /** Saves for this key, and as the starting point for things not opened yet. */
     fun update(key: String, change: (ReaderSettings) -> ReaderSettings) {
-        val next = change(settings(key))
-        _all.value = _all.value + (key to next) + (DEFAULTS to next.copy(readingMode = ReaderSettings.ReadingMode.Automatic))
-        save()
+        synchronized(this) {
+            val next = change(settings(key))
+            _all.value = _all.value + (key to next) + (DEFAULTS to next.copy(readingMode = ReaderSettings.ReadingMode.Automatic))
+            save()
+        }
     }
 
     private fun save() {
         runCatching {
             val stored = StoredReaderSettings(settings = _all.value, turnsWithVolumeButtons = _volumeButtons.value)
-            file.writeText(ChekJson.encodeToString(StoredReaderSettings.serializer(), stored))
+            StoreFiles.writeLater(file, ChekJson.encodeToString(StoredReaderSettings.serializer(), stored))
         }
     }
 

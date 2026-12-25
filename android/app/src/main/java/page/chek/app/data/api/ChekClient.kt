@@ -10,6 +10,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -44,9 +45,15 @@ class ChekClient(
         return builder.build()
     }
 
-    /** A request with this account's token, for images and files too. */
+    /** Whether [url] is on this server, the only place its token may go. */
+    fun owns(url: HttpUrl): Boolean = url.scheme == baseUrl.scheme && url.host == baseUrl.host && url.port == baseUrl.port
+
+    /** [owns] for a URL as text; anything that doesn't parse isn't this server's. */
+    fun owns(url: String): Boolean = url.toHttpUrlOrNull()?.let(::owns) == true
+
+    /** A request with this account's token, for images and files too. The token is never sent to another host. */
     fun request(url: HttpUrl): Request.Builder = Request.Builder().url(url).apply {
-        if (token != null) header("Authorization", "Bearer $token")
+        if (token != null && owns(url)) header("Authorization", "Bearer $token")
     }
 
     suspend inline fun <reified T> get(path: String, query: Map<String, String?> = emptyMap()): T =

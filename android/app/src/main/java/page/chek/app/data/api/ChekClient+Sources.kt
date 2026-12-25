@@ -327,7 +327,8 @@ suspend fun ChekClient.sourceChapters(source: String, seriesId: String): List<So
         if (next == null || next <= offset || page.items.isEmpty()) break
         offset = next
     }
-    return chapters
+    // Without nextOffset the next offset is a guess in chapters, not releases, so pages can overlap.
+    return chapters.distinctBy { it.id }
 }
 
 /** Makes a release group's version of each chapter the one picked, or clears it with null. */

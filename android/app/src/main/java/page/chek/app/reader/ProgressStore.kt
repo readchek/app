@@ -4,8 +4,10 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.serialization.Serializable
 import page.chek.app.AppContainer
+import page.chek.app.data.StoreFiles
 import page.chek.app.data.api.ChekJson
 import page.chek.app.data.api.Locator
 import java.io.File
@@ -41,17 +43,17 @@ class ProgressStore(context: Context) {
     fun position(key: String): SavedPosition? = _positions.value[key]
 
     fun save(key: String, position: SavedPosition) {
-        _positions.value = _positions.value + (key to position)
-        persist()
+        persist(_positions.updateAndGet { it + (key to position) })
     }
 
     fun remove(key: String) {
-        _positions.value = _positions.value - key
-        persist()
+        persist(_positions.updateAndGet { it - key })
     }
 
-    private fun persist() {
-        file.writeText(ChekJson.encodeToString(StoredPositions.serializer(), StoredPositions(positions = _positions.value)))
+    // Saves come from the reader, background checks and the server sync at
+    // once, so each change is applied atomically and written off the main thread.
+    private fun persist(positions: Map<String, SavedPosition>) {
+        StoreFiles.writeLater(file, ChekJson.encodeToString(StoredPositions.serializer(), StoredPositions(positions = positions)))
     }
 }
 

@@ -27,6 +27,11 @@ data class ServerAccount(
     val userId: Long? = null,
     val isAdmin: Boolean = false,
     val addedAt: Long = System.currentTimeMillis(),
+    /**
+     * Whether a session is kept for it. Not stored: it follows the token
+     * file, and it's part of the value so screens hear signing in and out.
+     */
+    @kotlinx.serialization.Transient val hasSession: Boolean = false,
 ) {
     val isDemo: Boolean get() = id == DemoMode.ACCOUNT_ID
 }
@@ -50,12 +55,22 @@ private data class StoredServers(val version: Int = 1, val accounts: List<Server
 class ServerStore(context: Context, private val http: OkHttpClient) {
     private val file = File(context.filesDir, "servers.json")
     private val tokenDir = File(context.filesDir, "sessions").apply { mkdirs() }
-    private val _accounts = MutableStateFlow(load())
+    // Tokens are read on every client(), often on the main thread, so they're kept in memory too.
+    private val tokens = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val _accounts = MutableStateFlow(withSessions(load()))
     val accounts: StateFlow<List<ServerAccount>> = _accounts.asStateFlow()
 
     fun account(id: String): ServerAccount? = _accounts.value.firstOrNull { it.id == id }
 
-    fun token(id: String): String? = File(tokenDir, id).takeIf { it.exists() }?.readText()
+    fun token(id: String): String? = tokens[id] ?: runCatching { File(tokenDir, id).takeIf { it.exists() }?.readText() }
+        .getOrNull()?.takeIf { it.isNotEmpty() }?.also { tokens[id] = it }
+
+    private fun withSessions(accounts: List<ServerAccount>) = accounts.map { it.copy(hasSession = token(it.id) != null) }
+
+    // StateFlow drops a value equal to the last, so a sign-out has to change the list itself.
+    private fun refreshSessions() {
+        synchronized(this) { _accounts.value = withSessions(_accounts.value) }
+    }
 
     /** A client for an account, signed in or not. */
     fun client(id: String): ChekClient? {
@@ -83,7 +98,8 @@ class ServerStore(context: Context, private val http: OkHttpClient) {
             isAdmin = session.user.isAdmin,
             addedAt = existing?.addedAt ?: System.currentTimeMillis(),
         )
-        withContext(Dispatchers.IO) { File(tokenDir, id).writeText(session.token) }
+        withContext(Dispatchers.IO) { page.chek.app.data.StoreFiles.write(File(tokenDir, id), session.token) }
+        tokens[id] = session.token
         save(_accounts.value.filterNot { it.id == id } + account)
         return account
     }
@@ -95,8 +111,9 @@ class ServerStore(context: Context, private val http: OkHttpClient) {
         client(id)?.let { c ->
             runCatching { c.sendEmpty(c.request(c.url("api/v1/auth/sign-out")).post(ByteArray(0).toRequestBody()).build()) }
         }
+        tokens.remove(id)
         withContext(Dispatchers.IO) { File(tokenDir, id).delete() }
-        _accounts.value = _accounts.value.toList()
+        refreshSessions()
     }
 
     suspend fun remove(id: String) {
@@ -110,10 +127,19 @@ class ServerStore(context: Context, private val http: OkHttpClient) {
 
     fun isSignedIn(id: String) = token(id) != null
 
-    /** Call when a server answers 401, so screens offer to sign in. */
-    fun sessionExpired(id: String) {
-        File(tokenDir, id).delete()
-        _accounts.value = _accounts.value.toList()
+    /**
+     * Call when a server answers 401, so screens offer to sign in. Only the
+     * session that was refused is forgotten: a late 401 for an old token
+     * mustn't sign out the session made since.
+     */
+    fun sessionExpired(id: String, refusedToken: String? = null) {
+        synchronized(this) {
+            val current = token(id) ?: return
+            if (refusedToken != null && refusedToken != current) return
+            tokens.remove(id)
+            File(tokenDir, id).delete()
+        }
+        refreshSessions()
     }
 
     private fun load(): List<ServerAccount> = runCatching {
@@ -121,8 +147,10 @@ class ServerStore(context: Context, private val http: OkHttpClient) {
     }.getOrDefault(emptyList())
 
     private fun save(accounts: List<ServerAccount>) {
-        _accounts.value = accounts
-        file.writeText(ChekJson.encodeToString(StoredServers.serializer(), StoredServers(accounts = accounts)))
+        synchronized(this) {
+            _accounts.value = withSessions(accounts)
+            page.chek.app.data.StoreFiles.write(file, ChekJson.encodeToString(StoredServers.serializer(), StoredServers(accounts = accounts)))
+        }
     }
 }
 
@@ -132,7 +160,7 @@ suspend fun <T> ServerStore.withSession(id: String, block: suspend (ChekClient) 
     return try {
         block(client)
     } catch (e: ChekError.Unauthorized) {
-        sessionExpired(id)
+        sessionExpired(id, client.token)
         throw e
     }
 }

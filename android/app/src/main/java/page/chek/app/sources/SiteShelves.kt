@@ -92,7 +92,7 @@ class SiteShelfStore(cacheDir: File, private val servers: ServerStore) {
         }
         _shelves.value = shelves
         withContext(Dispatchers.IO) {
-            runCatching { file.writeText(ChekJson.encodeToString(StoredShelves.serializer(), StoredShelves(shelves = shelves))) }
+            runCatching { page.chek.app.data.StoreFiles.write(file, ChekJson.encodeToString(StoredShelves.serializer(), StoredShelves(shelves = shelves))) }
         }
     }
 }
