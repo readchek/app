@@ -1,5 +1,7 @@
 package page.chek.app.home
 
+import page.chek.app.shared.openServerPublication
+import page.chek.app.sources.SeriesCell
 import page.chek.app.shared.serverProgress
 import page.chek.app.shared.orServer
 import page.chek.app.shared.libraryOrder
@@ -119,7 +121,12 @@ fun HomeScreen() {
     val pick = rememberBookPicker()
 
     val signedInKey = accounts.filter { app.servers.isSignedIn(it.id) }.joinToString { it.id }
-    LaunchedEffect(signedInKey) { app.homeServers.load() }
+    val sites by app.homeServers.sites.collectAsStateWithLifecycle()
+    LaunchedEffect(signedInKey) {
+        // Sites answer slowly, so their shelves load beside the rest rather than holding it up.
+        launch { app.homeServers.loadSites() }
+        app.homeServers.load()
+    }
 
     val continueReading = remember(books, positions, servers) { continueReading(books, positions, servers) }
     val newBooks = remember(books, positions) {
@@ -128,7 +135,7 @@ fun HomeScreen() {
     }
     val signedOut = accounts.filter { !app.servers.isSignedIn(it.id) }
     val follows by app.follows.follows.collectAsStateWithLifecycle()
-    val hasShelves = continueReading.isNotEmpty() || newBooks.isNotEmpty() || servers.shelves.isNotEmpty() || follows.isNotEmpty()
+    val hasShelves = continueReading.isNotEmpty() || newBooks.isNotEmpty() || servers.shelves.isNotEmpty() || sites.isNotEmpty() || follows.isNotEmpty()
 
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
@@ -173,7 +180,10 @@ fun HomeScreen() {
             )
             else -> PullToRefreshBox(
                 isRefreshing = servers.phase == HomeServers.Phase.Refreshing,
-                onRefresh = { scope.launch { app.homeServers.load(refreshing = true) } },
+                onRefresh = {
+                    scope.launch { app.homeServers.loadSites() }
+                    scope.launch { app.homeServers.load(refreshing = true) }
+                },
                 modifier = Modifier.padding(padding.withoutBottom()).fillMaxSize(),
             ) {
                 LazyColumn(
@@ -206,6 +216,10 @@ fun HomeScreen() {
                             }
                             Shelf(name, items, app, router, onHeader = { router.push(Routes.Server(shelf.accountId)) })
                         }
+                    }
+                    // What each site you've added shows first, so adding one puts something to read here straight away.
+                    sites.forEach { shelf ->
+                        item(key = "site/${shelf.accountId}/${shelf.sourceId}") { SiteShelfRow(shelf, router) }
                     }
                 }
             }
@@ -288,34 +302,21 @@ private fun HomeCell(item: HomeItem, app: AppContainer, router: AppRouter, featu
             Cover(item.book.coverFile(app.library.root), item.title)
         }
         is HomeItem.Remote -> {
+            val scope = rememberCoroutineScope()
             val client: ChekClient? = remember(item.accountId) { app.servers.client(item.accountId) }
             val pub = item.publication
             PublicationCell(
                 title = item.title,
                 detail = detail,
                 enabled = pub.available,
-                onClick = { router.open(readingItem(item, app)) },
+                // Through the shared opener, so a kept download opens offline.
+                onClick = { scope.launch { app.openServerPublication(router, item.accountId, pub) } },
                 modifier = modifier,
             ) {
                 Cover(if (pub.hasCover && client != null) client.coverUrl(pub.id) else null, item.title, client = client)
             }
         }
     }
-}
-
-private fun readingItem(item: HomeItem.Remote, app: AppContainer): ReadingItem {
-    val pub = item.publication
-    val ref = PublicationRef.Server(item.accountId, pub.id)
-    return ReadingItem(
-        ref = ref,
-        title = pub.title,
-        subtitle = item.subtitle,
-        kind = pub.kind,
-        content = ReadingContent.ServerPublication(item.accountId, pub.id, pub.format, pub.pageCount),
-        startLocator = app.progress.position(ref.storageKey)?.locator ?: item.progress?.locator,
-        series = pub.series.title,
-        seriesKey = "server/${item.accountId}/series/${pub.series.id}",
-    )
 }
 
 /**
@@ -371,3 +372,41 @@ private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier)
 }
 
 private enum class SampleOpening { Idle, Opening }
+
+/** A site's shelf: its name leading to everything it has, then the series it shows first. */
+@Composable
+private fun SiteShelfRow(shelf: SiteShelf, router: AppRouter) {
+    val app = LocalApp.current
+    val client: ChekClient? = remember(shelf.accountId) { app.servers.client(shelf.accountId) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { router.push(Routes.Source(shelf.accountId, shelf.sourceId, shelf.sourceName)) }
+                .padding(horizontal = Metrics.margin, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(shelf.sourceName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = Metrics.margin),
+            horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
+        ) {
+            items(shelf.series, key = { it.id }) { series ->
+                SeriesCell(
+                    series,
+                    client,
+                    Modifier.width(Metrics.shelfCoverWidth).clickable {
+                        router.push(Routes.SourceSeries(shelf.accountId, shelf.sourceId, series.id, series.title))
+                    },
+                )
+            }
+        }
+    }
+}
