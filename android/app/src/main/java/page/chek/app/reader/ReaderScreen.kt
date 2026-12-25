@@ -10,6 +10,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -140,6 +143,8 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                                 onFailure = { lateFailure = it },
                                 comments = chapter?.let { ChapterEndComments(session.commentCount) { sheet = ReaderSheet.Comments } },
                                 accent = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                                // Bars hide while reading, but a camera cutout stays, so text keeps clear of it.
+                                modifier = Modifier.windowInsetsPadding(WindowInsets.displayCutout),
                             )
                         }
                     }
