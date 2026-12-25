@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.dp
 /** Lines of text past this width get hard to follow, so lists stop growing on tablets. */
 val ReadableWidth = 720.dp
 
+/** How wide a form's fields grow on a tablet, so they read like a phone's instead of spanning the window. */
+val FormWidth = 560.dp
+
 /** Centers a list or form and caps its width on large screens. */
 fun Modifier.readableWidth(max: Dp = ReadableWidth): Modifier =
     fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = max)

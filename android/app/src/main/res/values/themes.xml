@@ -18,6 +18,8 @@
     <style name="Theme.Chek.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/paper</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <!-- The mark is drawn in paper, so it needs the brand blue behind it to show on the paper splash. -->
+        <item name="windowSplashScreenIconBackgroundColor">@color/blue</item>
         <item name="postSplashScreenTheme">@style/Theme.Chek</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

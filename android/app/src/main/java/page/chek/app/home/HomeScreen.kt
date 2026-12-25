@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -343,8 +344,9 @@ private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier)
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 400.dp),
         )
-        FilledTonalButton(onClick = onAddBooks, modifier = Modifier.padding(top = 12.dp)) { Text("Add Books") }
+        FilledTonalButton(onClick = onAddBooks, modifier = Modifier.padding(top = 8.dp)) { Text("Add Books") }
         TextButton(onClick = { router.push(Routes.AddServer) }) { Text("Add a Shared Library") }
         TextButton(
             enabled = opening == SampleOpening.Idle,
