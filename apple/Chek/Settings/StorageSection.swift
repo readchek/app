@@ -8,7 +8,7 @@ struct StorageSection: View {
     @State private var isConfirmingChapterRemoval = false
     @Environment(Downloads.self) private var downloads
 
-    struct Sizes: Equatable {
+    nonisolated struct Sizes: Equatable, Sendable {
         var library: Int64
         var chapters: Int64
         var downloads: Int64
@@ -63,6 +63,9 @@ struct StorageSection: View {
         }
     }
 
+    // Walking the folders can take a while, so it runs off the main actor,
+    // which a plain nonisolated async function would stay on.
+    @concurrent
     nonisolated private static func measure() async -> Sizes {
         Sizes(
             library: size(of: LibraryFiles.root),
@@ -72,6 +75,7 @@ struct StorageSection: View {
         )
     }
 
+    @concurrent
     nonisolated private static func clearCaches() async {
         try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "Servers"))
         try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "Covers"))
