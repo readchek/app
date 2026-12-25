@@ -64,6 +64,8 @@ fun BookReader(
     onLeave: (toward: String) -> Unit,
     onFailure: (ReaderFailure) -> Unit,
     modifier: Modifier = Modifier,
+    comments: ChapterEndComments? = null,
+    accent: androidx.compose.ui.graphics.Color? = null,
 ) {
     val context = LocalContext.current
     val currentTap by rememberUpdatedState(onTap)
@@ -71,6 +73,7 @@ fun BookReader(
     val currentFailure by rememberUpdatedState(onFailure)
     val currentSettings by rememberUpdatedState(settings)
     val currentTheme by rememberUpdatedState(theme)
+    val currentComments by rememberUpdatedState(comments)
 
     val webView = remember {
         val loader = WebViewAssetLoader.Builder()
@@ -99,6 +102,7 @@ fun BookReader(
             val type = message["type"]?.jsonPrimitive?.contentOrNull
             when (type) {
                 "ready" -> webView.evaluateJavascript(
+                    "window.chek.setComments(${currentComments?.count?.takeIf { it > 0 }?.let { JsonPrimitive(commentsLabel(it)) } ?: JsonNull});" +
                     "window.chek.open(${openConfig(book, currentSettings, currentTheme, session.start, session.item.startsAtEnd, after, before)})",
                     null,
                 )
@@ -131,6 +135,7 @@ fun BookReader(
                     )
                 }
                 "tap" -> currentTap()
+                "comments" -> currentComments?.open?.invoke()
                 "leave" -> currentLeave(message["toward"]?.jsonPrimitive?.contentOrNull ?: "after")
                 "link" -> message["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }?.let {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
@@ -169,6 +174,16 @@ fun BookReader(
             "window.chek.setPreferences(${preferences(settings, theme)}, ${JsonPrimitive(theme.css)})",
             null,
         )
+    }
+
+    // As on iOS, the end page names the comments only when there are some.
+    val commentLine = comments?.count?.takeIf { it > 0 }?.let(::commentsLabel)
+    LaunchedEffect(commentLine, accent) {
+        accent?.let {
+            val css = String.format("#%06X", 0xFFFFFF and it.toArgb())
+            webView.evaluateJavascript("document.documentElement.style.setProperty('--chek-accent', '$css')", null)
+        }
+        webView.evaluateJavascript("window.chek?.setComments(${commentLine?.let { JsonPrimitive(it) } ?: JsonNull})", null)
     }
 
     AndroidView(factory = { webView }, modifier = modifier.fillMaxSize())

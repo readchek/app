@@ -126,6 +126,8 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                                     target?.let { openNeighbor(if (toward == "after") it else it.copy(startsAtEnd = true)) }
                                 },
                                 onFailure = { lateFailure = it },
+                                comments = chapter?.let { ChapterEndComments(session.commentCount) { sheet = ReaderSheet.Comments } },
+                                accent = androidx.compose.material3.MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
