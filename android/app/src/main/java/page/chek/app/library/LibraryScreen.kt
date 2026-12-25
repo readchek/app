@@ -1,7 +1,387 @@
 package page.chek.app.library
 
+import android.text.format.DateFormat
+import android.text.format.Formatter
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import page.chek.app.ui.components.Placeholder
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import page.chek.app.LocalApp
+import page.chek.app.nav.LocalRouter
+import page.chek.app.reader.ReadingStatus
+import page.chek.app.reader.SavedPosition
+import page.chek.app.reader.progress
+import page.chek.app.ui.components.ChekLargeTopBar
+import page.chek.app.ui.components.Cover
+import page.chek.app.ui.components.CoverShape
+import page.chek.app.ui.components.EmptyState
+import androidx.compose.ui.draw.clip
+import java.util.Date
+
+/** The books and comics on this device. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryScreen() {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val library = app.library
+    val books by library.books.collectAsStateWithLifecycle()
+    val positions by app.progress.positions.collectAsStateWithLifecycle()
+    val imports by library.imports.collectAsStateWithLifecycle()
+    val options by library.options.collectAsStateWithLifecycle()
+    val pick = rememberBookPicker()
+
+    // Home's "Add books" and other screens ask through the router.
+    LaunchedEffect(router.isImportingFiles) {
+        if (router.isImportingFiles) {
+            router.isImportingFiles = false
+            pick()
+        }
+    }
+
+    val shown = remember(books, positions, options) { arrange(books, positions, options) }
+    var menuBook by remember { mutableStateOf<String?>(null) }
+    var bookToRemove by remember { mutableStateOf<Book?>(null) }
+    var details by remember { mutableStateOf<Book?>(null) }
+
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            ChekLargeTopBar(options.filter.navigationTitle, scroll) {
+                if (imports.isEmpty()) {
+                    IconButton(onClick = pick) { Icon(Icons.Outlined.Add, contentDescription = "Add Books") }
+                } else {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                }
+                OptionsMenu(options) { library.setOptions(it) }
+            }
+        },
+    ) { padding ->
+        val bookActions: @Composable (Book) -> Unit = { book ->
+            BookMenu(
+                book = book,
+                status = ReadingStatus.of(positions[book.ref.storageKey]),
+                expanded = menuBook == book.id,
+                onDismiss = { menuBook = null },
+                onRead = { router.open(library.readingItem(book)) },
+                onFinished = { library.markFinished(listOf(book)) },
+                onUnread = { library.markUnread(listOf(book)) },
+                onDetails = { details = book },
+                onDelete = { bookToRemove = book },
+            )
+        }
+        when {
+            shown.isEmpty() && imports.isNotEmpty() -> Column(
+                Modifier.fillMaxSize().padding(padding),
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator()
+                Text(
+                    if (imports.size == 1) "Adding 1 book…" else "Adding ${imports.size} books…",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            shown.isEmpty() -> when (options.filter) {
+                LibraryFilter.Finished -> EmptyState("Books you finish appear here.", null, Icons.Outlined.CheckCircle, modifier = Modifier.padding(padding))
+                LibraryFilter.Books -> EmptyState("Books you add appear here.", null, Icons.Outlined.AutoStories, modifier = Modifier.padding(padding))
+                LibraryFilter.Comics -> EmptyState("Comics you add appear here.", null, Icons.Outlined.AutoStories, modifier = Modifier.padding(padding))
+                LibraryFilter.All -> EmptyState(
+                    title = "Your Library",
+                    message = "Add books and comics from your files. They're stored on this device.",
+                    icon = Icons.Outlined.AutoStories,
+                    actionLabel = "Add Books",
+                    onAction = pick,
+                    modifier = Modifier.padding(padding),
+                )
+            }
+            options.layout == LibraryLayout.Grid -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(Metrics.gridMinCover),
+                contentPadding = PaddingValues(
+                    start = Metrics.margin,
+                    end = Metrics.margin,
+                    top = padding.calculateTopPadding() + 8.dp,
+                    bottom = padding.calculateBottomPadding() + 24.dp,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
+                verticalArrangement = Arrangement.spacedBy(Metrics.gridRowSpacing),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(shown, key = { it.id }) { book ->
+                    val status = ReadingStatus.of(positions[book.ref.storageKey])
+                    Box {
+                        PublicationCell(
+                            title = book.title,
+                            detail = statusDetail(status, book.authors.ifEmpty { null }),
+                            onClick = { router.open(library.readingItem(book)) },
+                            onLongClick = { menuBook = book.id },
+                            modifier = Modifier.animateItem(),
+                        ) {
+                            Cover(book.coverFile(library.root), book.title)
+                        }
+                        bookActions(book)
+                    }
+                }
+            }
+            else -> LazyColumn(
+                contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(shown, key = { it.id }) { book ->
+                    val status = ReadingStatus.of(positions[book.ref.storageKey])
+                    Box(Modifier.animateItem()) {
+                        BookRow(
+                            book = book,
+                            detail = statusDetail(status, book.authors.ifEmpty { null }),
+                            root = library.root,
+                            onClick = { router.open(library.readingItem(book)) },
+                            onLongClick = { menuBook = book.id },
+                            trailing = {
+                                IconButton(onClick = { menuBook = book.id }) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "More")
+                                }
+                            },
+                        )
+                        bookActions(book)
+                    }
+                }
+            }
+        }
+    }
+
+    bookToRemove?.let { book ->
+        AlertDialog(
+            onDismissRequest = { bookToRemove = null },
+            title = { Text("Delete \u201C${book.title}\u201D?") },
+            text = { Text("Its file and reading position are deleted from this device.") },
+            confirmButton = {
+                TextButton(onClick = { library.remove(listOf(book)); bookToRemove = null }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { bookToRemove = null }) { Text("Cancel") } },
+        )
+    }
+    details?.let { book -> BookDetailsSheet(book, positions[book.ref.storageKey]) { details = null } }
+    ImportFailureDialog()
+}
+
+/** The books matching the options, in their order. */
+private fun arrange(books: List<Book>, positions: Map<String, SavedPosition>, options: LibraryOptions): List<Book> {
+    val filtered = books.filter { book ->
+        val status = ReadingStatus.of(positions[book.ref.storageKey])
+        when (options.filter) {
+            LibraryFilter.All -> true
+            LibraryFilter.Finished -> status == ReadingStatus.Finished
+            // Books here means anything read as text: EPUB, PDF and plain text.
+            LibraryFilter.Books -> book.kind != page.chek.app.data.api.PublicationKind.Comic
+            LibraryFilter.Comics -> book.kind == page.chek.app.data.api.PublicationKind.Comic
+        }
+    }
+    val byTitle = compareBy<Book, String>(NaturalOrder) { it.title }
+    return when (options.sort) {
+        LibrarySort.Recent -> filtered.sortedByDescending { positions[it.ref.storageKey]?.updatedAt ?: it.addedAt }
+        LibrarySort.Title -> filtered.sortedWith(byTitle)
+        LibrarySort.Author -> filtered.sortedWith(compareBy<Book, String>(NaturalOrder) { it.authors.ifEmpty { "\uFFFF" } }.then(byTitle))
+        LibrarySort.Added -> filtered.sortedByDescending { it.addedAt }
+    }
+}
+
+/** The More menu: what's shown, its order and its layout, as named groups. */
+@Composable
+private fun OptionsMenu(options: LibraryOptions, onChange: ((LibraryOptions) -> LibraryOptions) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            MenuHeader("Show")
+            LibraryFilter.entries.forEach { f ->
+                CheckItem(f.title, options.filter == f) { onChange { it.copy(filter = f) }; open = false }
+            }
+            HorizontalDivider()
+            MenuHeader("Sort By")
+            LibrarySort.entries.forEach { s ->
+                CheckItem(s.title, options.sort == s) { onChange { it.copy(sort = s) }; open = false }
+            }
+            HorizontalDivider()
+            MenuHeader("View")
+            CheckItem("Grid", options.layout == LibraryLayout.Grid) { onChange { it.copy(layout = LibraryLayout.Grid) }; open = false }
+            CheckItem("List", options.layout == LibraryLayout.List) { onChange { it.copy(layout = LibraryLayout.List) }; open = false }
+        }
+    }
+}
 
 @Composable
-fun LibraryScreen() = Placeholder("Library")
+private fun MenuHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun CheckItem(text: String, checked: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(text) },
+        onClick = onClick,
+        trailingIcon = { if (checked) Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+    )
+}
+
+@Composable
+private fun BookMenu(
+    book: Book,
+    status: ReadingStatus,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onRead: () -> Unit,
+    onFinished: () -> Unit,
+    onUnread: () -> Unit,
+    onDetails: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text("Read") }, leadingIcon = { Icon(Icons.Outlined.AutoStories, null) }, onClick = { onDismiss(); onRead() })
+        if (status != ReadingStatus.Finished) {
+            DropdownMenuItem(text = { Text("Mark as Finished") }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) }, onClick = { onDismiss(); onFinished() })
+        }
+        if (status != ReadingStatus.New) {
+            DropdownMenuItem(text = { Text("Mark as Unread") }, leadingIcon = { Icon(Icons.Outlined.RadioButtonUnchecked, null) }, onClick = { onDismiss(); onUnread() })
+        }
+        DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Outlined.Info, null) }, onClick = { onDismiss(); onDetails() })
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text("Delete…", color = MaterialTheme.colorScheme.error) },
+            leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
+            onClick = { onDismiss(); onDelete() },
+        )
+    }
+}
+
+/** A book as a list row: a small cover, its title and one detail. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun BookRow(
+    book: Book,
+    detail: String?,
+    root: java.io.File,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    ListItem(
+        headlineContent = { Text(book.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = detail?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        leadingContent = {
+            Cover(book.coverFile(root), book.title, Modifier.width(Metrics.rowCoverWidth).clip(CoverShape))
+        },
+        trailingContent = trailing,
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    )
+}
+
+/** What's known about a book, in a sheet. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookDetailsSheet(book: Book, position: SavedPosition?, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val root = LocalApp.current.library.root
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            ListItem(
+                headlineContent = { Text(book.title, style = MaterialTheme.typography.titleMedium) },
+                supportingContent = book.authors.ifEmpty { null }?.let { { Text(it) } },
+                leadingContent = { Cover(book.coverFile(root), book.title, Modifier.width(56.dp)) },
+                colors = SheetRowColors(),
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            book.seriesTitle?.let { series ->
+                val number = book.seriesPosition?.let { p -> if (p % 1.0 == 0.0) " ${p.toLong()}" else " $p" } ?: ""
+                Detail("Series", series + number)
+            }
+            Detail("Format", formatName(book.format))
+            Detail("Size", Formatter.formatShortFileSize(context, book.fileSize))
+            Detail("Added", DateFormat.getMediumDateFormat(context).format(Date(book.addedAt)))
+            val status = ReadingStatus.of(position)
+            Detail("Progress", statusDetail(status, null) ?: "Not started")
+        }
+    }
+}
+
+@Composable
+private fun Detail(label: String, value: String) {
+    ListItem(
+        headlineContent = { Text(label) },
+        trailingContent = { Text(value, style = MaterialTheme.typography.bodyMedium) },
+        colors = SheetRowColors(),
+    )
+}
+
+@Composable
+private fun SheetRowColors() = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+
+fun formatName(format: String): String = when (format) {
+    "epub" -> "EPUB"
+    "pdf" -> "PDF"
+    "cbz" -> "CBZ"
+    "cbt" -> "CBT"
+    "txt" -> "Text"
+    "md" -> "Markdown"
+    else -> format.uppercase()
+}
