@@ -17,6 +17,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import page.chek.app.AppContainer
 import page.chek.app.data.api.ChekClient
+import page.chek.app.data.api.ChekJson
+import page.chek.app.data.api.SourceSeriesItem
+import kotlinx.serialization.Serializable
 import page.chek.app.data.api.ChekError
 import page.chek.app.data.api.sourceChapterContent
 import page.chek.app.data.api.sourceImageUrl
@@ -37,6 +40,23 @@ sealed interface DownloadState {
     data class Failed(val error: Throwable) : DownloadState
 }
 
+/** What's known of a downloaded chapter's series, kept beside it for showing it offline. */
+@Serializable
+data class DownloadedChapter(
+    val version: Int = 1,
+    val serverId: String,
+    val source: String,
+    val seriesId: String,
+    val seriesTitle: String,
+    val chapterId: String,
+    val chapterTitle: String,
+    val isRightToLeft: Boolean = false,
+    val seriesCoverPath: String? = null,
+) {
+    val ref: SourceChapterRef
+        get() = SourceChapterRef(serverId, source, seriesId, seriesTitle, chapterId, chapterTitle, isRightToLeft, seriesCoverPath)
+}
+
 /**
  * Owns the chapters kept on the device for reading offline. A chapter read
  * as pages is kept as a CBZ of its images; one that's a file (EPUB or PDF)
@@ -49,6 +69,7 @@ class ChapterDownloads(private val context: Context, private val servers: Server
     private val jobs = mutableMapOf<String, Job>()
     // One at a time, so a long series doesn't hold every connection to the server.
     private val queue = Semaphore(1)
+    private val details = mutableMapOf<String, DownloadedChapter>()
     private val _states = MutableStateFlow(scan())
     /** Each chapter's state by [key]; absent means not downloaded. */
     val states: StateFlow<Map<String, DownloadState>> = _states.asStateFlow()
@@ -75,6 +96,15 @@ class ChapterDownloads(private val context: Context, private val servers: Server
             try {
                 val client = servers.client(ref.serverId) ?: throw ChekError.Unauthorized
                 queue.withPermit { fetch(client, ref) { set(key, DownloadState.Downloading(it)) } }
+                val about = DownloadedChapter(
+                    serverId = ref.serverId, source = ref.source, seriesId = ref.seriesId, seriesTitle = ref.seriesTitle,
+                    chapterId = ref.chapterId, chapterTitle = ref.chapterTitle, isRightToLeft = ref.isRightToLeft,
+                    seriesCoverPath = ref.seriesCoverPath,
+                )
+                details[key] = about
+                withContext(Dispatchers.IO) {
+                    runCatching { File(root, "$key.json").writeText(ChekJson.encodeToString(DownloadedChapter.serializer(), about)) }
+                }
                 set(key, DownloadState.Downloaded)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 set(key, null)
@@ -94,6 +124,9 @@ class ChapterDownloads(private val context: Context, private val servers: Server
     fun remove(ref: SourceChapterRef) {
         cancel(ref)
         localCopy(ref.serverId, ref.source, ref.chapterId)?.first?.delete()
+        val key = key(ref.serverId, ref.source, ref.chapterId)
+        File(root, "$key.json").delete()
+        details.remove(key)
         set(key(ref.serverId, ref.source, ref.chapterId), null)
     }
 
@@ -185,9 +218,23 @@ class ChapterDownloads(private val context: Context, private val servers: Server
         root.walkTopDown().filter { it.isFile }.forEach { file ->
             if (file.name.endsWith(".part")) { file.delete(); return@forEach }
             val relative = file.relativeTo(root).path.substringBeforeLast('.')
-            found[relative] = DownloadState.Downloaded
+            if (file.extension == "json") {
+                runCatching { ChekJson.decodeFromString<DownloadedChapter>(file.readText()) }.getOrNull()?.let { details[relative] = it }
+            } else {
+                found[relative] = DownloadState.Downloaded
+            }
         }
         return found
+    }
+
+    /** The series of [source] on [server] with downloaded chapters, for a shelf that works offline. */
+    fun downloadedSeries(server: String, source: String): List<SourceSeriesItem> {
+        val states = _states.value
+        return details.entries
+            .filter { (key, about) -> about.serverId == server && about.source == source && states[key] == DownloadState.Downloaded }
+            .map { it.value }
+            .distinctBy { it.seriesId }
+            .map { SourceSeriesItem(id = it.seriesId, title = it.seriesTitle, coverUrl = it.seriesCoverPath) }
     }
 
     /** Whether the device has a network that reaches the internet now. */

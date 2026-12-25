@@ -32,6 +32,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -147,9 +149,18 @@ fun SourceScreen(route: Routes.Source) {
                 keyboardActions = KeyboardActions(onSearch = { submitted = query.trim() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            val downloadStates by app.chapterDownloads.states.collectAsState()
+            val downloaded = remember(downloadStates, route.accountId, route.extensionId) {
+                app.chapterDownloads.downloadedSeries(route.accountId, route.extensionId)
+            }
+            val openSeries = { item: SourceSeriesItem -> router.push(Routes.SourceSeries(route.accountId, route.extensionId, item.id, item.title)) }
             when (val phase = list.phase) {
                 PagePhase.Loading -> LoadingState()
-                is PagePhase.Failed -> ErrorState(phase.error, onRetry = { scope.launch { list.reload() } })
+                // Offline, what's downloaded is still there to read.
+                is PagePhase.Failed -> Column {
+                    if (downloaded.isNotEmpty()) DownloadedShelf(downloaded, client, openSeries)
+                    ErrorState(phase.error, onRetry = { scope.launch { list.reload() } })
+                }
                 else -> if (list.items.isEmpty()) {
                     if (list.query.isNotEmpty()) {
                         EmptyState(title = "No Results", message = "Nothing here matches your search.", icon = Icons.Outlined.Search)
@@ -162,9 +173,11 @@ fun SourceScreen(route: Routes.Source) {
                         isRefreshing = refreshing,
                         onRefresh = { scope.launch { refreshing = true; list.reload(); refreshing = false } },
                     ) {
-                        SeriesGrid(list, client) { item ->
-                            router.push(Routes.SourceSeries(route.accountId, route.extensionId, item.id, item.title))
-                        }
+                        SeriesGrid(
+                            list, client,
+                            header = if (downloaded.isNotEmpty() && list.query.isEmpty()) ({ DownloadedShelf(downloaded, client, openSeries) }) else null,
+                            onOpen = openSeries,
+                        )
                     }
                 }
             }
@@ -173,7 +186,12 @@ fun SourceScreen(route: Routes.Source) {
 }
 
 @Composable
-private fun SeriesGrid(list: SourceSeriesList, client: ChekClient?, onOpen: (SourceSeriesItem) -> Unit) {
+private fun SeriesGrid(
+    list: SourceSeriesList,
+    client: ChekClient?,
+    header: (@Composable () -> Unit)? = null,
+    onOpen: (SourceSeriesItem) -> Unit,
+) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(112.dp),
         contentPadding = PaddingValues(16.dp),
@@ -181,6 +199,9 @@ private fun SeriesGrid(list: SourceSeriesList, client: ChekClient?, onOpen: (Sou
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        if (header != null) {
+            item(key = "downloaded", span = { GridItemSpan(maxLineSpan) }) { header() }
+        }
         itemsIndexed(list.items, key = { _, item -> item.id }) { index, item ->
             if (index >= list.items.size - 6) {
                 LaunchedEffect(list.items.size) { list.loadMore() }
@@ -208,6 +229,23 @@ internal fun SeriesCell(item: SourceSeriesItem, client: ChekClient?, modifier: M
         // Marked beside the title rather than on the cover, so nothing covers the art.
         if (item.isMature) {
             Text("18+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+/** The series with downloaded chapters, as a shelf above the site's own listing. */
+@Composable
+private fun DownloadedShelf(series: List<SourceSeriesItem>, client: ChekClient?, onOpen: (SourceSeriesItem) -> Unit) {
+    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Downloaded", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(series.size, key = { series[it].id }) { index ->
+                val item = series[index]
+                SeriesCell(item, client, Modifier.width(104.dp).clickable { onOpen(item) })
+            }
         }
     }
 }
