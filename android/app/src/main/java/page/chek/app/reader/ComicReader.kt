@@ -2,8 +2,21 @@ package page.chek.app.reader
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,7 +100,18 @@ fun ComicReader(
         if (isStrip) {
             ComicStrip(session, comic, startIndex, end, foreground, report, onTap, onOpenNext, comments)
         } else {
-            ComicPager(session, comic, startIndex, settings.isRightToLeft(comic.rightToLeft), end, foreground, report, onTap, onOpenNext, comments)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val spreads = when (settings.spreads) {
+                    ReaderSettings.Spreads.Single -> false
+                    ReaderSettings.Spreads.Double -> true
+                    ReaderSettings.Spreads.Automatic -> maxWidth > maxHeight
+                }
+                // A new layout is a new pager, opened where the reader was.
+                key(spreads) {
+                    val at = session.location?.let { it.position - 1 } ?: startIndex
+                    ComicPager(session, comic, at.coerceIn(0, count - 1), spreads, settings.isRightToLeft(comic.rightToLeft), end, foreground, report, onTap, onOpenNext, comments)
+                }
+            }
         }
     }
 }
@@ -96,6 +121,7 @@ private fun ComicPager(
     session: ReaderSession,
     comic: OpenedContent.Comic,
     startIndex: Int,
+    spreads: Boolean,
     rightToLeft: Boolean,
     end: ChapterEnd?,
     foreground: Color,
@@ -107,14 +133,17 @@ private fun ComicPager(
     val app = LocalApp.current
     val count = comic.pages.size
     val hasEnd = end != null
-    val pager = rememberPagerState(initialPage = startIndex) { count + if (hasEnd) 1 else 0 }
+    val screens = remember(count, spreads) { comicScreens(count, spreads) }
+    fun screenOf(page: Int) = screens.indexOfFirst { page in it }.coerceAtLeast(0)
+    val pager = rememberPagerState(initialPage = screenOf(startIndex)) { screens.size + if (hasEnd) 1 else 0 }
     val scope = rememberCoroutineScope()
     var zoomed by remember { mutableStateOf(false) }
     val currentReport by rememberUpdatedState(report)
     val openNext by rememberUpdatedState(onOpenNext)
 
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { currentReport(it) }
+        // A spread counts as its last page read, so the last spread reaches the end.
+        snapshotFlow { pager.settledPage }.collect { screens.getOrNull(it)?.let { pages -> currentReport(pages.last()) } }
     }
     DisposableEffect(pager) {
         session.navigator = object : ReaderNavigator {
@@ -122,7 +151,7 @@ private fun ComicPager(
             override fun previous() { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } }
             override fun goToProgression(progression: Double) = goToPage((progression * (count - 1)).toInt())
             override fun goTo(locator: Locator) { ReaderSession.pageIndex(locator, count)?.let(::goToPage) }
-            override fun goToPage(index: Int) { scope.launch { pager.scrollToPage(index.coerceIn(0, count - 1)) } }
+            override fun goToPage(index: Int) { scope.launch { pager.scrollToPage(screenOf(index.coerceIn(0, count - 1))) } }
         }
         onDispose { session.navigator = null }
     }
@@ -139,7 +168,7 @@ private fun ComicPager(
         key = { it },
         modifier = Modifier.fillMaxSize().nestedScroll(leaving),
     ) { index ->
-        if (index >= count) {
+        if (index >= screens.size) {
             ChapterEndPage(end!!, foreground, onOpenNext = { openNext() }, comments = comments, modifier = Modifier.pointerInput(Unit) { detectTapGestures { onTap() } })
         } else {
             ZoomablePage(
@@ -153,7 +182,23 @@ private fun ComicPager(
                 },
                 onZoomedChange = { zoomed = it },
             ) {
-                PageImage(comic.pages[index], app, Modifier.fillMaxSize(), ContentScale.Fit)
+                val pages = screens[index]
+                if (pages.size == 1) {
+                    PageImage(comic.pages[pages[0]], app, Modifier.fillMaxSize(), ContentScale.Fit)
+                } else {
+                    // The pages meet at the gutter; right to left, the first is on the right.
+                    Row(Modifier.fillMaxSize()) {
+                        val ordered = if (rightToLeft) pages.reversed() else pages
+                        ordered.forEachIndexed { side, page ->
+                            PageImage(
+                                comic.pages[page], app,
+                                Modifier.weight(1f).fillMaxSize(),
+                                ContentScale.Fit,
+                                alignment = if (side == 0) Alignment.CenterEnd else Alignment.CenterStart,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -200,6 +245,7 @@ private fun ComicStrip(
     val leaving = remember(list) { LeaveConnection(pull, horizontal = false, reversed = false) { !list.canScrollForward && end?.next != null } }
     leaving.onLeave = { openNext() }
 
+    StripZoom {
     LazyColumn(
         state = list,
         modifier = Modifier
@@ -214,10 +260,69 @@ private fun ComicStrip(
             item(key = "end") { ChapterEndPage(end, foreground, onOpenNext = { openNext() }, fill = false, comments = comments) }
         }
     }
+    }
+}
+
+/**
+ * Pinch zoom over the whole strip. Two fingers zoom and pan; one finger
+ * still scrolls the strip, and moves across it while zoomed in, so a wide
+ * panel can be read edge to edge.
+ */
+@Composable
+private fun StripZoom(content: @Composable () -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+
+    fun clamp(value: Offset, at: Float): Offset {
+        val maxX = size.width * (at - 1) / 2
+        val maxY = size.height * (at - 1) / 2
+        return Offset(value.x.coerceIn(-maxX, maxX), value.y.coerceIn(-maxY, maxY))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .onSizeChanged { size = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        // The strip sees each event after this, so a pinch is kept from scrolling it.
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed > 1) {
+                            val next = (scale * event.calculateZoom()).coerceIn(1f, 4f)
+                            offset = if (next <= 1.01f) Offset.Zero else clamp(offset + event.calculatePan(), next)
+                            scale = next
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        } else if (scale > 1.01f) {
+                            // Across is panning; down is left to the strip.
+                            offset = clamp(offset.copy(x = offset.x + event.calculatePan().x), scale)
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
+    ) {
+        content()
+    }
 }
 
 @Composable
-private fun PageImage(model: Any, app: page.chek.app.AppContainer, modifier: Modifier, scale: ContentScale) {
+private fun PageImage(
+    model: Any,
+    app: page.chek.app.AppContainer,
+    modifier: Modifier,
+    scale: ContentScale,
+    alignment: Alignment = Alignment.Center,
+) {
     var state by remember(model) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
     Box(
         modifier = if (state is AsyncImagePainter.State.Success) modifier else modifier.heightIn(min = 480.dp),
@@ -228,6 +333,7 @@ private fun PageImage(model: Any, app: page.chek.app.AppContainer, modifier: Mod
             contentDescription = null,
             imageLoader = app.readerImages,
             contentScale = scale,
+            alignment = alignment,
             onState = { state = it },
             modifier = if (scale == ContentScale.FillWidth) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
         )
@@ -235,6 +341,22 @@ private fun PageImage(model: Any, app: page.chek.app.AppContainer, modifier: Mod
             CircularProgressIndicator(strokeWidth = 2.dp, color = Color.Gray.copy(alpha = 0.5f))
         }
     }
+}
+
+/**
+ * The screens a comic's pages show on, as Chek Reader's spreads: with
+ * spreads the cover stands alone and the rest pair up, 2 and 3, 4 and 5.
+ */
+fun comicScreens(count: Int, spreads: Boolean): List<List<Int>> {
+    if (!spreads) return List(count) { listOf(it) }
+    val screens = mutableListOf<List<Int>>()
+    var start = 0
+    while (start < count) {
+        val pages = if (start == 0 || start + 1 >= count) listOf(start) else listOf(start, start + 1)
+        screens += pages
+        start += pages.size
+    }
+    return screens
 }
 
 /**
