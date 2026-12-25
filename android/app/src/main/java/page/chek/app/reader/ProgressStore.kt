@@ -1,0 +1,73 @@
+package page.chek.app.reader
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import page.chek.app.AppContainer
+import page.chek.app.data.api.ChekJson
+import page.chek.app.data.api.Locator
+import java.io.File
+
+/** Where someone is in one publication, kept on this device. */
+@Serializable
+data class SavedPosition(
+    val locator: Locator,
+    /** 0 to 1 through the whole publication. */
+    val progression: Double,
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** The server revision this position was saved over, for server publications. */
+    val revision: Long? = null,
+    val title: String? = null,
+)
+
+@Serializable
+private data class StoredPositions(val version: Int = 1, val positions: Map<String, SavedPosition> = emptyMap())
+
+/**
+ * Owns every reading position on this device, keyed by
+ * [PublicationRef.storageKey]. The reader writes here as pages turn; the
+ * library, Home and server screens read it for statuses. Server
+ * positions are also sent to the server by the reader.
+ */
+class ProgressStore(context: Context) {
+    private val file = File(context.filesDir, "positions.json")
+    private val _positions = MutableStateFlow(
+        runCatching { ChekJson.decodeFromString<StoredPositions>(file.readText()).positions }.getOrDefault(emptyMap())
+    )
+    val positions: StateFlow<Map<String, SavedPosition>> = _positions.asStateFlow()
+
+    fun position(key: String): SavedPosition? = _positions.value[key]
+
+    fun save(key: String, position: SavedPosition) {
+        _positions.value = _positions.value + (key to position)
+        persist()
+    }
+
+    fun remove(key: String) {
+        _positions.value = _positions.value - key
+        persist()
+    }
+
+    private fun persist() {
+        file.writeText(ChekJson.encodeToString(StoredPositions.serializer(), StoredPositions(positions = _positions.value)))
+    }
+}
+
+val AppContainer.progress: ProgressStore get() = single { ProgressStore(it.context) }
+
+/** How far through something is, for badges and progress bars. */
+sealed interface ReadingStatus {
+    data object New : ReadingStatus
+    data class InProgress(val fraction: Double) : ReadingStatus
+    data object Finished : ReadingStatus
+
+    companion object {
+        fun of(position: SavedPosition?): ReadingStatus = when {
+            position == null -> New
+            position.progression >= 0.99 -> Finished
+            else -> InProgress(position.progression)
+        }
+    }
+}
