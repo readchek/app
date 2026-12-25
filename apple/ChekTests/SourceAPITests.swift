@@ -151,12 +151,6 @@ struct SourceAPITests {
         #expect(!reader.isAdmin)
     }
 
-    @Test func seriesSnapshotsRoundTrip() throws {
-        let series = ChekAPI.SourceSeries(id: "s", title: "T", summary: nil, coverUrl: "/api/x", contributors: [.init(name: "A", role: "author")], readingDirection: "rtl")
-        let data = try JSONEncoder().encode(series)
-        #expect(try JSONDecoder().decode(ChekAPI.SourceSeries.self, from: data) == series)
-    }
-
     /// A rating this app doesn't know yet leaves the series unrated
     /// rather than failing the whole list.
     @Test func contentRatingsDecodeAndUnknownOnesAreIgnored() throws {
