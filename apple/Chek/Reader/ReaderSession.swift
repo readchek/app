@@ -329,7 +329,7 @@ private nonisolated final class DownloadRun: NSObject, URLSessionDownloadDelegat
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         // The file is deleted once this returns, so it moves aside first.
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode
-        guard status == 200 else {
+        guard Download.isComplete(status: status) else {
             finished = .failure(Failure(status: status))
             return
         }

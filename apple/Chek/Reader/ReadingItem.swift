@@ -74,4 +74,11 @@ struct Download: Sendable {
     let request: URLRequest
     /// Where the finished file is kept, so opening it again is instant.
     let destination: URL
+
+    /// Whether a finished download's status means the file arrived: 200
+    /// for one from the start, and 206 for one resumed from what arrived
+    /// before, which the server answers with the rest as partial content.
+    nonisolated static func isComplete(status: Int?) -> Bool {
+        status == 200 || status == 206
+    }
 }
