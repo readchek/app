@@ -58,6 +58,13 @@ async function open(config) {
         if (config.after) ends.after = endElement(config.after.label, config.after.title)
         if (config.before) ends.before = endElement(config.before.label, config.before.title)
         if (config.background) document.body.style.background = config.background
+        // Coming back from the next chapter opens at the end; a book finished
+        // before starts over, since its last page is no place to pick it up.
+        const order = book.readingOrder
+        const last = order[order.length - 1]
+        const start = config.atEnd && last
+            ? { href: last.href, type: last.type, locations: { progression: 1 } }
+            : (config.start?.locations?.totalProgression ?? 0) >= 1 ? null : config.start ?? null
         view = new BookView(element, book, {
             location: (place) => send("location", {
                 locator: place.locator,
@@ -75,7 +82,7 @@ async function open(config) {
             leave: (toward) => send("leave", { toward }),
             externalLink: (url) => send("link", { url }),
             error: (error) => send("error", { message: error instanceof Error ? error.message : String(error) }),
-        }, { frameUrl: "frame/frame.html", preferences: config.preferences, ends }, config.start ?? null)
+        }, { frameUrl: "frame/frame.html", preferences: config.preferences, ends }, start)
     } catch (error) {
         send("failed", { drm: error instanceof DrmError, message: error instanceof Error ? error.message : String(error) })
     }

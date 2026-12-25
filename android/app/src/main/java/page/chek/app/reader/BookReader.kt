@@ -99,7 +99,7 @@ fun BookReader(
             val type = message["type"]?.jsonPrimitive?.contentOrNull
             when (type) {
                 "ready" -> webView.evaluateJavascript(
-                    "window.chek.open(${openConfig(book, currentSettings, currentTheme, session.start, after, before)})",
+                    "window.chek.open(${openConfig(book, currentSettings, currentTheme, session.start, session.item.startsAtEnd, after, before)})",
                     null,
                 )
                 "opened" -> session.toc = flatToc(message["toc"])
@@ -109,14 +109,24 @@ fun BookReader(
                     val count = message["positionCount"]?.jsonPrimitive?.intOrNull ?: 1
                     val atEnd = message["atEnd"]?.jsonPrimitive?.booleanOrNull == true
                     val total = locator.locations.totalProgression ?: 0.0
+                    val page = (message["page"]?.jsonPrimitive?.intOrNull ?: 0) + 1
+                    val pageCount = message["pageCount"]?.jsonPrimitive?.intOrNull ?: 1
+                    val chapter = message["chapter"]?.jsonPrimitive?.contentOrNull
+                    val edge = message["edge"]?.jsonPrimitive?.contentOrNull
                     session.onLocation(
                         ReaderLocation(
                             locator = locator,
                             progression = if (atEnd) 1.0 else total,
                             position = position,
                             count = count,
-                            chapter = message["chapter"]?.jsonPrimitive?.contentOrNull,
+                            chapter = chapter,
                             atEnd = atEnd,
+                            label = when {
+                                edge == "after" -> "Finished"
+                                chapter != null -> "$chapter · Page $page of $pageCount"
+                                else -> "Page $page of $pageCount"
+                            },
+                            scrubsPages = false,
                         )
                     )
                 }
@@ -195,6 +205,7 @@ private fun openConfig(
     settings: ReaderSettings,
     theme: ResolvedTheme,
     start: Locator?,
+    atEnd: Boolean,
     after: BookEnd?,
     before: BookEnd?,
 ): String {
@@ -211,6 +222,7 @@ private fun openConfig(
         put("preferences", preferences(settings, theme))
         put("background", theme.css)
         put("start", start?.let { ChekJson.encodeToJsonElement(Locator.serializer(), it) } ?: JsonNull)
+        put("atEnd", atEnd)
         put("after", end(after))
         put("before", end(before))
     }.toString()

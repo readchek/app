@@ -6,7 +6,13 @@ import page.chek.app.data.api.publication
 import page.chek.app.data.api.publications
 
 /** What comes before and after: chapters of a site's series, or books of a server series. */
-data class ReadingNeighbors(val previous: ReadingItem?, val next: ReadingItem?, val isChapters: Boolean) {
+data class ReadingNeighbors(
+    val previous: ReadingItem?,
+    val next: ReadingItem?,
+    val isChapters: Boolean,
+    /** Every chapter of a site's series, in reading order, for the chapters list. */
+    val chapters: List<ReadingItem> = emptyList(),
+) {
     companion object {
         val None = ReadingNeighbors(null, null, false)
 
@@ -53,7 +59,7 @@ data class ReadingNeighbors(val previous: ReadingItem?, val next: ReadingItem?, 
             val list = client.sourceChaptersStub(chapter.source, chapter.seriesId)
             val index = list.indexOfFirst { it.id == chapter.chapterId }
             if (index < 0) return None
-            fun neighbor(found: SourceChapterStub?) = found?.let {
+            fun neighbor(found: SourceChapterStub?): ReadingItem? = found?.let {
                 val next = chapter.copy(chapterId = it.id, chapterTitle = it.title)
                 ReadingItem(
                     ref = next.ref,
@@ -66,7 +72,12 @@ data class ReadingNeighbors(val previous: ReadingItem?, val next: ReadingItem?, 
                     seriesKey = item.seriesKey,
                 )
             }
-            return ReadingNeighbors(neighbor(list.getOrNull(index - 1)), neighbor(list.getOrNull(index + 1)), isChapters = true)
+            return ReadingNeighbors(
+                neighbor(list.getOrNull(index - 1)),
+                neighbor(list.getOrNull(index + 1)),
+                isChapters = true,
+                chapters = list.mapNotNull { neighbor(it) },
+            )
         }
     }
 }

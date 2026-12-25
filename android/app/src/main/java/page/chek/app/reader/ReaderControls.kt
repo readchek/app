@@ -108,7 +108,11 @@ fun ReaderBottomBar(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 NeighborButton(neighbors.previous, previous = true, isChapters = neighbors.isChapters, onOpen = onOpen)
                 val count = location?.count ?: 1
-                val value = scrub ?: if (count <= 1) (location?.progression ?: 0.0).toFloat() else ((location?.position ?: 1) - 1).toFloat() / (count - 1)
+                val value = scrub ?: when {
+                    location == null -> 0f
+                    !location.scrubsPages || count <= 1 -> location.progression.toFloat()
+                    else -> (location.position - 1).toFloat() / (count - 1)
+                }
                 Slider(
                     value = value.coerceIn(0f, 1f),
                     onValueChange = { scrub = it },
@@ -156,11 +160,8 @@ fun commentsLabel(count: Int?) = when (count) {
 
 private fun label(location: ReaderLocation?, scrub: Float?): String {
     location ?: return ""
-    if (scrub != null) {
-        val position = (scrub * (location.count - 1)).roundToInt() + 1
-        return "$position of ${location.count}"
-    }
-    if (location.atEnd && location.progression >= 1.0 && location.count <= 1) return "Finished"
-    val percent = "${(location.progression * 100).roundToInt()}%"
-    return location.chapter?.let { "$it · $percent" } ?: "${location.position} of ${location.count}"
+    if (scrub == null) return location.label
+    if (!location.scrubsPages) return "${(scrub * 100).roundToInt()}%"
+    val position = (scrub * (location.count - 1)).roundToInt() + 1
+    return "$position of ${location.count}"
 }

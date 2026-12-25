@@ -181,7 +181,13 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     when (sheet) {
         ReaderSheet.None -> Unit
         ReaderSheet.Contents -> (session.phase as? ReaderPhase.Ready)?.let {
-            ContentsSheet(session, it.content, onDismiss = { sheet = ReaderSheet.None })
+            ContentsSheet(
+                session = session,
+                content = it.content,
+                chapters = neighbors?.chapters.orEmpty(),
+                onOpenChapter = { chapter -> sheet = ReaderSheet.None; openNeighbor(chapter) },
+                onDismiss = { sheet = ReaderSheet.None },
+            )
         }
         ReaderSheet.Appearance -> AppearanceSheet(
             settings = settings,
@@ -193,6 +199,12 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     }
 
     OtherDevicePrompt(session)
+    if (session.phase is ReaderPhase.Ready && lateFailure == null) {
+        ReadingHint(
+            isScrolled = item.kind == PublicationKind.Comic && settings.readingMode == ReaderSettings.ReadingMode.Webtoon,
+            onShow = { controlsShown = false },
+        )
+    }
 }
 
 /** Hides the status and navigation bars while reading, and brings them back with the controls. */

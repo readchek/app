@@ -54,6 +54,10 @@ data class ReaderLocation(
     val count: Int,
     val chapter: String? = null,
     val atEnd: Boolean = false,
+    /** What the controls say about it. */
+    val label: String = "$position of $count",
+    /** Whether the slider moves page by page, as in comics, or through the whole book. */
+    val scrubsPages: Boolean = true,
 )
 
 data class TocEntry(val title: String, val href: String, val depth: Int)
