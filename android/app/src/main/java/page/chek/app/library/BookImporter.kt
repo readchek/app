@@ -69,9 +69,10 @@ internal object BookImporter {
                     meta = meta.copy(hasCover = coverFile.exists())
                 }
                 "pdf" -> {
-                    runCatching { renderPdfCover(file, coverFile) }
-                        .getOrElse { throw ImportException("This PDF Can't Be Opened", "It may be damaged or protected with a password.") }
-                    meta = meta.copy(hasCover = coverFile.exists())
+                    // The magic bytes already say it's a PDF. A cover is a nicety: a renderer
+                    // that can't draw this file (or a device without one) shouldn't block the import.
+                    runCatching { renderPdfCover(file, coverFile) }.onFailure { coverFile.delete() }
+                    meta = meta.copy(hasCover = coverFile.exists() && coverFile.length() > 0)
                 }
             }
             return Book(
