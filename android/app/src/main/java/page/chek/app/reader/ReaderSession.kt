@@ -231,8 +231,9 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
             // Opened from somewhere that didn't know the server's place: go there without asking.
             if (here == null && item.startLocator == null) {
                 revision = remoteRevision
-                val shown = navigator
-                if (shown != null) shown.goTo(remoteLocator) else start = remoteLocator
+                // Both: a view can be set up but not yet open, and a view that opens later reads start.
+                start = remoteLocator
+                navigator?.goTo(remoteLocator)
                 return
             }
             val hereProgression = here?.progression ?: (item.startLocator?.locations?.totalProgression ?: 0.0)

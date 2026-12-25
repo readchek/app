@@ -9,6 +9,8 @@ const element = document.getElementById("book")
 let view
 let afterEnd
 let commentsLabel = null
+// A place asked for while the book is still opening, such as the server's, wins over the one it opened with.
+let pendingPlace = null
 
 /** One source chapter's HTML, read as a book of one document. */
 class HtmlChapter {
@@ -43,6 +45,7 @@ function endElement(text, title) {
 async function open(config) {
     view?.destroy()
     view = undefined
+    pendingPlace = null
     try {
         const response = await fetch(config.url)
         if (!response.ok) throw new Error(`The file couldn't be read (${response.status}).`)
@@ -68,6 +71,8 @@ async function open(config) {
         const start = config.atEnd && last
             ? { href: last.href, type: last.type, locations: { progression: 1 } }
             : (config.start?.locations?.totalProgression ?? 0) >= 1 ? null : config.start ?? null
+        const place = pendingPlace ?? start
+        pendingPlace = null
         view = new BookView(element, book, {
             location: (place) => send("location", {
                 locator: place.locator,
@@ -85,7 +90,7 @@ async function open(config) {
             leave: (toward) => send("leave", { toward }),
             externalLink: (url) => send("link", { url }),
             error: (error) => send("error", { message: error instanceof Error ? error.message : String(error) }),
-        }, { frameUrl: "frame/frame.html", preferences: config.preferences, ends }, start)
+        }, { frameUrl: "frame/frame.html", preferences: config.preferences, ends }, place)
     } catch (error) {
         send("failed", { drm: error instanceof DrmError, message: error instanceof Error ? error.message : String(error) })
     }
@@ -119,7 +124,10 @@ window.chek = {
     open,
     next: () => view?.next(),
     previous: () => view?.previous(),
-    goTo: (locator) => view?.goTo(locator),
+    goTo: (locator) => {
+        if (view) return view.goTo(locator)
+        pendingPlace = locator
+    },
     goToHref: (href) => view?.goToHref(href),
     goToProgression: (total) => view?.goToProgression(total),
     chapterAt: (total) => send("chapterAt", { total, title: view?.chapterAt(total)?.title ?? null }),
