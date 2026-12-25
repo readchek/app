@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -44,8 +45,11 @@ class PdfPages(file: File) : AutoCloseable {
     private val lock = Mutex()
     val count: Int = renderer.pageCount
 
+    private var closed = false
+
     suspend fun render(index: Int, width: Int): Bitmap = lock.withLock {
         withContext(Dispatchers.IO) {
+            check(!closed) { "The PDF is closed." }
             renderer.openPage(index).use { page ->
                 val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
                 val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -56,9 +60,15 @@ class PdfPages(file: File) : AutoCloseable {
         }
     }
 
+    // Closing while a page is drawing crashes PdfRenderer, so it waits its turn off the main thread.
     override fun close() {
-        runCatching { renderer.close() }
-        runCatching { descriptor.close() }
+        CoroutineScope(Dispatchers.IO).launch {
+            lock.withLock {
+                closed = true
+                runCatching { renderer.close() }
+                runCatching { descriptor.close() }
+            }
+        }
     }
 }
 
