@@ -74,7 +74,7 @@ fun SharedScreen() {
         if (accounts.isEmpty()) {
             SharedEmptyState(Modifier.padding(padding))
         } else {
-            LazyColumn(contentPadding = padding, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(contentPadding = padding, modifier = Modifier.readableWidth().fillMaxSize()) {
                 items(accounts.sortedBy { it.addedAt }, key = { it.id }) { account ->
                     ServerRow(account, signedIn = app.servers.isSignedIn(account.id), onEdit = { editing = it })
                 }

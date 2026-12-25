@@ -133,7 +133,7 @@ private fun SeriesGrid(accountId: String, client: ChekClient?, series: PagedList
     PagedOverlay(series, accountId, emptyTitle = "No Series", emptyMessage = "There are no series here yet.") {
         PullToRefreshBox(isRefreshing = false, onRefresh = { series.reload() }) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(108.dp),
+                columns = GridCells.Adaptive(gridCoverMinWidth(108.dp)),
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),

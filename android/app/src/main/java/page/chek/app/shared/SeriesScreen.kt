@@ -78,10 +78,10 @@ fun SeriesScreen(route: Routes.Series) {
         topBar = { ChekTopBar(route.title, scrollBehavior) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding.withoutBottom()).fillMaxSize()) {
             PagedOverlay(list, route.accountId, emptyTitle = "Empty Series", emptyMessage = "This series is empty.") {
                 PullToRefreshBox(isRefreshing = false, onRefresh = { list.reload() }) {
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = padding.bottomOnly(24.dp)) {
                         list.items.firstOrNull()?.let { first ->
                             item("header") {
                                 val items = list.items

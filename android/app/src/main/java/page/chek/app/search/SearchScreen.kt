@@ -51,13 +51,27 @@ import page.chek.app.data.api.ChekError
 import page.chek.app.nav.LocalRouter
 import page.chek.app.nav.Routes
 import page.chek.app.shared.PublicationShelf
+import page.chek.app.shared.bottomOnly
+import page.chek.app.shared.readableWidth
+import page.chek.app.shared.withoutBottom
+import page.chek.app.library.Book
+import page.chek.app.library.PublicationCell
+import page.chek.app.library.library
+import page.chek.app.library.statusDetail
+import page.chek.app.reader.ReadingStatus
+import page.chek.app.reader.SavedPosition
+import page.chek.app.reader.progress
+import page.chek.app.ui.components.Cover
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.remember
 import page.chek.app.shared.SectionHeader
 import page.chek.app.shared.openServerPublication
 import page.chek.app.ui.components.ChekLargeTopBar
 import page.chek.app.ui.components.EmptyState
 import page.chek.app.ui.components.LoadState
 
-/** Looks through every shared library at once. */
+/** Looks through the library on this device and every shared library at once. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen() {
@@ -99,27 +113,27 @@ fun SearchScreen() {
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding.withoutBottom()).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             if (model.query.isBlank()) {
-                RecentSearchesList(recentItems, onSearch = model::update, onRemove = recents::remove, onClear = recents::clear)
+                RecentSearchesList(recentItems, padding.bottomOnly(), onSearch = model::update, onRemove = recents::remove, onClear = recents::clear)
             } else {
-                Results(model, onOpened = { recents.add(model.query) })
+                Results(model, padding.bottomOnly(24.dp), onOpened = { recents.add(model.query) })
             }
         }
     }
 }
 
 @Composable
-private fun RecentSearchesList(items: List<String>, onSearch: (String) -> Unit, onRemove: (String) -> Unit, onClear: () -> Unit) {
+private fun RecentSearchesList(items: List<String>, contentPadding: PaddingValues, onSearch: (String) -> Unit, onRemove: (String) -> Unit, onClear: () -> Unit) {
     if (items.isEmpty()) {
         EmptyState(
-            title = "Search Shared Libraries",
-            message = "Find books, comics, and authors in your shared libraries.",
+            title = "Search",
+            message = "Find books, comics, and authors in your library and your shared libraries.",
             icon = Icons.Outlined.Search,
         )
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = contentPadding) {
         item("header") {
             SectionHeader("Recent") { TextButton(onClick = onClear) { Text("Clear") } }
         }
@@ -139,8 +153,11 @@ private fun RecentSearchesList(items: List<String>, onSearch: (String) -> Unit, 
 
 /** A shelf for each library that found something, added as each answers. */
 @Composable
-private fun Results(model: SearchModel, onOpened: () -> Unit) {
+private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened: () -> Unit) {
     val app = LocalApp.current
+    val books by app.library.books.collectAsStateWithLifecycle()
+    val positions by app.progress.positions.collectAsStateWithLifecycle()
+    val local = remember(books, model.query, model.filter) { matching(books, model.query, model.filter) }
     val router = LocalRouter.current
     val scope = rememberCoroutineScope()
     val results = model.results
@@ -150,7 +167,7 @@ private fun Results(model: SearchModel, onOpened: () -> Unit) {
     val searching = results.filter { it.state is LoadState.Loading }
     val failures = results.filter { it.state is LoadState.Failed }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item("filters") {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -165,7 +182,16 @@ private fun Results(model: SearchModel, onOpened: () -> Unit) {
                 }
             }
         }
-        if (results.isEmpty()) {
+        // Your own books first, as on iOS: they open at once and never fail.
+        if (local.isNotEmpty()) {
+            item("library") {
+                LibraryShelf(local, positions) { book ->
+                    onOpened()
+                    router.open(app.library.readingItem(book))
+                }
+            }
+        }
+        if (results.isEmpty() && local.isEmpty()) {
             item("no-servers") {
                 EmptyState(
                     title = "No Shared Libraries",
@@ -210,7 +236,7 @@ private fun Results(model: SearchModel, onOpened: () -> Unit) {
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
             )
         }
-        if (results.isNotEmpty() && found.isEmpty() && searching.isEmpty() && failures.isEmpty()) {
+        if (results.isNotEmpty() && local.isEmpty() && found.isEmpty() && searching.isEmpty() && failures.isEmpty()) {
             item("nothing") {
                 EmptyState(
                     title = "No Results",
@@ -233,6 +259,43 @@ private fun ServerShelf(place: ServerResults, items: List<ChekApi.PublicationSum
         items = items,
         onOpen = onOpen,
     )
+}
+
+/** Books on this device whose title, author or series has every word typed. */
+private fun matching(books: List<Book>, query: String, filter: KindFilter): List<Book> {
+    val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return emptyList()
+    return books.filter { book ->
+        filter.matches(book.kind) && words.all { word ->
+            book.title.contains(word, ignoreCase = true) ||
+                book.authors.contains(word, ignoreCase = true) ||
+                book.seriesTitle?.contains(word, ignoreCase = true) == true
+        }
+    }.sortedBy { it.title.lowercase() }.take(50)
+}
+
+@Composable
+private fun LibraryShelf(books: List<Book>, positions: Map<String, SavedPosition>, onOpen: (Book) -> Unit) {
+    val app = LocalApp.current
+    Column {
+        SectionHeader("Library")
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(books, key = { it.id }) { book ->
+                val status = ReadingStatus.of(positions[book.ref.storageKey])
+                PublicationCell(
+                    title = book.title,
+                    detail = statusDetail(status, book.authors.ifEmpty { null }, false),
+                    onClick = { onOpen(book) },
+                    modifier = Modifier.width(112.dp),
+                ) {
+                    Cover(book.coverFile(app.library.root), book.title)
+                }
+            }
+        }
+    }
 }
 
 private fun listNames(names: List<String>): String = when (names.size) {

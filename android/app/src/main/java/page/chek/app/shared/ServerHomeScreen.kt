@@ -175,14 +175,14 @@ fun ServerHomeScreen(route: Routes.Server) {
                 is LoadState.Loaded -> PullToRefreshBox(
                     isRefreshing = model.isRefreshing,
                     onRefresh = { model.load() },
-                    modifier = modifier.fillMaxSize(),
+                    modifier = Modifier.padding(padding.withoutBottom()).fillMaxSize(),
                 ) {
                     val content = state.value
                     val client = app.servers.client(account.id)
                     val open: (ChekApi.PublicationSummary) -> Unit = { pub ->
                         scope.launch { app.openServerPublication(router, account.id, pub) }
                     }
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.bottomOnly(24.dp)) {
                         if (content.continueReading.isNotEmpty()) {
                             item("continue") {
                                 PublicationShelf("Continue Reading", account.id, client, content.continueReading, content.serverProgress, onOpen = open)

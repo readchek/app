@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -61,6 +62,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
+import page.chek.app.shared.gridCoverMinWidth
+import page.chek.app.shared.readableWidth
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -98,6 +104,7 @@ fun LibraryScreen() {
     }
 
     val shown = remember(books, positions, options) { arrange(books, positions, options) }
+    val context = LocalContext.current
     var menuBook by remember { mutableStateOf<String?>(null) }
     var bookToRemove by remember { mutableStateOf<Book?>(null) }
     var details by remember { mutableStateOf<Book?>(null) }
@@ -147,6 +154,7 @@ fun LibraryScreen() {
                 onFinished = { library.markFinished(listOf(book)) },
                 onUnread = { library.markUnread(listOf(book)) },
                 onDetails = { details = book },
+                onShare = { shareBook(context, book, library.root) },
                 onDelete = { bookToRemove = book },
             )
         }
@@ -176,10 +184,10 @@ fun LibraryScreen() {
                 )
             }
             options.layout == LibraryLayout.Grid -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(Metrics.gridMinCover),
+                columns = GridCells.Adaptive(gridCoverMinWidth(Metrics.gridMinCover)),
                 contentPadding = PaddingValues(
-                    start = Metrics.margin,
-                    end = Metrics.margin,
+                    start = padding.calculateStartPadding(LocalLayoutDirection.current) + Metrics.margin,
+                    end = padding.calculateEndPadding(LocalLayoutDirection.current) + Metrics.margin,
                     top = padding.calculateTopPadding() + 8.dp,
                     bottom = padding.calculateBottomPadding() + 24.dp,
                 ),
@@ -209,7 +217,7 @@ fun LibraryScreen() {
             }
             else -> LazyColumn(
                 contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.readableWidth().fillMaxSize(),
             ) {
                 items(shown, key = { it.id }) { book ->
                     val status = ReadingStatus.of(positions[book.ref.storageKey])
@@ -401,6 +409,7 @@ private fun BookMenu(
     onFinished: () -> Unit,
     onUnread: () -> Unit,
     onDetails: () -> Unit,
+    onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
@@ -412,6 +421,7 @@ private fun BookMenu(
             DropdownMenuItem(text = { Text("Mark as Unread") }, leadingIcon = { Icon(Icons.Outlined.RadioButtonUnchecked, null) }, onClick = { onDismiss(); onUnread() })
         }
         DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Outlined.Info, null) }, onClick = { onDismiss(); onDetails() })
+        DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { onDismiss(); onShare() })
         HorizontalDivider()
         DropdownMenuItem(
             text = { Text("Delete…", color = MaterialTheme.colorScheme.error) },
