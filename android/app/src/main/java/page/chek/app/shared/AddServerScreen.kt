@@ -1,0 +1,297 @@
+package page.chek.app.shared
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import page.chek.app.LocalApp
+import page.chek.app.data.api.ChekClient
+import page.chek.app.data.api.ChekError
+import page.chek.app.data.api.asChekError
+import page.chek.app.data.servers.ServerAccount
+import page.chek.app.data.servers.ServerStore
+import page.chek.app.nav.LocalRouter
+import page.chek.app.nav.Routes
+import page.chek.app.ui.components.ChekTopBar
+import page.chek.app.ui.components.EmptyState
+
+/** A failure shown under the fields it's about. */
+data class FormFailure(val title: String, val message: String? = null) {
+    /** Whether it's about the user name or password rather than the address. */
+    val isCredential get() = title == INCORRECT || title == ALREADY_ADDED
+
+    companion object {
+        const val INCORRECT = "Incorrect User Name or Password"
+        const val ALREADY_ADDED = "Already Added"
+    }
+}
+
+sealed interface FormPhase {
+    data object Editing : FormPhase
+    data object Connecting : FormPhase
+    data class Failed(val failure: FormFailure) : FormPhase
+}
+
+/** Checks the server answers, then signs in, with each failure in words. */
+private suspend fun ServerStore.connect(
+    baseUrl: String,
+    name: String?,
+    user: String,
+    password: String,
+    existingId: String?,
+): ServerAccount {
+    val other = accounts.value.firstOrNull {
+        it.id != existingId && existingId != null && it.baseUrl == baseUrl && it.userName.equals(user, ignoreCase = true)
+    }
+    if (other != null) throw FormException(FormFailure(FormFailure.ALREADY_ADDED, "You're signed in as $user in “${other.name}”."))
+    if (!anonymousClient(baseUrl).health()) {
+        throw FormException(FormFailure("Couldn't Find a Library", "Check the address and your internet connection."))
+    }
+    return try {
+        signIn(baseUrl, name, user, password, existingId)
+    } catch (e: ChekError.Unauthorized) {
+        throw FormException(FormFailure(FormFailure.INCORRECT))
+    } catch (e: ChekError.Server) {
+        if (e.status == 429) throw FormException(FormFailure("Too Many Attempts", "Wait a minute, then try again."))
+        throw FormException(FormFailure(e.title, e.recovery))
+    } catch (e: FormException) {
+        throw e
+    } catch (e: Throwable) {
+        val error = e.asChekError()
+        throw FormException(FormFailure(error.title, error.recovery))
+    }
+}
+
+private class FormException(val failure: FormFailure) : Exception(failure.title)
+
+/** Adds a library someone shares with you: its address, your user name and your password. */
+@Composable
+fun AddServerScreen() {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var phase by remember { mutableStateOf<FormPhase>(FormPhase.Editing) }
+    val addressFocus = remember { FocusRequester() }
+    val passwordFocus = remember { FocusRequester() }
+    val canConnect = phase != FormPhase.Connecting && address.isNotBlank() && user.isNotBlank() && password.isNotEmpty()
+    val failure = (phase as? FormPhase.Failed)?.failure
+
+    fun connect() {
+        if (!canConnect) return
+        phase = FormPhase.Connecting
+        scope.launch {
+            phase = try {
+                val baseUrl = ChekClient.parseAddress(address)?.toString()
+                    ?: throw FormException(FormFailure("Check the Address", "Enter the address you were given, such as books.example.com."))
+                val existing = app.servers.accounts.value.firstOrNull {
+                    it.baseUrl == baseUrl && it.userName.equals(user.trim(), ignoreCase = true)
+                }
+                val account = app.servers.connect(baseUrl, displayName.trim().ifEmpty { null }, user.trim(), password, existing?.id)
+                router.nav.navigate(Routes.Server(account.id)) {
+                    popUpTo<Routes.AddServer> { inclusive = true }
+                }
+                FormPhase.Editing
+            } catch (e: FormException) {
+                // Back to the field at fault, so fixing it is one tap fewer.
+                runCatching { if (e.failure.isCredential) passwordFocus.requestFocus() else addressFocus.requestFocus() }
+                FormPhase.Failed(e.failure)
+            }
+        }
+    }
+
+    // Typing again after a failure means you're fixing it.
+    fun edited() {
+        if (phase is FormPhase.Failed) phase = FormPhase.Editing
+    }
+
+    Scaffold(
+        topBar = {
+            ChekTopBar("Add Shared Library") {
+                ConnectAction(phase, "Add", canConnect, ::connect)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                address, { address = it; edited() },
+                label = { Text("Address") },
+                placeholder = { Text("books.example.com") },
+                singleLine = true,
+                isError = failure != null && !failure.isCredential,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth().focusRequester(addressFocus),
+            )
+            OutlinedTextField(
+                displayName, { displayName = it },
+                label = { Text("Library Name (Optional)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (failure != null && !failure.isCredential) FormError(failure)
+            else Footnote("Enter the address you were given. A name helps tell libraries apart and is only shown on this device. Without one, the library goes by its address.")
+            CredentialFields(user, { user = it; edited() }, password, { password = it; edited() }, failure?.takeIf { it.isCredential }, passwordFocus, ::connect)
+            if (failure != null && failure.isCredential) FormError(failure)
+            else Footnote("Your password is sent only to this library.")
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { addressFocus.requestFocus() } }
+}
+
+/** Signs in to a library you've already added: again after its session ended, or as someone else. */
+@Composable
+fun SignInScreen(route: Routes.SignIn) {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val scope = rememberCoroutineScope()
+    val account = remember(route.accountId) { app.servers.account(route.accountId) }
+    var user by remember { mutableStateOf(if (route.changeUser) "" else account?.userName.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    var phase by remember { mutableStateOf<FormPhase>(FormPhase.Editing) }
+    val userFocus = remember { FocusRequester() }
+    val passwordFocus = remember { FocusRequester() }
+    val canSignIn = phase != FormPhase.Connecting && user.isNotBlank() && password.isNotEmpty()
+    val failure = (phase as? FormPhase.Failed)?.failure
+    val title = if (route.changeUser) "Change User" else "Sign In"
+
+    fun signIn() {
+        if (!canSignIn || account == null) return
+        phase = FormPhase.Connecting
+        scope.launch {
+            phase = try {
+                app.servers.connect(account.baseUrl, null, user.trim(), password, account.id)
+                router.back()
+                FormPhase.Editing
+            } catch (e: FormException) {
+                runCatching { if (e.failure.title == FormFailure.ALREADY_ADDED) userFocus.requestFocus() else passwordFocus.requestFocus() }
+                FormPhase.Failed(e.failure)
+            }
+        }
+    }
+
+    fun edited() {
+        if (phase is FormPhase.Failed) phase = FormPhase.Editing
+    }
+
+    Scaffold(
+        topBar = {
+            ChekTopBar(title) { ConnectAction(phase, "Sign In", canSignIn, ::signIn) }
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        if (account == null) {
+            EmptyState("Library Removed", "This library has been removed.", modifier = Modifier.padding(padding))
+            return@Scaffold
+        }
+        Column(
+            Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Library", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(account.name, style = MaterialTheme.typography.bodyLarge)
+            CredentialFields(
+                user, { user = it; edited() }, password, { password = it; edited() },
+                failure, passwordFocus, ::signIn, userFocus,
+            )
+            when {
+                failure != null -> FormError(failure)
+                route.changeUser -> Footnote("You stay signed in as ${account.userName} until this works. Places and downloads kept on this device for ${account.userName} are then removed. Their reading positions stay on the library.")
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        runCatching { if (route.changeUser) userFocus.requestFocus() else passwordFocus.requestFocus() }
+    }
+}
+
+@Composable
+private fun CredentialFields(
+    user: String,
+    onUser: (String) -> Unit,
+    password: String,
+    onPassword: (String) -> Unit,
+    failure: FormFailure?,
+    passwordFocus: FocusRequester,
+    onGo: () -> Unit,
+    userFocus: FocusRequester = remember { FocusRequester() },
+) {
+    OutlinedTextField(
+        user, onUser,
+        label = { Text("User Name") },
+        singleLine = true,
+        isError = failure?.title == FormFailure.ALREADY_ADDED,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+        modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
+    )
+    OutlinedTextField(
+        password, onPassword,
+        label = { Text("Password") },
+        singleLine = true,
+        isError = failure?.title == FormFailure.INCORRECT,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onGo() }),
+        modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
+    )
+}
+
+@Composable
+private fun ConnectAction(phase: FormPhase, label: String, enabled: Boolean, onClick: () -> Unit) {
+    if (phase == FormPhase.Connecting) {
+        CircularProgressIndicator(Modifier.padding(horizontal = 16.dp).size(20.dp), strokeWidth = 2.dp)
+    } else {
+        TextButton(onClick = onClick, enabled = enabled) { Text(label) }
+    }
+}
+
+@Composable
+private fun Footnote(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** An error in words alone: the color says it's an error. */
+@Composable
+private fun FormError(failure: FormFailure) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(failure.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        failure.message?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
