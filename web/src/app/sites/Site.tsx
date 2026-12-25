@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
+import { For, Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useNavigate, useParams, useSearch } from "@tanstack/solid-router"
 import { Search as SearchIcon } from "../../components/icons.tsx"
@@ -33,6 +33,8 @@ export function Site() {
   const [typed, setTyped] = createSignal(search().q ?? "")
   const [query, setQuery] = createSignal((search().q ?? "").trim())
   let timer: ReturnType<typeof setTimeout> | undefined
+  // Leaving mid-pause mustn't navigate back here.
+  onCleanup(() => clearTimeout(timer))
   // A site is asked once typing pauses, a little longer than a library,
   // since each search reaches the site itself.
   const type = (value: string) => {
