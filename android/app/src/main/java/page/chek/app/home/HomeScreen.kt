@@ -199,7 +199,15 @@ fun HomeScreen() {
                 },
                 modifier = Modifier.padding(padding.withoutBottom()).fillMaxSize(),
             ) {
+                // A LazyColumn keeps its first visible item in place, so a Continue Reading shelf
+                // that appears above Recently Added would sit off screen. Near the top, show it.
+                val listState = rememberLazyListState()
+                val continueFirst = continueReading.firstOrNull()?.key
+                LaunchedEffect(continueFirst) {
+                    if (continueFirst != null && listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
+                }
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(top = 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(Metrics.sectionSpacing),
                     modifier = Modifier.fillMaxSize(),
