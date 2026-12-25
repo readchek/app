@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DownloadDone
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.SwapVert
@@ -307,6 +309,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
     val scope = rememberCoroutineScope()
     val positions by app.progress.positions.collectAsState()
     val follows by app.follows.follows.collectAsState()
+    val downloads by app.chapterDownloads.states.collectAsState()
     val follow = follows.firstOrNull { it.key == page.chek.app.sources.FollowedSeries.key(model.account, model.source, series.id) }
     val unseen = follow?.unseen.orEmpty().map { it.id }.toSet()
     val next = remember(positions, model.chapters, model.firstChapter) { nextToRead(app, model) }
@@ -364,8 +367,12 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
                     if (index >= model.chapters.size - 10) {
                         LaunchedEffect(model.chapters.size) { model.loadMore() }
                     }
+                    val ref = chapterRef(model.account, model.source, series, chapter)
                     ChapterRow(
                         chapter = chapter,
+                        download = downloads[app.chapterDownloads.key(model.account, model.source, chapter.id)] ?: DownloadState.None,
+                        onDownload = { app.chapterDownloads.download(ref) },
+                        onRemoveDownload = { app.chapterDownloads.remove(ref) },
                         status = app.status(model.account, model.source, chapter),
                         isNew = chapter.id in unseen,
                         authors = series.contributors.map { it.name.lowercase() }.toSet(),
@@ -557,6 +564,9 @@ private val dayFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).wi
 @Composable
 private fun ChapterRow(
     chapter: SourceChapter,
+    download: DownloadState,
+    onDownload: () -> Unit,
+    onRemoveDownload: () -> Unit,
     status: ReadingStatus,
     isNew: Boolean,
     authors: Set<String>,
@@ -589,13 +599,32 @@ private fun ChapterRow(
             },
             supportingContent = if (supporting.isNotEmpty()) ({ Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
             leadingContent = if (isNew) ({ Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) }) else null,
-            trailingContent = if (finished) ({ Icon(Icons.Outlined.CheckCircle, "Finished", tint = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+            trailingContent = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    when (download) {
+                        is DownloadState.Downloading -> CircularProgressIndicator(
+                            progress = { download.fraction },
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        DownloadState.Downloaded -> Icon(Icons.Outlined.DownloadDone, "Downloaded", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        is DownloadState.Failed -> Icon(Icons.Outlined.ErrorOutline, "Couldn't Download", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                        DownloadState.None -> {}
+                    }
+                    if (finished) Icon(Icons.Outlined.CheckCircle, "Finished", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (finished) {
                 DropdownMenuItem(text = { Text("Mark as Unread") }, onClick = { menu = false; onMarkUnread() })
             } else {
                 DropdownMenuItem(text = { Text("Mark as Finished") }, onClick = { menu = false; onMarkFinished() })
+            }
+            when (download) {
+                DownloadState.Downloaded -> DropdownMenuItem(text = { Text("Remove Download") }, onClick = { menu = false; onRemoveDownload() })
+                is DownloadState.Downloading -> DropdownMenuItem(text = { Text("Cancel Download") }, onClick = { menu = false; onRemoveDownload() })
+                else -> DropdownMenuItem(text = { Text("Download") }, onClick = { menu = false; onDownload() })
             }
             if (onMarkPrevious != null) {
                 DropdownMenuItem(text = { Text("Mark Previous as Finished") }, onClick = { menu = false; onMarkPrevious() })
