@@ -1,5 +1,10 @@
 package page.chek.app.shared
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,15 +63,19 @@ fun SharedScreen() {
     val app = LocalApp.current
     val router = LocalRouter.current
     val accounts by app.servers.accounts.collectAsStateWithLifecycle()
+    val order by app.libraryOrder.order.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ServerEdit?>(null) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            ChekLargeTopBar("Shared", scrollBehavior) {
-                IconButton(onClick = { router.push(Routes.AddServer) }) {
-                    Icon(Icons.Outlined.Add, contentDescription = "Add Shared Library")
+            Column {
+                ChekLargeTopBar("Shared", scrollBehavior) {
+                    IconButton(onClick = { router.push(Routes.AddServer) }) {
+                        Icon(Icons.Outlined.Add, contentDescription = "Add Shared Library")
+                    }
                 }
+                DemoBanner()
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -75,8 +84,17 @@ fun SharedScreen() {
             SharedEmptyState(Modifier.padding(padding))
         } else {
             LazyColumn(contentPadding = padding, modifier = Modifier.readableWidth().fillMaxSize()) {
-                items(accounts.sortedBy { it.addedAt }, key = { it.id }) { account ->
-                    ServerRow(account, signedIn = app.servers.isSignedIn(account.id), onEdit = { editing = it })
+                val sorted = app.libraryOrder.sorted(accounts, order)
+                itemsIndexed(sorted, key = { _, it -> it.id }) { index, account ->
+                    ServerRow(
+                        account,
+                        signedIn = app.servers.isSignedIn(account.id),
+                        onEdit = { editing = it },
+                        modifier = Modifier.animateItem(),
+                        onMove = if (sorted.size > 1) ({ by -> app.libraryOrder.move(account.id, by, accounts) }) else null,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < sorted.lastIndex,
+                    )
                 }
             }
         }
@@ -86,10 +104,18 @@ fun SharedScreen() {
 
 /** A server's name with your account under it, or that you're signed out. */
 @Composable
-fun ServerRow(account: ServerAccount, signedIn: Boolean, onEdit: (ServerEdit) -> Unit) {
+fun ServerRow(
+    account: ServerAccount,
+    signedIn: Boolean,
+    onEdit: (ServerEdit) -> Unit,
+    modifier: Modifier = Modifier,
+    onMove: ((Int) -> Unit)? = null,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+) {
     val router = LocalRouter.current
     var menu by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier) {
         ListItem(
             modifier = Modifier.combinedClickable(
                 onClick = { router.push(Routes.Server(account.id)) },
@@ -120,6 +146,22 @@ fun ServerRow(account: ServerAccount, signedIn: Boolean, onEdit: (ServerEdit) ->
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (onMove != null) {
+                // Your own order, like the iOS app's drag to reorder.
+                DropdownMenuItem(
+                    text = { Text("Move Up") },
+                    leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) },
+                    enabled = canMoveUp,
+                    onClick = { menu = false; onMove(-1) },
+                )
+                DropdownMenuItem(
+                    text = { Text("Move Down") },
+                    leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) },
+                    enabled = canMoveDown,
+                    onClick = { menu = false; onMove(1) },
+                )
+                HorizontalDivider()
+            }
             ServerMenuItems(account, signedIn, onEdit = onEdit, onDone = { menu = false })
         }
     }

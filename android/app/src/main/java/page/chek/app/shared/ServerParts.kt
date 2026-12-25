@@ -79,7 +79,7 @@ fun ServerMenuItems(account: ServerAccount, isSignedIn: Boolean, onEdit: (Server
             onClick = {
                 onDone()
                 scope.launch {
-                    app.downloads.removeAll(account.id)
+                    app.forgetPerson(account.id)
                     app.servers.remove(account.id)
                 }
             },
@@ -154,7 +154,7 @@ fun ServerEditDialogs(editing: ServerEdit?, onDismiss: () -> Unit, onRemoved: ()
                     onDismiss()
                     onRemoved()
                     scope.launch {
-                        app.downloads.removeAll(id)
+                        app.forgetPerson(id)
                         app.servers.remove(id)
                     }
                 }) { Text("Remove Library", color = MaterialTheme.colorScheme.error) }

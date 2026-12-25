@@ -1,5 +1,6 @@
 package page.chek.app.settings
 
+import page.chek.app.shared.forgetPerson
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
@@ -81,7 +82,7 @@ internal fun AccountSheet(account: ServerAccount, onDismiss: () -> Unit) {
 
             if (account.isDemo) {
                 SettingsRow("Close Sample Library", accent = true, onClick = {
-                    scope.launch { app.servers.remove(account.id); onDismiss() }
+                    scope.launch { app.forgetPerson(account.id); app.servers.remove(account.id); onDismiss() }
                 })
             } else {
                 SectionHeader("Account")
@@ -111,7 +112,7 @@ internal fun AccountSheet(account: ServerAccount, onDismiss: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmingRemoval = false
-                    scope.launch { app.servers.remove(account.id); onDismiss() }
+                    scope.launch { app.forgetPerson(account.id); app.servers.remove(account.id); onDismiss() }
                 }) { Text("Remove Library", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmingRemoval = false }) { Text("Cancel") } },

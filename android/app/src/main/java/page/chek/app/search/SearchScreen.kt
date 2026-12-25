@@ -1,5 +1,6 @@
 package page.chek.app.search
 
+import page.chek.app.shared.DemoBanner
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -87,6 +88,7 @@ fun SearchScreen() {
         topBar = {
             Column {
                 ChekLargeTopBar("Search", scrollBehavior)
+                DemoBanner()
                 SearchBar(
                     inputField = {
                         SearchBarDefaults.InputField(

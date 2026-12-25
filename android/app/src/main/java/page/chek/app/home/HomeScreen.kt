@@ -1,5 +1,9 @@
 package page.chek.app.home
 
+import page.chek.app.shared.serverProgress
+import page.chek.app.shared.orServer
+import page.chek.app.shared.libraryOrder
+import page.chek.app.shared.DemoBanner
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -108,6 +112,8 @@ fun HomeScreen() {
     val books by app.library.books.collectAsStateWithLifecycle()
     val positions by app.progress.positions.collectAsStateWithLifecycle()
     val accounts by app.servers.accounts.collectAsStateWithLifecycle()
+    val order by app.libraryOrder.order.collectAsStateWithLifecycle()
+    val known by app.serverProgress.fractions.collectAsStateWithLifecycle()
     val servers by app.homeServers.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val pick = rememberBookPicker()
@@ -128,10 +134,13 @@ fun HomeScreen() {
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            ChekLargeTopBar("Home", scroll) {
-                IconButton(onClick = { router.push(Routes.Settings) }) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+            Column {
+                ChekLargeTopBar("Home", scroll) {
+                    IconButton(onClick = { router.push(Routes.Settings) }) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                    }
                 }
+                DemoBanner()
             }
         },
     ) { padding ->
@@ -185,11 +194,15 @@ fun HomeScreen() {
                         }
                     }
                     // A shelf per shared library, headed by its name and leading to its screen.
-                    servers.shelves.forEach { shelf ->
+                    val rank = app.libraryOrder.sorted(accounts, order).map { it.id }
+                    servers.shelves.sortedBy { rank.indexOf(it.accountId) }.forEach { shelf ->
                         item(key = "server/${shelf.accountId}") {
                             val name = accounts.firstOrNull { it.id == shelf.accountId }?.name ?: shelf.serverName
                             val items = shelf.publications.map { pub ->
-                                HomeItem.Remote(shelf.accountId, pub, ReadingStatus.of(positions["server/${shelf.accountId}/${pub.id}"]))
+                                HomeItem.Remote(
+                                    shelf.accountId, pub,
+                                    ReadingStatus.of(positions["server/${shelf.accountId}/${pub.id}"]).orServer(known["${shelf.accountId}/${pub.id}"]),
+                                )
                             }
                             Shelf(name, items, app, router, onHeader = { router.push(Routes.Server(shelf.accountId)) })
                         }

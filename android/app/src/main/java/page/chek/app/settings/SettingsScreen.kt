@@ -1,5 +1,7 @@
 package page.chek.app.settings
 
+import page.chek.app.shared.forgetPerson
+import page.chek.app.shared.libraryOrder
 import page.chek.app.shared.readableWidth
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -68,6 +70,7 @@ fun SettingsScreen() {
     val context = LocalContext.current
     val appearance by app.appearance.state.collectAsStateWithLifecycle()
     val accounts by app.servers.accounts.collectAsStateWithLifecycle()
+    val order by app.libraryOrder.order.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var selectedAccount by remember { mutableStateOf<String?>(null) }
     var sampleOpening by remember { mutableStateOf(false) }
@@ -109,7 +112,7 @@ fun SettingsScreen() {
             }
 
             section("Shared Libraries")
-            accounts.forEach { account ->
+            app.libraryOrder.sorted(accounts, order).forEach { account ->
                 item(key = account.id) {
                     val signedIn = app.servers.isSignedIn(account.id)
                     SettingsRow(
@@ -127,7 +130,7 @@ fun SettingsScreen() {
             val demo = accounts.firstOrNull { it.isDemo }
             item {
                 if (demo != null) {
-                    SettingsRow("Close Sample Library", accent = true, onClick = { scope.launch { app.servers.remove(demo.id) } })
+                    SettingsRow("Close Sample Library", accent = true, onClick = { scope.launch { app.forgetPerson(demo.id); app.servers.remove(demo.id) } })
                 } else {
                     SettingsRow(
                         "Try the Sample Library",

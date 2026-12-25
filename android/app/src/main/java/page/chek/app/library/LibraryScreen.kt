@@ -1,5 +1,6 @@
 package page.chek.app.library
 
+import page.chek.app.shared.DemoBanner
 import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -120,27 +121,30 @@ fun LibraryScreen() {
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            val chosen = selection
-            if (chosen != null) {
-                val chosenBooks = shown.filter { it.id in chosen }
-                SelectionBar(
-                    count = chosen.size,
-                    allSelected = chosen.size == shown.size && shown.isNotEmpty(),
-                    onDone = { selection = null },
-                    onSelectAll = { selection = if (chosen.size == shown.size) emptySet() else shown.map { it.id }.toSet() },
-                    onFinished = { library.markFinished(chosenBooks); selection = null },
-                    onUnread = { library.markUnread(chosenBooks); selection = null },
-                    onDelete = { if (chosenBooks.isNotEmpty()) confirmingBulkRemoval = true },
-                )
-            } else ChekLargeTopBar(options.filter.navigationTitle, scroll) {
-                if (imports.isEmpty()) {
-                    IconButton(onClick = pick) { Icon(Icons.Outlined.Add, contentDescription = "Add Books") }
-                } else {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Column {
+                val chosen = selection
+                if (chosen != null) {
+                    val chosenBooks = shown.filter { it.id in chosen }
+                    SelectionBar(
+                        count = chosen.size,
+                        allSelected = chosen.size == shown.size && shown.isNotEmpty(),
+                        onDone = { selection = null },
+                        onSelectAll = { selection = if (chosen.size == shown.size) emptySet() else shown.map { it.id }.toSet() },
+                        onFinished = { library.markFinished(chosenBooks); selection = null },
+                        onUnread = { library.markUnread(chosenBooks); selection = null },
+                        onDelete = { if (chosenBooks.isNotEmpty()) confirmingBulkRemoval = true },
+                    )
+                } else ChekLargeTopBar(options.filter.navigationTitle, scroll) {
+                    if (imports.isEmpty()) {
+                        IconButton(onClick = pick) { Icon(Icons.Outlined.Add, contentDescription = "Add Books") }
+                    } else {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
                     }
+                    OptionsMenu(options, canSelect = books.isNotEmpty(), onSelect = { selection = emptySet() }) { library.setOptions(it) }
                 }
-                OptionsMenu(options, canSelect = books.isNotEmpty(), onSelect = { selection = emptySet() }) { library.setOptions(it) }
+                DemoBanner()
             }
         },
     ) { padding ->
