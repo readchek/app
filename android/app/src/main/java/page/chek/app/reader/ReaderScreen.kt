@@ -1,7 +1,238 @@
 package page.chek.app.reader
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
-import page.chek.app.ui.components.Placeholder
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import page.chek.app.LocalApp
+import page.chek.app.data.api.PublicationKind
+import page.chek.app.nav.LocalRouter
+
+private enum class ReaderSheet { None, Contents, Appearance, Comments }
+
+/** Full-screen reading, edge to edge, with quiet controls a tap away. */
+@Composable
+fun ReaderScreen(item: ReadingItem, onClose: () -> Unit) {
+    // A new item, such as the next chapter, is a new session.
+    key(item.ref.storageKey) {
+        ReaderContent(item, onClose)
+    }
+}
 
 @Composable
-fun ReaderScreen(item: ReadingItem, onClose: () -> Unit) = Placeholder(item.title)
+private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val scope = rememberCoroutineScope()
+    val session = remember { ReaderSession(item, app, scope) }
+    LaunchedEffect(session) { session.load() }
+
+    val neighbors by produceState<ReadingNeighbors?>(null, item) { value = ReadingNeighbors.find(app, item) }
+    val allSettings by app.readerSettings.all.collectAsState()
+    val settings = remember(allSettings) { app.readerSettings.settings(item.settingsKey) }
+    val theme = ResolvedTheme.of(settings.theme, isSystemInDarkTheme())
+    val chrome = ReaderChrome(theme.background, theme.foreground)
+
+    var controlsShown by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf(ReaderSheet.None) }
+    var lateFailure by remember { mutableStateOf<ReaderFailure?>(null) }
+
+    SystemBars(visible = controlsShown || sheet != ReaderSheet.None, lightContent = theme == ResolvedTheme.Dark)
+
+    val close = {
+        session.flush()
+        onClose()
+    }
+    val openNeighbor: (ReadingItem) -> Unit = { next ->
+        session.flush()
+        router.replaceReading(next)
+    }
+    BackHandler { close() }
+
+    val isBook = item.kind == PublicationKind.Book || item.kind == PublicationKind.Text
+    val chapter = (item.content as? ReadingContent.SourceChapter)?.chapter
+    val end = neighbors?.let { ChapterEnd(it.next, it.isChapters) }
+        ?.takeIf { it.next != null || it.isChapters }
+
+    Box(Modifier.fillMaxSize().background(theme.background)) {
+        val failure = lateFailure ?: (session.phase as? ReaderPhase.Failed)?.failure
+        val phase = session.phase
+        when {
+            failure != null -> CompositionLocalProvider(LocalContentColor provides theme.foreground) {
+                ReaderFailureView(failure, item.kind, onRetry = { lateFailure = null; session.load() }, onClose = close)
+            }
+            phase is ReaderPhase.Ready -> {
+                when (val content = phase.content) {
+                    is OpenedContent.Book -> {
+                        // The book opens once what's after it is known, since its end page is drawn at open.
+                        val known = neighbors
+                        if (known != null) {
+                            BookReader(
+                                session = session,
+                                book = content,
+                                settings = settings,
+                                theme = theme,
+                                after = end?.book,
+                                before = known.previous?.let { BookEnd(if (known.isChapters) "Previous Chapter" else "Previous in Series", it.title) },
+                                onTap = { controlsShown = !controlsShown },
+                                onLeave = { toward ->
+                                    val target = if (toward == "after") known.next else known.previous
+                                    target?.let { openNeighbor(if (toward == "after") it else it.copy(startsAtEnd = true)) }
+                                },
+                                onFailure = { lateFailure = it },
+                            )
+                        }
+                    }
+                    is OpenedContent.Comic -> ComicReader(
+                        session = session,
+                        comic = content,
+                        settings = settings,
+                        background = theme.background,
+                        foreground = theme.foreground,
+                        end = end,
+                        onTap = { controlsShown = !controlsShown },
+                        onOpenNext = { end?.next?.let(openNeighbor) },
+                        comments = chapter?.let { ChapterEndComments(session.commentCount) { sheet = ReaderSheet.Comments } },
+                    )
+                    is OpenedContent.Pdf -> PdfReader(
+                        session = session,
+                        pdf = content,
+                        background = theme.background,
+                        onTap = { controlsShown = !controlsShown },
+                        onFailure = { lateFailure = it },
+                    )
+                }
+            }
+            else -> CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                color = theme.foreground.copy(alpha = 0.4f),
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
+        if (failure == null) {
+            AnimatedVisibility(
+                visible = controlsShown,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                ReaderTopBar(
+                    title = chapter?.chapterTitle ?: item.title,
+                    subtitle = chapter?.seriesTitle ?: item.subtitle ?: item.series,
+                    chrome = chrome,
+                    isBook = isBook,
+                    onClose = close,
+                    onContents = { if (phase is ReaderPhase.Ready) sheet = ReaderSheet.Contents },
+                    onAppearance = { sheet = ReaderSheet.Appearance },
+                )
+            }
+            AnimatedVisibility(
+                visible = controlsShown,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                ReaderBottomBar(
+                    location = session.location,
+                    chrome = chrome,
+                    neighbors = neighbors ?: ReadingNeighbors.None,
+                    commentCount = session.commentCount,
+                    showsComments = chapter != null,
+                    onScrub = { fraction ->
+                        val count = session.location?.count ?: 1
+                        if (isBook) session.navigator?.goToProgression(fraction)
+                        else session.navigator?.goToPage((fraction * (count - 1)).toInt())
+                    },
+                    onOpen = openNeighbor,
+                    onComments = { sheet = ReaderSheet.Comments },
+                )
+            }
+        }
+    }
+
+    when (sheet) {
+        ReaderSheet.None -> Unit
+        ReaderSheet.Contents -> (session.phase as? ReaderPhase.Ready)?.let {
+            ContentsSheet(
+                session = session,
+                content = it.content,
+                chapters = neighbors?.chapters.orEmpty(),
+                onOpenChapter = { chapter -> sheet = ReaderSheet.None; openNeighbor(chapter) },
+                onDismiss = { sheet = ReaderSheet.None },
+            )
+        }
+        ReaderSheet.Appearance -> AppearanceSheet(
+            settings = settings,
+            isBook = isBook,
+            onChange = { change -> app.readerSettings.update(item.settingsKey, change) },
+            onDismiss = { sheet = ReaderSheet.None },
+        )
+        ReaderSheet.Comments -> chapter?.let { CommentsSheet(it, onDismiss = { sheet = ReaderSheet.None }) }
+    }
+
+    OtherDevicePrompt(session)
+    if (session.phase is ReaderPhase.Ready && lateFailure == null) {
+        ReadingHint(
+            isScrolled = item.kind == PublicationKind.Comic && settings.readingMode == ReaderSettings.ReadingMode.Webtoon,
+            onShow = { controlsShown = false },
+        )
+    }
+}
+
+/** Hides the status and navigation bars while reading, and brings them back with the controls. */
+@Composable
+private fun SystemBars(visible: Boolean, lightContent: Boolean) {
+    val view = LocalView.current
+    val activity = LocalContext.current.findActivity() ?: return
+    val controller = remember(activity) { WindowCompat.getInsetsController(activity.window, view) }
+    DisposableEffect(visible, lightContent) {
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (visible) controller.show(WindowInsetsCompat.Type.systemBars()) else controller.hide(WindowInsetsCompat.Type.systemBars())
+        val wasLight = controller.isAppearanceLightStatusBars
+        controller.isAppearanceLightStatusBars = !lightContent
+        controller.isAppearanceLightNavigationBars = !lightContent
+        onDispose {
+            controller.isAppearanceLightStatusBars = wasLight
+            controller.isAppearanceLightNavigationBars = wasLight
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

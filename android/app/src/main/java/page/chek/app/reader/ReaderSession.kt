@@ -1,0 +1,312 @@
+package page.chek.app.reader
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import page.chek.app.AppContainer
+import page.chek.app.data.api.ChekApi
+import page.chek.app.data.api.ChekClient
+import page.chek.app.data.api.ChekError
+import page.chek.app.data.api.Locator
+import page.chek.app.data.api.ProgressUpdate
+import page.chek.app.data.api.PublicationKind
+import page.chek.app.data.api.asChekError
+import page.chek.app.data.api.pages
+import page.chek.app.data.api.progress
+import page.chek.app.data.api.saveProgress
+import java.io.File
+import kotlin.math.abs
+
+/** What's open, once its bytes or pages are at hand. */
+sealed interface OpenedContent {
+    /** A reflowable book for Chek Reader for the web; [format] is `epub`, `txt`, `md` or `html`. */
+    data class Book(val file: File, val format: String) : OpenedContent
+
+    /** Page images, as Coil models: [CbzPage]s or authorized [ImageRequest]s. */
+    data class Comic(val pages: List<Any>, val rightToLeft: Boolean) : OpenedContent
+
+    data class Pdf(val file: File) : OpenedContent
+}
+
+sealed interface ReaderPhase {
+    data object Loading : ReaderPhase
+    data class Ready(val content: OpenedContent) : ReaderPhase
+    data class Failed(val failure: ReaderFailure) : ReaderPhase
+}
+
+/** Where the reader is, for the controls and for saving. */
+data class ReaderLocation(
+    val locator: Locator,
+    /** 0 to 1 through the whole publication. */
+    val progression: Double,
+    /** 1-based, of [count]. */
+    val position: Int,
+    val count: Int,
+    val chapter: String? = null,
+    val atEnd: Boolean = false,
+    /** What the controls say about it. */
+    val label: String = "$position of $count",
+    /** Whether the slider moves page by page, as in comics, or through the whole book. */
+    val scrubsPages: Boolean = true,
+)
+
+data class TocEntry(val title: String, val href: String, val depth: Int)
+
+/** Turns pages in whichever view is showing; each view gives one. */
+interface ReaderNavigator {
+    fun next()
+    fun previous()
+    fun goToProgression(progression: Double)
+    fun goTo(locator: Locator)
+    fun goToHref(href: String) {}
+    fun goToPage(index: Int) = Unit
+}
+
+/** A place another device saved that differs from this one. */
+data class OtherDevicePosition(val locator: Locator, val device: String?, val updatedAt: String?)
+
+/**
+ * Owns one open publication: loading it, where the reader is, and saving
+ * that here and on the server. Made fresh for each [ReadingItem].
+ */
+@Stable
+class ReaderSession(val item: ReadingItem, private val app: AppContainer, private val scope: CoroutineScope) {
+    var phase by mutableStateOf<ReaderPhase>(ReaderPhase.Loading)
+        private set
+    var location by mutableStateOf<ReaderLocation?>(null)
+        private set
+    var toc by mutableStateOf<List<TocEntry>>(emptyList())
+    var navigator: ReaderNavigator? = null
+    var otherDevice by mutableStateOf<OtherDevicePosition?>(null)
+        private set
+    var commentCount by mutableStateOf<Int?>(null)
+        private set
+
+    /** Where to open: the saved place here, else where the item says. */
+    var start: Locator? = app.progress.position(item.ref.storageKey)?.locator ?: item.startLocator
+        private set
+
+    private val client: ChekClient? = item.ref.serverId?.let { app.servers.client(it) }
+    private var revision: Long = app.progress.position(item.ref.storageKey)?.revision ?: 0
+    private var localSave: Job? = null
+    private var serverSave: Job? = null
+
+    fun load() {
+        phase = ReaderPhase.Loading
+        scope.launch {
+            phase = try {
+                ReaderPhase.Ready(open())
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                ReaderPhase.Failed(ReaderFailure.of(e, item.kind))
+            }
+        }
+        scope.launch { syncFromServer() }
+        val chapter = (item.content as? ReadingContent.SourceChapter)?.chapter
+        if (chapter != null && client != null) {
+            scope.launch { commentCount = runCatching { client.commentCountStub(chapter.source, chapter.chapterId) }.getOrNull() }
+        }
+    }
+
+    private suspend fun open(): OpenedContent = when (val content = item.content) {
+        is ReadingContent.LocalFile -> openFile(content.file, content.format.lowercase())
+        is ReadingContent.ServerPublication -> {
+            val client = client ?: throw ChekError.Unauthorized
+            val format = content.format.lowercase()
+            if (item.kind == PublicationKind.Comic && format !in setOf("pdf")) {
+                val pages = client.pages(content.publicationId).sortedBy { it.index }
+                OpenedContent.Comic(pages.map { authorized(client, client.pageUrl(content.publicationId, it.index).toString()) }, false)
+            } else {
+                val file = download(client, content)
+                openFile(file, format)
+            }
+        }
+        is ReadingContent.SourceChapter -> {
+            val client = client ?: throw ChekError.Unauthorized
+            val chapter = content.chapter
+            if (item.kind == PublicationKind.Book || item.kind == PublicationKind.Text) {
+                val html = client.sourceContentStub(chapter.source, chapter.chapterId)
+                val file = File(readerCache(), "source-${chapter.chapterId.hashCode()}.html")
+                withContext(Dispatchers.IO) { file.writeText(html) }
+                OpenedContent.Book(file, "html")
+            } else {
+                val pages = client.sourcePagesStub(chapter.source, chapter.chapterId)
+                OpenedContent.Comic(pages.map { authorized(client, it.url) }, chapter.isRightToLeft)
+            }
+        }
+    }
+
+    private suspend fun openFile(file: File, format: String): OpenedContent = when (format) {
+        "epub", "txt", "text", "md", "markdown" -> OpenedContent.Book(file, format)
+        "pdf" -> OpenedContent.Pdf(file)
+        "cbz", "zip" -> {
+            val pages = withContext(Dispatchers.IO) { cbzPages(file) }
+            if (pages.isEmpty()) throw ReaderFailure.Damaged
+            OpenedContent.Comic(pages, false)
+        }
+        else -> throw ReaderFailure.Unsupported
+    }
+
+    private fun authorized(client: ChekClient, url: String): ImageRequest {
+        val sameServer = url.startsWith(client.baseUrl.toString().trimEnd('/'))
+        return ImageRequest.Builder(app.context).data(url).apply {
+            if (sameServer && client.token != null) {
+                httpHeaders(NetworkHeaders.Builder().set("Authorization", "Bearer ${client.token}").build())
+            }
+        }.build()
+    }
+
+    private fun readerCache() = File(app.context.cacheDir, "reader").apply { mkdirs() }
+
+    /** Server files are read from a copy here, kept until the cache is cleared. */
+    private suspend fun download(client: ChekClient, content: ReadingContent.ServerPublication): File {
+        val file = File(readerCache(), "${content.serverId.hashCode()}-${content.publicationId}.${content.format.lowercase()}")
+        if (file.exists() && file.length() > 0) return file
+        val response = client.execute(client.request(client.fileUrl(content.publicationId)).get().build())
+        response.use {
+            client.check(it)
+            withContext(Dispatchers.IO) {
+                val partial = File(file.path + ".part")
+                partial.outputStream().use { out -> it.body.byteStream().copyTo(out) }
+                partial.renameTo(file)
+            }
+        }
+        return file
+    }
+
+    /** Learns the server's revision, and asks when another device is elsewhere. */
+    private suspend fun syncFromServer() {
+        val ref = item.ref as? PublicationRef.Server ?: return
+        val client = client ?: return
+        val remote = runCatching { client.progress(ref.publicationId) }.getOrNull() ?: return
+        val here = app.progress.position(item.ref.storageKey)
+        val remoteRevision = remote.revision
+        val remoteLocator = remote.locator
+        if (remoteLocator != null && remoteRevision > (here?.revision ?: 0)) {
+            val there = remoteLocator.locations.totalProgression ?: remoteLocator.locations.progression ?: 0.0
+            // Opened from somewhere that didn't know the server's place: go there without asking.
+            if (here == null && item.startLocator == null) {
+                revision = remoteRevision
+                val shown = navigator
+                if (shown != null) shown.goTo(remoteLocator) else start = remoteLocator
+                return
+            }
+            val hereProgression = here?.progression ?: (item.startLocator?.locations?.totalProgression ?: 0.0)
+            if (abs(there - hereProgression) > 0.005) {
+                otherDevice = OtherDevicePosition(remoteLocator, remote.device, remote.updatedAt)
+            }
+        }
+        revision = remoteRevision
+    }
+
+    fun useOtherDevice() {
+        val prompt = otherDevice ?: return
+        otherDevice = null
+        navigator?.goTo(prompt.locator)
+    }
+
+    fun keepThisDevice() {
+        otherDevice = null
+        location?.let { saveToServer(it.locator, immediately = true) }
+    }
+
+    fun onLocation(place: ReaderLocation) {
+        location = place
+        localSave?.cancel()
+        localSave = scope.launch {
+            delay(400)
+            app.progress.save(
+                item.ref.storageKey,
+                SavedPosition(place.locator, place.progression, revision = revision, title = item.title),
+            )
+        }
+        saveToServer(place.locator, immediately = false)
+    }
+
+    private fun saveToServer(locator: Locator, immediately: Boolean) {
+        val ref = item.ref as? PublicationRef.Server ?: return
+        val client = client ?: return
+        if (otherDevice != null) return
+        serverSave?.cancel()
+        serverSave = scope.launch {
+            if (!immediately) delay(2_000)
+            try {
+                revision = client.saveProgress(ref.publicationId, ProgressUpdate(revision, locator)).revision
+            } catch (e: ChekError.ProgressConflict) {
+                revision = e.current.revision
+                val there = e.current.locator
+                if (there != null) otherDevice = OtherDevicePosition(there, e.current.device, e.current.updatedAt)
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // Offline: the position is kept here and sent with the next turn.
+            }
+        }
+    }
+
+    /** Sends the last place before closing, without waiting for the debounce. */
+    fun flush() {
+        val place = location ?: return
+        app.progress.save(item.ref.storageKey, SavedPosition(place.locator, place.progression, revision = revision, title = item.title))
+        val ref = item.ref as? PublicationRef.Server ?: return
+        val client = client ?: return
+        if (otherDevice != null) return
+        serverSave?.cancel()
+        // The screen's scope ends with it, so this outlives the reader on the app's own.
+        kotlinx.coroutines.GlobalScope.launch {
+            runCatching { client.saveProgress(ref.publicationId, ProgressUpdate(revision, place.locator)) }
+        }
+    }
+
+    companion object {
+        /** A comic page's locator, as Chek Reader's `comicLocator`. */
+        fun comicLocator(index: Int, count: Int, type: String = "image/jpeg"): Locator = Locator(
+            href = "pages/${index + 1}",
+            type = type,
+            locations = Locator.Locations(
+                progression = 0.0,
+                position = index + 1,
+                totalProgression = if (count > 0) index.toDouble() / count else 0.0,
+            ),
+        )
+
+        /** A PDF page's locator, as Chek Reader's `pdfLocator`. */
+        fun pdfLocator(index: Int, count: Int): Locator {
+            val progression = if (count > 0) index.toDouble() / count else 0.0
+            return Locator(
+                href = "publication.pdf",
+                type = "application/pdf",
+                locations = Locator.Locations(
+                    fragments = listOf("page=${index + 1}"),
+                    progression = progression,
+                    position = index + 1,
+                    totalProgression = progression,
+                ),
+            )
+        }
+
+        /** The page a comic or PDF locator names, from 0, as `comicPageIndex` reads it. */
+        fun pageIndex(locator: Locator?, count: Int): Int? {
+            if (locator == null || count <= 0) return null
+            Regex("^pages/(\\d+)$").find(locator.href)?.let { match ->
+                val number = match.groupValues[1].toInt()
+                return if (number in 1..count) number - 1 else null
+            }
+            locator.locations.fragments?.firstNotNullOfOrNull { Regex("^page=(\\d+)$").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+                ?.let { return (it - 1).coerceIn(0, count - 1) }
+            locator.locations.position?.takeIf { it >= 1 }?.let { return (it - 1).coerceIn(0, count - 1) }
+            locator.locations.totalProgression?.takeIf { it in 0.0..1.0 }?.let { return (it * count).toInt().coerceIn(0, count - 1) }
+            return null
+        }
+    }
+}
+

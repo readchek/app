@@ -1,0 +1,60 @@
+package page.chek.app.reader
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import page.chek.app.data.api.ChekError
+import page.chek.app.data.api.PublicationKind
+
+/** Why something couldn't be opened, in the iOS app's words. */
+sealed class ReaderFailure(val title: String, override val message: String) : Exception(message) {
+    data object Unsupported : ReaderFailure("Can't Open This File", "Chek doesn't support this kind of file.")
+    data object Damaged : ReaderFailure("Couldn't Open", "The file may be damaged.")
+    data object Protected : ReaderFailure("Protected Book", "This book is protected by DRM, which Chek can't open.")
+    class Server(error: ChekError) : ReaderFailure(error.title, error.recovery ?: "Try again later.")
+    class Other(reason: String?) : ReaderFailure("Couldn't Open", reason ?: "The file may be damaged.")
+
+    companion object {
+        fun of(error: Throwable, kind: PublicationKind): ReaderFailure = when (error) {
+            is ReaderFailure -> error
+            is ChekError -> Server(error)
+            is java.util.zip.ZipException -> Damaged
+            else -> Other(error.message)
+        }
+    }
+}
+
+/** A quiet failure with a way out, over the reader's background. */
+@Composable
+fun ReaderFailureView(failure: ReaderFailure, kind: PublicationKind, onRetry: (() -> Unit)?, onClose: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(failure.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(
+            failure.message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalContentColor.current.copy(alpha = 0.65f),
+            textAlign = TextAlign.Center,
+        )
+        if (onRetry != null && failure is ReaderFailure.Server) {
+            TextButton(onClick = onRetry) { Text("Try Again") }
+        }
+        TextButton(onClick = onClose) {
+            Text(if (kind == PublicationKind.Comic) "Close Comic" else "Close Book")
+        }
+    }
+}
