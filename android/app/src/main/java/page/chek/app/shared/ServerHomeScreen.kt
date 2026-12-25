@@ -81,6 +81,11 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
         load()
     }
 
+    /** Signed out: the next sign-in loads afresh. */
+    fun forget() {
+        loadedFor = null
+    }
+
     fun load() {
         job?.cancel()
         if (state is LoadState.Loaded) isRefreshing = true else state = LoadState.Loading
@@ -134,7 +139,7 @@ fun ServerHomeScreen(route: Routes.Server) {
 
     // Signing back in, or in as someone else, loads the home again.
     LaunchedEffect(route.accountId, signedIn, account?.userName) {
-        if (signedIn) model.loadIfNeeded(account?.userName)
+        if (signedIn) model.loadIfNeeded(account?.userName) else model.forget()
     }
 
     Scaffold(
