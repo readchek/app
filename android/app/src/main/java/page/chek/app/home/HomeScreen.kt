@@ -66,6 +66,9 @@ import page.chek.app.reader.ReadingItem
 import page.chek.app.reader.ReadingStatus
 import page.chek.app.reader.SavedPosition
 import page.chek.app.reader.progress
+import page.chek.app.shared.withoutBottom
+import page.chek.app.sources.FollowingShelf
+import page.chek.app.sources.follows
 import page.chek.app.ui.components.ChekLargeTopBar
 import page.chek.app.ui.components.Cover
 import page.chek.app.ui.components.EmptyState
@@ -118,7 +121,8 @@ fun HomeScreen() {
             .map { HomeItem.Local(it, ReadingStatus.New) }
     }
     val signedOut = accounts.filter { !app.servers.isSignedIn(it.id) }
-    val hasShelves = continueReading.isNotEmpty() || newBooks.isNotEmpty() || servers.shelves.isNotEmpty()
+    val follows by app.follows.follows.collectAsStateWithLifecycle()
+    val hasShelves = continueReading.isNotEmpty() || newBooks.isNotEmpty() || servers.shelves.isNotEmpty() || follows.isNotEmpty()
 
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
@@ -161,10 +165,10 @@ fun HomeScreen() {
             else -> PullToRefreshBox(
                 isRefreshing = servers.phase == HomeServers.Phase.Refreshing,
                 onRefresh = { scope.launch { app.homeServers.load(refreshing = true) } },
-                modifier = inner.fillMaxSize(),
+                modifier = Modifier.padding(padding.withoutBottom()).fillMaxSize(),
             ) {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(Metrics.sectionSpacing),
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -173,6 +177,8 @@ fun HomeScreen() {
                             Shelf("Continue Reading", continueReading, app, router, featured = true)
                         }
                     }
+                    // Where iOS puts it: after what you're reading, before what's new.
+                    if (follows.isNotEmpty()) item(key = "following") { FollowingShelf() }
                     if (newBooks.isNotEmpty()) {
                         item(key = "recent") {
                             Shelf("Recently Added", newBooks, app, router, onHeader = { router.select(AppTab.Library) })

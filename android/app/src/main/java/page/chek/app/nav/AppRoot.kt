@@ -2,7 +2,12 @@ package page.chek.app.nav
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.material3.Badge
+import page.chek.app.sources.newChapterCount
+import page.chek.app.sources.siteUpdates
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -56,6 +61,8 @@ import page.chek.app.sources.UpdatesScreen
 import page.chek.app.ui.theme.ChekTheme
 import kotlin.reflect.KClass
 
+private const val QUIET_MS = 200
+
 private data class TabItem(val tab: AppTab, val label: String, val route: KClass<*>, val icon: ImageVector, val selectedIcon: ImageVector)
 
 private val tabs = listOf(
@@ -76,6 +83,9 @@ fun AppRoot() {
         CompositionLocalProvider(LocalRouter provides router) {
             Box(Modifier.fillMaxSize()) {
                 val entry by nav.currentBackStackEntryAsState()
+                val newChapters by app.newChapterCount().collectAsStateWithLifecycle()
+                val pendingSites by app.siteUpdates.pending.collectAsStateWithLifecycle()
+                val siteTotal = pendingSites.values.sum()
                 NavigationSuiteScaffold(
                     navigationSuiteItems = {
                         tabs.forEach { item ->
@@ -86,11 +96,25 @@ fun AppRoot() {
                                 onClick = { router.select(item.tab) },
                                 icon = { Icon(if (selected) item.selectedIcon else item.icon, contentDescription = null) },
                                 label = { Text(item.label) },
+                                badge = when (item.tab) {
+                                    AppTab.Home -> newChapters.takeIf { it > 0 }
+                                    AppTab.Shared -> siteTotal.takeIf { it > 0 }
+                                    else -> null
+                                }?.let { count -> { Badge { Text(if (count > 99) "99+" else "$count") } } },
                             )
                         }
                     },
                 ) {
-                    NavHost(nav, startDestination = Routes.Home) {
+                    NavHost(
+                        nav,
+                        startDestination = Routes.Home,
+                        // Quiet transitions: a short fade with a slight slide,
+                        // which predictive back plays as you swipe.
+                        enterTransition = { fadeIn(tween(QUIET_MS)) + slideIntoContainer(SlideDirection.Start, tween(QUIET_MS)) { it / 12 } },
+                        exitTransition = { fadeOut(tween(QUIET_MS)) },
+                        popEnterTransition = { fadeIn(tween(QUIET_MS)) },
+                        popExitTransition = { fadeOut(tween(QUIET_MS)) + slideOutOfContainer(SlideDirection.End, tween(QUIET_MS)) { it / 12 } },
+                    ) {
                         composable<Routes.Home> { HomeScreen() }
                         composable<Routes.Library> { LibraryScreen() }
                         composable<Routes.Shared> { SharedScreen() }
