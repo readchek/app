@@ -1,0 +1,524 @@
+package page.chek.app.sources
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.LibraryBooks
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import page.chek.app.AppContainer
+import page.chek.app.LocalApp
+import page.chek.app.data.api.ChapterOrder
+import page.chek.app.data.api.ChekClient
+import page.chek.app.data.api.SourceChapter
+import page.chek.app.data.api.SourceSeries
+import page.chek.app.data.api.asChekError
+import page.chek.app.data.api.setReleaseGroup
+import page.chek.app.data.api.sourceChapterPage
+import page.chek.app.data.api.sourceImageUrl
+import page.chek.app.data.api.sourceSeries
+import page.chek.app.data.servers.withSession
+import page.chek.app.nav.LocalRouter
+import page.chek.app.nav.Routes
+import page.chek.app.reader.PublicationRef
+import page.chek.app.reader.ReadingStatus
+import page.chek.app.reader.progress
+import page.chek.app.ui.components.ChekTopBar
+import page.chek.app.ui.components.Cover
+import page.chek.app.ui.components.EmptyState
+import page.chek.app.ui.components.ErrorState
+import page.chek.app.ui.components.LoadState
+import page.chek.app.ui.components.LoadingState
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/** Owns a site's series on screen: its details and its chapters a page at a time. */
+@Stable
+class SourceSeriesModel(private val app: AppContainer, val account: String, val source: String, val seriesId: String) {
+    var series by mutableStateOf<LoadState<SourceSeries>>(LoadState.Loading)
+        private set
+    var chapters by mutableStateOf(emptyList<SourceChapter>())
+        private set
+    var phase by mutableStateOf<PagePhase>(PagePhase.Loading)
+        private set
+    var order by mutableStateOf(
+        if (prefs(app).getBoolean("newestFirst", true)) ChapterOrder.NewestFirst else ChapterOrder.OldestFirst
+    )
+        private set
+    var total by mutableStateOf<Int?>(null)
+        private set
+    var chapterCount by mutableStateOf<Int?>(null)
+        private set
+    var preferredGroup by mutableStateOf<String?>(null)
+        private set
+    /** The first chapter in reading order, for Start Reading when the list opens newest first. */
+    var firstChapter by mutableStateOf<SourceChapter?>(null)
+        private set
+    private var nextOffset: Int? = 0
+
+    suspend fun load(refresh: Boolean = false) = coroutineScope {
+        val details = async { loadSeries() }
+        loadChapters(refresh)
+        details.await()
+    }
+
+    private suspend fun loadSeries() {
+        try {
+            series = LoadState.Loaded(app.servers.withSession(account) { it.sourceSeries(source, seriesId) })
+        } catch (e: Exception) {
+            if (series !is LoadState.Loaded) series = LoadState.Failed(e.asChekError())
+        }
+    }
+
+    suspend fun loadChapters(refresh: Boolean = false) {
+        if (chapters.isEmpty()) phase = PagePhase.Loading
+        nextOffset = 0
+        page(replace = true, refresh = refresh)
+        if (order == ChapterOrder.NewestFirst && firstChapter == null && nextOffset != null) {
+            firstChapter = runCatching {
+                app.servers.withSession(account) { it.sourceChapterPage(source, seriesId, ChapterOrder.OldestFirst, limit = 1) }.items.firstOrNull()
+            }.getOrNull()
+        }
+    }
+
+    suspend fun loadMore() {
+        if (phase != PagePhase.Idle) return
+        phase = PagePhase.LoadingMore
+        page(replace = false, refresh = false)
+    }
+
+    private suspend fun page(replace: Boolean, refresh: Boolean) {
+        val offset = nextOffset ?: run { phase = PagePhase.Complete; return }
+        try {
+            val page = app.servers.withSession(account) { it.sourceChapterPage(source, seriesId, order, offset, 100, refresh) }
+            chapters = if (replace) page.items else chapters + page.items
+            total = page.total
+            chapterCount = page.chapterCount
+            preferredGroup = page.preferredGroup
+            // An older server pages by count.
+            nextOffset = page.nextOffset ?: (offset + page.items.size).takeIf { it < page.total && page.items.isNotEmpty() }
+            if (nextOffset?.let { it <= offset } == true) nextOffset = null
+            phase = if (nextOffset == null) PagePhase.Complete else PagePhase.Idle
+            if (order == ChapterOrder.OldestFirst && replace) firstChapter = page.items.firstOrNull()
+            if (order == ChapterOrder.NewestFirst && nextOffset == null) firstChapter = chapters.lastOrNull()
+        } catch (e: Exception) {
+            phase = if (replace) PagePhase.Failed(e.asChekError()) else PagePhase.Idle.also { nextOffset = null }
+        }
+    }
+
+    suspend fun setOrder(new: ChapterOrder) {
+        if (new == order) return
+        order = new
+        // The order you last chose is the one the next series opens in.
+        prefs(app).edit().putBoolean("newestFirst", new == ChapterOrder.NewestFirst).apply()
+        chapters = emptyList()
+        loadChapters()
+    }
+
+    suspend fun prefer(group: String?) {
+        runCatching { app.servers.withSession(account) { it.setReleaseGroup(source, seriesId, group) } }
+        loadChapters()
+    }
+
+    /** Release groups seen in the loaded chapters, for the picker. */
+    val groups: List<String>
+        get() = chapters.flatMap { c -> c.allReleases.mapNotNull { it.releaseGroup } }.distinct().sorted()
+
+    companion object {
+        private fun prefs(app: AppContainer) = app.context.getSharedPreferences("sourceSeries", android.content.Context.MODE_PRIVATE)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SourceSeriesScreen(route: Routes.SourceSeries) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    val model = remember(route.accountId, route.source, route.seriesId) {
+        SourceSeriesModel(app, route.accountId, route.source, route.seriesId)
+    }
+    val client = remember(route.accountId) { app.servers.client(route.accountId) }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    var refreshing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(model) { model.load() }
+
+    val loadedSeries = (model.series as? LoadState.Loaded)?.value
+    // Opening the series is seeing its chapters: none are new now.
+    LaunchedEffect(loadedSeries, model.total) {
+        val total = model.total
+        if (loadedSeries != null && total != null) app.follows.didOpen(route.accountId, route.source, loadedSeries, total)
+    }
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = { ChekTopBar(route.title, scrollBehavior) },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            val state = model.series
+            when {
+                // The chapters can come first: they show under what's known of the series.
+                state is LoadState.Failed && model.chapters.isEmpty() ->
+                    ErrorState(state.error, onRetry = { scope.launch { model.load() } })
+                state is LoadState.Loading && model.chapters.isEmpty() -> LoadingState()
+                else -> PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = { scope.launch { refreshing = true; model.load(refresh = true); refreshing = false } },
+                ) {
+                    SeriesContent(
+                        model = model,
+                        series = loadedSeries ?: SourceSeries(id = route.seriesId, title = route.title),
+                        client = client,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client: ChekClient?) {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val scope = rememberCoroutineScope()
+    val positions by app.progress.positions.collectAsState()
+    val follows by app.follows.follows.collectAsState()
+    val follow = follows.firstOrNull { it.key == page.chek.app.sources.FollowedSeries.key(model.account, model.source, series.id) }
+    val unseen = follow?.unseen.orEmpty().map { it.id }.toSet()
+    val next = remember(positions, model.chapters, model.firstChapter) { nextToRead(app, model) }
+
+    fun open(chapter: SourceChapter) {
+        router.open(app.readingItem(chapterRef(model.account, model.source, series, chapter)))
+    }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        item(key = "header") {
+            SeriesHeader(
+                series = series,
+                count = model.chapterCount ?: model.total?.takeIf { model.chapters.none { it.releases != null } },
+                client = client,
+                next = next,
+                isFollowing = follow != null,
+                onRead = { next?.let { open(it.first) } },
+                onFollow = {
+                    if (follow != null) app.follows.unfollow(follow.key)
+                    else app.follows.follow(series, model.total ?: 0, model.account, model.source)
+                },
+            )
+        }
+        if ((model.total ?: 0) > 1) {
+            item(key = "chapters-header") { ChaptersHeader(model) }
+        }
+        when (val phase = model.phase) {
+            PagePhase.Loading -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+            is PagePhase.Failed -> item {
+                Box(Modifier.fillMaxWidth().height(320.dp)) {
+                    ErrorState(phase.error, onRetry = { scope.launch { model.loadChapters() } })
+                }
+            }
+            else -> if (model.chapters.isEmpty()) {
+                item {
+                    Box(Modifier.fillMaxWidth().height(280.dp)) {
+                        EmptyState(
+                            title = "No Chapters",
+                            message = "This site doesn't have chapters for this series. Licensed series are often available only from their publisher.",
+                            icon = Icons.Outlined.LibraryBooks,
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(model.chapters, key = { _, c -> c.id }) { index, chapter ->
+                    if (index >= model.chapters.size - 10) {
+                        LaunchedEffect(model.chapters.size) { model.loadMore() }
+                    }
+                    ChapterRow(
+                        chapter = chapter,
+                        status = app.status(model.account, model.source, chapter),
+                        isNew = chapter.id in unseen,
+                        authors = series.contributors.map { it.name.lowercase() }.toSet(),
+                        onOpen = { open(chapter) },
+                        onPick = { release -> open(chapter.picking(release)) },
+                        onMarkFinished = { app.markFinished(model.account, model.source, chapter) },
+                        onMarkUnread = { app.markUnread(model.account, model.source, chapter) },
+                    )
+                }
+                if (model.phase == PagePhase.LoadingMore) {
+                    item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The chapter you opened last, or the one after it once it's finished,
+ * or else the first. Only what's loaded is known, so the one after may
+ * fall back to the last one opened.
+ */
+private fun nextToRead(app: AppContainer, model: SourceSeriesModel): Pair<SourceChapter, ReadingStatus>? {
+    val positions = app.progress.positions.value
+    fun position(c: SourceChapter) = c.allReleases.mapNotNull { positions[PublicationRef.Source(model.account, model.source, it.id).storageKey] }.maxByOrNull { it.updatedAt }
+    val latest = model.chapters.mapNotNull { c -> position(c)?.let { c to it } }.maxByOrNull { it.second.updatedAt }
+    if (latest != null) {
+        val status = ReadingStatus.of(latest.second)
+        if (status != ReadingStatus.Finished) return latest.first to status
+        val index = model.chapters.indexOf(latest.first)
+        val following = if (model.order == ChapterOrder.OldestFirst) model.chapters.getOrNull(index + 1) else model.chapters.getOrNull(index - 1)
+        return if (following != null) following to app.status(model.account, model.source, following) else latest.first to status
+    }
+    return model.firstChapter?.let { it to ReadingStatus.New }
+}
+
+@Composable
+private fun SeriesHeader(
+    series: SourceSeries,
+    count: Int?,
+    client: ChekClient?,
+    next: Pair<SourceChapter, ReadingStatus>?,
+    isFollowing: Boolean,
+    onRead: () -> Unit,
+    onFollow: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Cover(
+                model = series.coverUrl?.let { client?.sourceImageUrl(it) },
+                title = series.title,
+                client = client,
+                modifier = Modifier.width(120.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(series.title, style = MaterialTheme.typography.titleLarge)
+                val authors = series.contributors.map { it.name }.distinct()
+                if (authors.isNotEmpty()) {
+                    Text(authors.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val meta = details(series, count)
+                if (meta.isNotEmpty()) {
+                    Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onRead, enabled = next != null, modifier = Modifier.weight(1f)) {
+                Text(readLabel(next))
+            }
+            if (isFollowing) {
+                FilledTonalButton(onClick = onFollow) {
+                    Icon(Icons.Outlined.Bookmark, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Following")
+                }
+            } else {
+                OutlinedButton(onClick = onFollow) {
+                    Icon(Icons.Outlined.BookmarkBorder, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Follow")
+                }
+            }
+        }
+        series.summary?.takeIf { it.isNotBlank() }?.let { summary ->
+            Text(
+                summary.trim(),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.animateContentSize().clickable { expanded = !expanded },
+            )
+        }
+        series.tags?.takeIf { it.isNotEmpty() }?.let { tags ->
+            Text(tags.take(8).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun readLabel(next: Pair<SourceChapter, ReadingStatus>?): String {
+    val (chapter, status) = next ?: return "Start Reading"
+    if (status == ReadingStatus.New) return "Start Reading"
+    val title = chapter.number?.let { "Chapter $it" } ?: chapter.displayTitle
+    return if (title.length <= 14) "Continue $title" else "Continue Reading"
+}
+
+private fun details(series: SourceSeries, count: Int?): String {
+    val parts = mutableListOf<String>()
+    when {
+        count == 1 -> parts += "1 chapter"
+        count != null && count > 1 -> parts += "$count chapters"
+    }
+    when (series.status) {
+        "ongoing" -> parts += "Ongoing"
+        "completed" -> parts += "Completed"
+        "hiatus" -> parts += "On Hiatus"
+        "cancelled" -> parts += "Canceled"
+    }
+    series.year?.let { parts += it.toString() }
+    when (series.contentRating) {
+        "suggestive" -> parts += "Suggestive"
+        "erotica" -> parts += "Erotica"
+        "pornographic" -> parts += "Pornographic"
+    }
+    return parts.joinToString(" · ")
+}
+
+@Composable
+private fun ChaptersHeader(model: SourceSeriesModel) {
+    val scope = rememberCoroutineScope()
+    var orderMenu by remember { mutableStateOf(false) }
+    var groupMenu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Chapters", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        val groups = model.groups
+        if (groups.size > 1) {
+            Box {
+                IconButton(onClick = { groupMenu = true }) { Icon(Icons.Outlined.Groups, "Release Group") }
+                DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Default Release") },
+                        trailingIcon = { if (model.preferredGroup == null) Icon(Icons.Outlined.CheckCircle, null) },
+                        onClick = { groupMenu = false; scope.launch { model.prefer(null) } },
+                    )
+                    groups.forEach { group ->
+                        DropdownMenuItem(
+                            text = { Text(group) },
+                            trailingIcon = { if (model.preferredGroup.equals(group, ignoreCase = true)) Icon(Icons.Outlined.CheckCircle, null) },
+                            onClick = { groupMenu = false; scope.launch { model.prefer(group) } },
+                        )
+                    }
+                }
+            }
+        }
+        Box {
+            TextButton(onClick = { orderMenu = true }) {
+                Icon(Icons.Outlined.SwapVert, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (model.order == ChapterOrder.NewestFirst) "Newest First" else "Oldest First")
+            }
+            DropdownMenu(expanded = orderMenu, onDismissRequest = { orderMenu = false }) {
+                listOf(ChapterOrder.NewestFirst to "Newest First", ChapterOrder.OldestFirst to "Oldest First").forEach { (order, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        trailingIcon = { if (model.order == order) Icon(Icons.Outlined.CheckCircle, null) },
+                        onClick = { orderMenu = false; scope.launch { model.setOrder(order) } },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val dayFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault())
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChapterRow(
+    chapter: SourceChapter,
+    status: ReadingStatus,
+    isNew: Boolean,
+    authors: Set<String>,
+    onOpen: () -> Unit,
+    onPick: (page.chek.app.data.api.SourceRelease) -> Unit,
+    onMarkFinished: () -> Unit,
+    onMarkUnread: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val finished = status == ReadingStatus.Finished
+    val group = chapter.releaseGroup?.takeIf { it.lowercase() !in authors }
+    val supporting = listOfNotNull(
+        chapter.publishedAt?.let { dayFormat.format(it) },
+        group,
+        if (chapter.official == true) "Official" else null,
+        (chapter.releases?.size ?: 1).takeIf { it > 1 }?.let { "$it releases" },
+        (status as? ReadingStatus.InProgress)?.let { "${(it.fraction * 100).toInt()}%" },
+    ).joinToString(" · ")
+    Box {
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onOpen, onLongClick = { menu = true }),
+            headlineContent = {
+                Text(
+                    chapter.displayTitle,
+                    color = if (finished) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            supportingContent = if (supporting.isNotEmpty()) ({ Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
+            leadingContent = if (isNew) ({ Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) }) else null,
+            trailingContent = if (finished) ({ Icon(Icons.Outlined.CheckCircle, "Finished", tint = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (finished) {
+                DropdownMenuItem(text = { Text("Mark as Unread") }, onClick = { menu = false; onMarkUnread() })
+            } else {
+                DropdownMenuItem(text = { Text("Mark as Finished") }, onClick = { menu = false; onMarkFinished() })
+            }
+            val releases = chapter.releases.orEmpty()
+            if (releases.size > 1) {
+                releases.forEach { release ->
+                    DropdownMenuItem(
+                        text = { Text("Read from ${release.releaseGroup ?: "Unknown Group"}") },
+                        onClick = { menu = false; onPick(release) },
+                    )
+                }
+            }
+        }
+    }
+}
