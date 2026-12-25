@@ -1,0 +1,614 @@
+package page.chek.app.sources
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import page.chek.app.AppContainer
+import page.chek.app.LocalApp
+import page.chek.app.data.api.AvailableExtension
+import page.chek.app.data.api.ChekError
+import page.chek.app.data.api.ExtensionRepository
+import page.chek.app.data.api.InstalledExtension
+import page.chek.app.data.api.ServerSettings
+import page.chek.app.data.api.addRepository
+import page.chek.app.data.api.asChekError
+import page.chek.app.data.api.availableExtensions
+import page.chek.app.data.api.extensionRepositories
+import page.chek.app.data.api.installExtension
+import page.chek.app.data.api.installedExtensions
+import page.chek.app.data.api.refreshRepository
+import page.chek.app.data.api.removeRepository
+import page.chek.app.data.api.saveServerSettings
+import page.chek.app.data.api.serverSettings
+import page.chek.app.data.api.uninstallExtension
+import page.chek.app.data.servers.DemoMode
+import page.chek.app.data.servers.withSession
+import page.chek.app.nav.LocalRouter
+import page.chek.app.nav.Routes
+import page.chek.app.ui.components.ChekTopBar
+import page.chek.app.ui.components.EmptyState
+import page.chek.app.ui.components.ErrorState
+import page.chek.app.ui.components.LoadState
+import page.chek.app.ui.components.LoadingState
+
+/** What Sites shows for one library. */
+data class ExtensionsContent(
+    val available: List<AvailableExtension>,
+    val installed: List<InstalledExtension>,
+    val repositories: List<ExtensionRepository>,
+    /** Null from a server older than its settings. */
+    val settings: ServerSettings?,
+    val isAdmin: Boolean,
+) {
+    /** Admins add to the list everyone sees; others add their own once the admin allows it. */
+    val canAddRepositories: Boolean get() = isAdmin || settings?.allowAnyRepository == true
+
+    /** Admins manage every repository; others only the ones they added. */
+    fun canManage(repository: ExtensionRepository) = isAdmin || !repository.allowListed
+}
+
+/** A failure to show in a dialog. */
+data class Failure(val title: String, val message: String?)
+
+/** Owns Sites' content and the changes running on it, one at a time per extension. */
+@Stable
+class ExtensionsModel(private val app: AppContainer, val account: String) {
+    var state by mutableStateOf<LoadState<ExtensionsContent>>(LoadState.Loading)
+        private set
+    var changing by mutableStateOf(emptySet<String>())
+        private set
+    var removingRepositories by mutableStateOf(emptySet<Long>())
+        private set
+    var isRefreshing by mutableStateOf(false)
+        private set
+    var failure by mutableStateOf<Failure?>(null)
+
+    val isDemo get() = account == DemoMode.ACCOUNT_ID
+    private val loaded get() = (state as? LoadState.Loaded)?.value
+
+    suspend fun load() {
+        try {
+            val content = app.servers.withSession(account) { client ->
+                coroutineScope {
+                    val available = async { client.availableExtensions() }
+                    val installed = async { client.installedExtensions() }
+                    val repositories = async { client.extensionRepositories() }
+                    // Missing settings only hide the admin's switch.
+                    val settings = async { client.serverSettings() }
+                    val me = async { client.me() }
+                    ExtensionsContent(available.await(), installed.await(), repositories.await(), settings.await(), me.await().isAdmin)
+                }
+            }
+            state = LoadState.Loaded(content)
+            app.siteUpdates.noteInstalled(content.installed, account)
+        } catch (e: ChekError.NotFound) {
+            state = LoadState.Failed(SitesUnavailable)
+        } catch (e: Exception) {
+            if (loaded == null) state = LoadState.Failed(e.asChekError())
+        }
+    }
+
+    /** Has the server read every repository again, then reloads, so new sites show up. */
+    suspend fun refresh() {
+        isRefreshing = true
+        try {
+            for (repository in loaded?.repositories.orEmpty()) {
+                runCatching { app.servers.withSession(account) { it.refreshRepository(repository.id) } }
+            }
+            load()
+        } finally {
+            isRefreshing = false
+        }
+    }
+
+    suspend fun install(item: AvailableExtension) = change(item.id) { app.servers.withSession(account) { it.installExtension(item.id, item.repositoryId) } }
+
+    suspend fun uninstall(id: String) = change(id) { app.servers.withSession(account) { it.uninstallExtension(id) } }
+
+    private suspend fun change(id: String, operation: suspend () -> Unit) {
+        if (id in changing) return
+        changing = changing + id
+        try {
+            operation()
+        } catch (e: Exception) {
+            failure = describe(e.asChekError())
+        } finally {
+            changing = changing - id
+        }
+        load()
+    }
+
+    /** Adds a repository, giving back why it couldn't, for the form to show. */
+    suspend fun addRepository(address: String): Failure? {
+        try {
+            app.servers.withSession(account) { it.addRepository(address.trim()) }
+        } catch (e: Exception) {
+            return describe(e.asChekError())
+        }
+        load()
+        return null
+    }
+
+    suspend fun remove(repository: ExtensionRepository) {
+        if (repository.id in removingRepositories) return
+        removingRepositories = removingRepositories + repository.id
+        try {
+            app.servers.withSession(account) { it.removeRepository(repository.id) }
+        } catch (e: Exception) {
+            failure = describe(e.asChekError())
+        } finally {
+            removingRepositories = removingRepositories - repository.id
+        }
+        load()
+    }
+
+    suspend fun setAllowAnyRepository(allow: Boolean) {
+        // The switch moves at once; the reload sets it back if the server didn't take it.
+        loaded?.let { state = LoadState.Loaded(it.copy(settings = it.settings?.copy(allowAnyRepository = allow))) }
+        try {
+            app.servers.withSession(account) { it.saveServerSettings(ServerSettings(allow)) }
+        } catch (e: Exception) {
+            failure = describe(e.asChekError())
+        }
+        load()
+    }
+
+    private fun describe(error: ChekError): Failure {
+        val server = error as? ChekError.Server
+        return when {
+            server?.code == "repository_needs_token" || server?.code == "repository_needs_password" || server?.code == "repository_needs_credentials" ->
+                Failure("Private Repository", "Sign-in details for private repositories can be added in the Chek web app.")
+            server?.code == "repository_credentials_refused" ->
+                Failure("Sign-In Details Refused", "Check the details and that they still have access to the repository.")
+            server?.code == "demo_account" ->
+                Failure("Sample Library Can't Be Changed", "Add a shared library of your own to add repositories.")
+            server?.code == "repository_not_allowed" ->
+                Failure("Only the Administrator Can Add Repositories", "Ask them to turn on “Anyone Can Add Repositories”.")
+            server?.status == 403 -> Failure("Only the Administrator Can Change This Repository", null)
+            server?.status == 400 -> Failure("Check the Address", "Repositories use HTTPS.")
+            server?.status == 409 -> Failure("Repository Already Added", null)
+            server?.status == 502 -> Failure("Couldn't Read Repository", "Check the address and that it contains an index.json file.")
+            else -> Failure(error.title, error.recovery)
+        }
+    }
+
+    private object SitesUnavailable : Exception("Sites Not Available")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExtensionsScreen(route: Routes.Extensions) {
+    val app = LocalApp.current
+    val model = remember(route.accountId) { ExtensionsModel(app, route.accountId) }
+    val scope = rememberCoroutineScope()
+    val checking by app.siteUpdates.checking.collectAsState()
+    var addingRepository by remember { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    LaunchedEffect(route.accountId) {
+        model.load()
+        // Opening Sites is when someone wants to see what's new.
+        app.siteUpdates.check(route.accountId, force = false)
+        if (app.siteUpdates.isAutomatic(route.accountId)) model.load()
+    }
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = { ChekTopBar("Sites", scrollBehavior) },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            when (val state = model.state) {
+                LoadState.Loading -> LoadingState()
+                is LoadState.Failed -> if (state.error.message == "Sites Not Available") {
+                    EmptyState(
+                        title = "Sites Not Available",
+                        message = "This library needs a newer version of Chek before sites can be added. Ask its administrator.",
+                        icon = Icons.Outlined.Language,
+                    )
+                } else {
+                    ErrorState(state.error, onRetry = { scope.launch { model.load() } })
+                }
+                is LoadState.Loaded -> PullToRefreshBox(
+                    isRefreshing = model.isRefreshing,
+                    onRefresh = { scope.launch { model.refresh() } },
+                ) {
+                    ExtensionsList(
+                        content = state.value,
+                        model = model,
+                        isChecking = route.accountId in checking,
+                        onAddRepository = { addingRepository = true },
+                    )
+                }
+            }
+        }
+    }
+
+    if (addingRepository) {
+        AddRepositoryDialog(model, onDismiss = { addingRepository = false })
+    }
+    model.failure?.let { failure ->
+        AlertDialog(
+            onDismissRequest = { model.failure = null },
+            confirmButton = { TextButton(onClick = { model.failure = null }) { Text("OK") } },
+            title = { Text(failure.title) },
+            text = failure.message?.let { { Text(it) } },
+        )
+    }
+}
+
+@Composable
+private fun ExtensionsList(
+    content: ExtensionsContent,
+    model: ExtensionsModel,
+    isChecking: Boolean,
+    onAddRepository: () -> Unit,
+) {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val scope = rememberCoroutineScope()
+    val installed = content.installed.associateBy { it.id }
+    val offered = content.available.map { it.id }.toSet()
+    // Installed from a repository that's gone, so no listing shows it; it still needs a way to be removed.
+    val orphans = content.installed.filter { it.id !in offered }
+    val toAdd = content.available.filter { it.id !in installed }
+    val pending = app.siteUpdates.pending.collectAsState().value[model.account] ?: 0
+    var automatic by remember { mutableStateOf(app.siteUpdates.isAutomatic(model.account)) }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (isChecking) {
+            item {
+                ListItem(
+                    headlineContent = { Text("Checking for new sites and updates…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    leadingContent = { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) },
+                )
+            }
+        }
+        if (content.installed.isEmpty() && toAdd.isEmpty()) {
+            item {
+                Box(Modifier.fillMaxWidth().padding(vertical = 64.dp)) {
+                    EmptyState(
+                        title = "No Sites",
+                        message = "The library's administrator hasn't added any sites yet.",
+                        icon = Icons.Outlined.Language,
+                    )
+                }
+            }
+        }
+        val yours = content.installed.filter { it.id in offered }
+        if (yours.isNotEmpty()) {
+            header("Your Sites")
+            items(yours, key = { "installed/" + it.id }) { site ->
+                val listing = content.available.firstOrNull { it.id == site.id }
+                InstalledRow(
+                    site = site,
+                    listing = listing,
+                    isChanging = site.id in model.changing,
+                    canChange = !model.isDemo,
+                    onOpen = { router.push(Routes.Source(model.account, site.id, site.name)) },
+                    onUpdate = { listing?.let { scope.launch { model.install(it) } } },
+                    onRemove = { scope.launch { model.uninstall(site.id) } },
+                )
+            }
+            if (pending > 0 && !automatic) {
+                item {
+                    ListItem(
+                        headlineContent = { Text(if (pending == 1) "1 update available" else "$pending updates available") },
+                        trailingContent = {
+                            OutlinedButton(onClick = { scope.launch { app.siteUpdates.updateAll(model.account); model.load() } }) { Text("Update All") }
+                        },
+                    )
+                }
+            }
+            footer("Sites you add appear on Home and in Search on all your devices.")
+        }
+        if (toAdd.isNotEmpty() && !model.isDemo) {
+            header("Add Sites")
+            items(toAdd, key = { "available/" + it.listingId }) { item ->
+                ListItem(
+                    headlineContent = { Text(item.name) },
+                    supportingContent = { Text(details(item, null), maxLines = 2) },
+                    trailingContent = {
+                        if (item.id in model.changing) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            OutlinedButton(onClick = { scope.launch { model.install(item) } }, enabled = item.isSupported) { Text("Add") }
+                        }
+                    },
+                )
+            }
+        }
+        if (orphans.isNotEmpty()) {
+            header("No Longer Offered")
+            items(orphans, key = { "orphan/" + it.id }) { site ->
+                ListItem(
+                    modifier = Modifier.clickable { router.push(Routes.Source(model.account, site.id, site.name)) },
+                    headlineContent = { Text(site.name) },
+                    supportingContent = { Text("Version ${site.version} · ${if (site.usable) "No Longer Updated" else "Turned Off"}") },
+                    trailingContent = {
+                        if (site.id in model.changing) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else if (!model.isDemo) {
+                            TextButton(onClick = { scope.launch { model.uninstall(site.id) } }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                        }
+                    },
+                )
+            }
+            footer("These sites still work but no longer receive updates.")
+        }
+        if (!model.isDemo) {
+            header("Updates")
+            item {
+                ListItem(
+                    modifier = Modifier.clickable {
+                        automatic = !automatic
+                        scope.launch { app.siteUpdates.setAutomatic(model.account, automatic); model.load() }
+                    },
+                    headlineContent = { Text("Update Sites Automatically") },
+                    trailingContent = {
+                        Switch(checked = automatic, onCheckedChange = {
+                            automatic = it
+                            scope.launch { app.siteUpdates.setAutomatic(model.account, it); model.load() }
+                        })
+                    },
+                )
+            }
+        }
+        if (!model.isDemo && (content.canAddRepositories || content.repositories.isNotEmpty())) {
+            repositories(content, model, onAddRepository)
+        }
+    }
+}
+
+private fun LazyListScope.repositories(content: ExtensionsContent, model: ExtensionsModel, onAdd: () -> Unit) {
+    header("Repositories")
+    items(content.repositories, key = { "repo/" + it.id }) { repository ->
+        RepositoryRow(repository, model, canManage = content.canManage(repository))
+    }
+    if (content.canAddRepositories) {
+        item {
+            ListItem(
+                modifier = Modifier.clickable(onClick = onAdd),
+                headlineContent = { Text("Add Repository", color = MaterialTheme.colorScheme.primary) },
+                leadingContent = { Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary) },
+            )
+        }
+    }
+    footer(
+        if (content.isAdmin) "Repositories you add are available to everyone with access to this library."
+        else "Repositories you add are visible only to you."
+    )
+    val settings = content.settings
+    if (content.isAdmin && settings != null) {
+        item {
+            val scope = rememberCoroutineScope()
+            ListItem(
+                headlineContent = { Text("Anyone Can Add Repositories") },
+                supportingContent = { Text("Lets everyone with access to this library add repositories that only they can see.") },
+                trailingContent = {
+                    Switch(checked = settings.allowAnyRepository, onCheckedChange = { scope.launch { model.setAllowAnyRepository(it) } })
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RepositoryRow(repository: ExtensionRepository, model: ExtensionsModel, canManage: Boolean) {
+    val scope = rememberCoroutineScope()
+    var confirming by remember { mutableStateOf(false) }
+    val sites = if (repository.extensionCount == 1) "1 site" else "${repository.extensionCount} sites"
+    ListItem(
+        headlineContent = {
+            Row {
+                Text(repositoryName(repository))
+                if (repository.hasCredentials == true) {
+                    Icon(Icons.Outlined.Lock, "Private", Modifier.padding(start = 4.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        supportingContent = {
+            when {
+                repository.fetchError != null -> Text(repository.fetchError, color = MaterialTheme.colorScheme.error, maxLines = 3)
+                repository.fetchedAt == null -> Text("Not checked yet. Pull down to refresh.")
+                else -> Text(if (repository.allowListed) "$sites · Added by the administrator" else "$sites · Added by you")
+            }
+        },
+        trailingContent = {
+            if (repository.id in model.removingRepositories) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else if (canManage) {
+                IconButton(onClick = { confirming = true }) { Icon(Icons.Outlined.Delete, "Remove") }
+            }
+        },
+    )
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("Remove “${repositoryName(repository)}”?") },
+            text = { Text(if (repository.allowListed) "Sites from it are removed for everyone." else "Sites from it are removed too.") },
+            confirmButton = {
+                TextButton(onClick = { confirming = false; scope.launch { model.remove(repository) } }) {
+                    Text("Remove Repository", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun AddRepositoryDialog(model: ExtensionsModel, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf("") }
+    var phase by remember { mutableStateOf<AddPhase>(AddPhase.Editing(null)) }
+    AlertDialog(
+        onDismissRequest = { if (phase !is AddPhase.Adding) onDismiss() },
+        title = { Text("Add Repository") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("Address") },
+                    placeholder = { Text("https:// or github:owner/repo") },
+                    singleLine = true,
+                    enabled = phase !is AddPhase.Adding,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                (phase as? AddPhase.Editing)?.failure?.let {
+                    Text(it.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
+                    it.message?.let { m -> Text(m, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        },
+        confirmButton = {
+            if (phase is AddPhase.Adding) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            } else {
+                TextButton(enabled = address.isNotBlank(), onClick = {
+                    phase = AddPhase.Adding
+                    scope.launch {
+                        val failure = model.addRepository(address)
+                        if (failure == null) onDismiss() else phase = AddPhase.Editing(failure)
+                    }
+                }) { Text("Add") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = phase !is AddPhase.Adding) { Text("Cancel") } },
+    )
+}
+
+private sealed interface AddPhase {
+    data class Editing(val failure: Failure?) : AddPhase
+    data object Adding : AddPhase
+}
+
+@Composable
+private fun InstalledRow(
+    site: InstalledExtension,
+    listing: AvailableExtension?,
+    isChanging: Boolean,
+    canChange: Boolean,
+    onOpen: () -> Unit,
+    onUpdate: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val canUpdate = listing != null && listing.isSupported && listing.version != site.version
+    ListItem(
+        modifier = Modifier.clickable(onClick = onOpen),
+        headlineContent = { Text(site.name) },
+        supportingContent = { Text(listing?.let { details(it, site) } ?: "Version ${site.version}", maxLines = 2) },
+        trailingContent = {
+            when {
+                isChanging -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                !canChange -> Icon(Icons.Outlined.Check, "Added", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Row {
+                    if (canUpdate) OutlinedButton(onClick = onUpdate) { Text("Update") }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Remove") },
+                                leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                                onClick = { menu = false; onRemove() },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** The site it reads from, which is what people know it by, and the version. */
+private fun details(item: AvailableExtension, installed: InstalledExtension?): String {
+    val site = item.sites.firstOrNull { !it.startsWith("*") } ?: item.sites.firstOrNull()
+    val version = if (installed != null && item.isSupported && installed.version != item.version) {
+        "Version ${installed.version}, update to ${item.version}"
+    } else {
+        "Version ${installed?.version ?: item.version}"
+    }
+    val needsServer = installed?.blockedUpdate?.let { "Version ${it.version} needs Chek ${it.minServer} or newer" }
+        ?: if (!item.isSupported) item.minServer?.let { "Needs Chek $it or newer" } ?: "Needs a newer Chek" else null
+    return listOfNotNull(site, version, needsServer).joinToString(" · ")
+}
+
+/** What the repository calls itself, else its site, or `owner/repo` for one on GitHub. */
+private fun repositoryName(repository: ExtensionRepository): String {
+    repository.name?.let { return it }
+    val url = runCatching { java.net.URI(repository.url) }.getOrNull() ?: return repository.url
+    val host = url.host ?: return repository.url
+    val path = url.path.orEmpty().split('/').filter { it.isNotEmpty() }
+    return if (host == "raw.githubusercontent.com" && path.size >= 2) "${path[0]}/${path[1]}" else host
+}
+
+internal fun LazyListScope.header(title: String) {
+    item(key = "header/$title") {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp),
+        )
+    }
+}
+
+internal fun LazyListScope.footer(text: String) {
+    item(key = "footer/$text") {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+    }
+}
