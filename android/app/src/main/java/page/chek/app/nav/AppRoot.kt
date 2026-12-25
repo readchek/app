@@ -6,6 +6,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.material3.Badge
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import page.chek.app.R
 import page.chek.app.sources.newChapterCount
 import page.chek.app.sources.siteUpdates
 import androidx.compose.animation.fadeOut
@@ -27,6 +30,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -63,13 +72,13 @@ import kotlin.reflect.KClass
 
 private const val QUIET_MS = 200
 
-private data class TabItem(val tab: AppTab, val label: String, val route: KClass<*>, val icon: ImageVector, val selectedIcon: ImageVector)
+private data class TabItem(val tab: AppTab, @StringRes val label: Int, val route: KClass<*>, val icon: ImageVector, val selectedIcon: ImageVector)
 
 private val tabs = listOf(
-    TabItem(AppTab.Home, "Home", Routes.Home::class, Icons.Outlined.Home, Icons.Filled.Home),
-    TabItem(AppTab.Library, "Library", Routes.Library::class, Icons.Outlined.LibraryBooks, Icons.Filled.LibraryBooks),
-    TabItem(AppTab.Shared, "Shared", Routes.Shared::class, Icons.Outlined.Group, Icons.Filled.Group),
-    TabItem(AppTab.Search, "Search", Routes.Search::class, Icons.Outlined.Search, Icons.Filled.Search),
+    TabItem(AppTab.Home, R.string.tab_home, Routes.Home::class, Icons.Outlined.Home, Icons.Filled.Home),
+    TabItem(AppTab.Library, R.string.tab_library, Routes.Library::class, Icons.Outlined.LibraryBooks, Icons.Filled.LibraryBooks),
+    TabItem(AppTab.Shared, R.string.tab_shared, Routes.Shared::class, Icons.Outlined.Group, Icons.Filled.Group),
+    TabItem(AppTab.Search, R.string.tab_search, Routes.Search::class, Icons.Outlined.Search, Icons.Filled.Search),
 )
 
 /** The tabs, and the reader over them. */
@@ -86,22 +95,47 @@ fun AppRoot() {
                 val newChapters by app.newChapterCount().collectAsStateWithLifecycle()
                 val pendingSites by app.siteUpdates.pending.collectAsStateWithLifecycle()
                 val siteTotal = pendingSites.values.sum()
+                val accounts by app.servers.accounts.collectAsStateWithLifecycle()
+                val layoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+                // On a tablet's rail each shared library gets its own entry, like the iPad sidebar.
+                val listsLibraries = layoutType != NavigationSuiteType.NavigationBar &&
+                    layoutType != NavigationSuiteType.ShortNavigationBarCompact &&
+                    layoutType != NavigationSuiteType.ShortNavigationBarMedium
+                val openLibrary = if (listsLibraries && entry != null) openLibraryOf(router) else null
                 NavigationSuiteScaffold(
+                    layoutType = layoutType,
                     navigationSuiteItems = {
                         tabs.forEach { item ->
-                            val selected = entry?.destination?.hierarchy?.any { it.hasRoute(item.route) } == true ||
-                                (entry != null && tabOf(entry!!.destination, router) == item.tab)
+                            val selected = (entry?.destination?.hierarchy?.any { it.hasRoute(item.route) } == true ||
+                                (entry != null && tabOf(entry!!.destination, router) == item.tab)) &&
+                                !(item.tab == AppTab.Shared && openLibrary != null)
                             item(
                                 selected = selected,
                                 onClick = { router.select(item.tab) },
                                 icon = { Icon(if (selected) item.selectedIcon else item.icon, contentDescription = null) },
-                                label = { Text(item.label) },
+                                label = { Text(stringResource(item.label)) },
                                 badge = when (item.tab) {
                                     AppTab.Home -> newChapters.takeIf { it > 0 }
                                     AppTab.Shared -> siteTotal.takeIf { it > 0 }
                                     else -> null
                                 }?.let { count -> { Badge { Text(if (count > 99) "99+" else "$count") } } },
                             )
+                        }
+                        if (listsLibraries) {
+                            accounts.sortedBy { it.addedAt }.forEach { account ->
+                                val selected = openLibrary == account.id
+                                item(
+                                    selected = selected,
+                                    onClick = {
+                                        router.nav.navigate(Routes.Server(account.id)) {
+                                            popUpTo(router.nav.graph.startDestinationId)
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    icon = { Icon(if (selected) Icons.Filled.Dns else Icons.Outlined.Dns, contentDescription = null) },
+                                    label = { Text(account.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
                         }
                     },
                 ) {
@@ -153,6 +187,16 @@ fun AppRoot() {
             }
         }
     }
+}
+
+/** The shared library whose screens are showing, if any. */
+private fun openLibraryOf(router: AppRouter): String? {
+    for (entry in router.nav.currentBackStack.value.asReversed()) {
+        val d = entry.destination
+        if (d.hasRoute(Routes.Server::class)) return entry.toRoute<Routes.Server>().accountId
+        if (tabs.any { d.hasRoute(it.route) }) return null
+    }
+    return null
 }
 
 /** Which tab a pushed screen belongs to: the one whose stack holds it. */
