@@ -4,6 +4,8 @@ import android.content.Context
 import page.chek.app.AppContainer
 import page.chek.app.data.api.InstalledExtension
 import page.chek.app.data.api.PublicationKind
+import page.chek.app.data.api.installedExtensions
+import page.chek.app.data.servers.withSession
 
 /**
  * What each installed site's chapters come in, as the server last said,
@@ -36,3 +38,14 @@ class SourceFormats(context: Context) {
 }
 
 val AppContainer.sourceFormats: SourceFormats get() = single { SourceFormats(it.context) }
+
+/**
+ * Learns what [source]'s chapters come in when nothing is known yet, as
+ * when a series is opened before Sites ever was, so a book site's
+ * chapters don't open as comics.
+ */
+suspend fun AppContainer.learnFormats(account: String, source: String) {
+    if (sourceFormats.formats(source, account) != null) return
+    runCatching { servers.withSession(account) { it.installedExtensions() } }
+        .getOrNull()?.let { sourceFormats.remember(it, account) }
+}

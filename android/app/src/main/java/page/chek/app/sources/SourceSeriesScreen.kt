@@ -112,8 +112,10 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
 
     suspend fun load(refresh: Boolean = false) = coroutineScope {
         val details = async { loadSeries() }
+        val formats = async { app.learnFormats(account, source) }
         loadChapters(refresh)
         details.await()
+        formats.await()
     }
 
     private suspend fun loadSeries() {
@@ -254,6 +256,8 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
                 client = client,
                 next = next,
                 isFollowing = follow != null,
+                // Following counts what's there now, so it waits for the chapter count.
+                canFollow = follow != null || model.total != null,
                 onRead = { next?.let { open(it.first) } },
                 onFollow = {
                     if (follow != null) app.follows.unfollow(follow.key)
@@ -331,6 +335,7 @@ private fun SeriesHeader(
     client: ChekClient?,
     next: Pair<SourceChapter, ReadingStatus>?,
     isFollowing: Boolean,
+    canFollow: Boolean,
     onRead: () -> Unit,
     onFollow: () -> Unit,
 ) {
@@ -366,7 +371,7 @@ private fun SeriesHeader(
                     Text("Following")
                 }
             } else {
-                OutlinedButton(onClick = onFollow) {
+                OutlinedButton(onClick = onFollow, enabled = canFollow) {
                     Icon(Icons.Outlined.BookmarkBorder, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Follow")
