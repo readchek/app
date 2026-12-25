@@ -92,7 +92,8 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
         val changed = loadedFor != null && loadedFor != user
         loadedFor = user
         if (changed) state = LoadState.Loading
-        load()
+        // Someone else signed in: the last person's answers aren't theirs to see.
+        load(useSnapshot = !changed)
     }
 
     /** Signed out: the next sign-in loads afresh. */
@@ -100,12 +101,12 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
         loadedFor = null
     }
 
-    fun load() {
+    fun load(useSnapshot: Boolean = true) {
         job?.cancel()
         if (state is LoadState.Loaded) isRefreshing = true else state = LoadState.Loading
         job = viewModelScope.launch {
             // The last answer shows at once, while the server is asked again.
-            if (state !is LoadState.Loaded) snapshot.read()?.let { state = LoadState.Loaded(it); isRefreshing = true }
+            if (useSnapshot && state !is LoadState.Loaded) snapshot.read()?.let { state = LoadState.Loaded(it); isRefreshing = true }
             try {
                 val content = app.servers.withSession(accountId) { client ->
                     coroutineScope {

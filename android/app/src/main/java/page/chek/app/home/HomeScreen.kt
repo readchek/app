@@ -120,7 +120,8 @@ fun HomeScreen() {
     val scope = rememberCoroutineScope()
     val pick = rememberBookPicker()
 
-    val signedInKey = accounts.filter { app.servers.isSignedIn(it.id) }.joinToString { it.id }
+    // Also when someone else signs in to a library, whose shelves differ.
+    val signedInKey = accounts.filter { app.servers.isSignedIn(it.id) }.joinToString { "${it.id}/${it.userName}" }
     val sites by app.homeServers.sites.collectAsStateWithLifecycle()
     LaunchedEffect(signedInKey) {
         // Sites answer slowly, so their shelves load beside the rest rather than holding it up.
