@@ -1,0 +1,86 @@
+# Chek for Android
+
+The native Chek app for Android phones and tablets, in Kotlin and Jetpack
+Compose with Material 3. It does what the iOS app in `apple/` does, and looks
+like it: the same paper and night backgrounds, Chek blue, and Bricolage for
+large titles. Everything else follows Android, from the system font to the
+back gesture.
+
+## Requirements
+
+- JDK 21 to run Gradle. The app compiles to Java 17 bytecode.
+- The Android SDK with platform 37.2 (`platforms;android-37.2`) and build
+  tools 37.0.0. Point `ANDROID_HOME` at it, or set `sdk.dir` in
+  `local.properties`.
+- Runs on Android 9 (API 28) or later.
+
+## Build
+
+Run these in `android/`:
+
+```sh
+./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
+./gradlew :app:installDebug      # onto a connected device or emulator
+```
+
+Release builds run R8 with resource shrinking. The rules are in
+`app/proguard-rules.pro`. Until a Play upload key exists, release builds are
+signed with the debug key, so you can install them for testing.
+
+The debug APK is large, about 75 MB, because it keeps every icon in
+`material-icons-extended`. The release APK is about 4.5 MB.
+
+## Trying it without an emulator
+
+[apksim.dev](https://apksim.dev) runs an APK in the browser, which is lighter
+than installing the Android emulator. Upload the release APK there. It's much
+smaller than the debug one, so it uploads faster. Try the Demo, from Settings
+or an empty screen, gives you books to read without a server.
+
+## Structure
+
+Sources are in `app/src/main/java/page/chek/app/`, one package per area, in
+the same split as `apple/Chek`:
+
+| Package | Contents |
+| --- | --- |
+| `nav` | Type-safe routes, the router, and the root tabs (Home, Library, Shared, Search) |
+| `home` | Reading Now: what you're reading, following and what's new |
+| `library` | The on-device library: import, storage, covers and the grid |
+| `reader` | The reading screen: books in a WebView, comics, PDF, controls and positions |
+| `shared` | Chek servers: adding one, its libraries, series and downloads |
+| `sources` | A server's sources and extensions, following and updates |
+| `search` | Searching everything at once |
+| `settings` | Settings, appearance and the account sheet |
+| `data` | The Chek API client and its models, and the signed-in servers |
+| `ui` | The brand theme and components shared across screens |
+
+`AppContainer.kt` holds the app's single stores. Each package adds its own.
+
+## How books are read
+
+Comics are drawn natively from their page images, and PDFs with Android's
+`PdfRenderer`. EPUB, plain text, Markdown and source chapters are read with
+Chek Reader for the web, the `@readchek/reader` package, in a `WebView`.
+
+The package is in `app/src/main/assets/reader/`, served to the WebView from
+an `https` origin by `WebViewAssetLoader`. Most of it is a copy of
+chek-reader's `Web/dist`. Two files are the app's own:
+
+- `host.html` is the page the WebView loads.
+- `host.js` drives Chek Reader from the app. The app calls `window.chek` with
+  `evaluateJavascript`. The page answers through the `ChekHost` JavaScript
+  interface in `reader/BookReader.kt`.
+
+To take a new Chek Reader release, copy its `Web/dist` over the assets. Leave
+out the type declarations and `pdf.js`, which the app doesn't use. With
+chek-reader checked out next to this repository, run this in `android/`:
+
+```sh
+rsync -a --exclude '*.d.ts' --exclude pdf.js \
+	../../chek-reader/Web/dist/ app/src/main/assets/reader/
+```
+
+`host.js` isn't in `Web/dist`, so the copy keeps it. Then open a book of each
+kind to check that it still reads.

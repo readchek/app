@@ -4,7 +4,7 @@
 
 <h1 align="center">Chek</h1>
 
-<p align="center"><strong>Just one more chapter.</strong><br />A reader for your books and comics, on iPhone and iPad.</p>
+<p align="center"><strong>Just one more chapter.</strong><br />A reader for your books and comics, on iPhone, iPad and Android.</p>
 
 <p align="center">
   <a href="https://apps.apple.com/us/app/chek-books-comics/id6761271144"><strong>Get it on the App Store</strong></a>
@@ -20,7 +20,7 @@
   <a href="https://assets.chek.page/chek-promo-16x9.mp4"><img src="https://raw.githubusercontent.com/readchek/chek.page/main/public/assets/video/promo-16x9-poster.webp" alt="Watch the Chek film" width="560" /></a>
 </p>
 
-This repository holds the native Chek apps, starting with iPhone and iPad,
+This repository holds the native Chek apps for iPhone, iPad and Android,
 and Chek on the web. Chek 2.2 is live on the App Store.
 
 ## What the app does
@@ -76,6 +76,24 @@ Chek Reader comes through Swift Package Manager, pinned to a release
 - **Try unreleased changes.** Add the package locally with
   **File → Add Package Dependencies → Add Local**. It overrides the pinned one
   until you remove it.
+
+## The Android app
+
+`android/` is Chek for Android phones and tablets, in Kotlin and Jetpack
+Compose. It does what the iOS app does. Books are read with Chek Reader for
+the web in a WebView, comics natively, and PDFs with Android's `PdfRenderer`.
+
+- Build with JDK 21 and the Android SDK, platform 37.2.
+- Runs on Android 9 (API 28) or later.
+
+```sh
+cd android
+./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
+```
+
+[android/README.md](android/README.md) has the package layout, how the reader
+assets are refreshed, and how to try the app without an emulator.
 
 ## The web app
 
@@ -141,6 +159,9 @@ apple/
     Model/          SwiftData models and their schema versions
     Components/     Views and image loading shared across screens
   ChekTests/        Unit tests
+android/            The Android app
+  app/src/main/java/page/chek/app/   Sources, one package per area
+  app/src/main/assets/reader/        Chek Reader for the web, run in a WebView
 web/                Chek on the web, at app.chek.page
 docs/               Architecture notes
 .github/workflows/  CI
