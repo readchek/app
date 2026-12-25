@@ -91,6 +91,9 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     var navigator: ReaderNavigator? = null
     var otherDevice by mutableStateOf<OtherDevicePosition?>(null)
         private set
+    /** The terms an openly licensed chapter came with, as its site gave them. */
+    var rights by mutableStateOf<page.chek.app.data.api.Rights?>(null)
+        private set
 
     /** Where to open: the saved place here, else where the item says. */
     // A chapter marked finished by hand is saved with an empty href: no real place to open at.
@@ -141,6 +144,7 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
             val chapter = content.chapter
             // One call says whether the chapter is pages or a file, whatever the site's kind suggested.
             val answer = client.sourceChapterContent(chapter.source, chapter.chapterId)
+            rights = answer.rights?.takeIf { it.license != null || it.attribution != null || it.sourceUrl != null }
             val pages = answer.pages
             val file = answer.file
             when {

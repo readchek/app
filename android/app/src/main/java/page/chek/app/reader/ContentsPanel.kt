@@ -59,6 +59,7 @@ fun ContentsSheet(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
         )
+        session.rights?.let { RightsSection(it) }
         if (chapters.isNotEmpty()) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
                 listOf(false, true).forEachIndexed { index, chaptersTab ->

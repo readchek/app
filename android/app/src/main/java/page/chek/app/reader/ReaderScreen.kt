@@ -197,6 +197,10 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                 )
             }
         }
+        ReaderSignInPrompt(session) { accountId ->
+            close()
+            router.push(page.chek.app.nav.Routes.SignIn(accountId))
+        }
     }
 
     when (sheet) {
