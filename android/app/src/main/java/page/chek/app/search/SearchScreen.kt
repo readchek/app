@@ -119,7 +119,7 @@ fun SearchScreen() {
                     },
                     expanded = false,
                     onExpandedChange = {},
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    modifier = Modifier.readableWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).fillMaxWidth(),
                 ) {}
             }
         },
@@ -189,7 +189,7 @@ private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened:
     val siteFailures = sites.filter { it.state is LoadState.Failed }
     val searchingNames = searching.map { it.name } + searchingSites.map { it.source.name }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+    LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = contentPadding) {
         item("filters") {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
