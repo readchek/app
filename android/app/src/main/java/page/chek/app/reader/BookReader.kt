@@ -99,6 +99,12 @@ fun BookReader(
 
                 // Publication content never makes requests or navigates away.
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.host != HOST
+
+                // Left unhandled, a renderer killed for memory takes the whole app with it.
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    currentFailure(ReaderFailure.Other("The book stopped drawing. Try opening it again."))
+                    return true
+                }
             }
         }
     }

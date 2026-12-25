@@ -40,7 +40,10 @@ class AppContainer(val context: Context) {
     /** One [T] for the app's lifetime, keyed by its class unless [key] is given. */
     @Suppress("UNCHECKED_CAST")
     inline fun <reified T : Any> single(key: String = T::class.java.name, noinline create: (AppContainer) -> T): T =
-        singles.getOrPut(key) { create(this) } as T
+        // Locked rather than getOrPut: the background worker and the main thread can ask for the
+        // same store at once, and two copies would each own their own state. The lock is
+        // reentrant, so a store that asks for another while being made is fine.
+        (singles[key] ?: synchronized(singles) { singles[key] ?: create(this).also { singles[key] = it } }) as T
 }
 
 val LocalApp = staticCompositionLocalOf<AppContainer> { error("No AppContainer") }
