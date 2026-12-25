@@ -89,6 +89,15 @@ class DownloadStore(context: Context, private val servers: ServerStore) {
         _states.value = _states.value.filterKeys { !it.startsWith("$account/") }
     }
 
+    /** Deletes every download from every library. */
+    suspend fun removeEverything() {
+        withContext(Dispatchers.IO) { root.deleteRecursively() }
+        _states.value = _states.value.filterValues { it == DownloadState.Downloading }
+    }
+
+    /** How much the downloads take on the device. */
+    suspend fun size(): Long = withContext(Dispatchers.IO) { root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+
     private fun set(key: String, state: DownloadState) {
         _states.value = _states.value + (key to state)
     }

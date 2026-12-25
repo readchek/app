@@ -1,5 +1,8 @@
 package page.chek.app.settings
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import page.chek.app.shared.downloads
 import androidx.compose.material.icons.outlined.VisibilityOff
 import page.chek.app.reader.hiddenCommenters
 import page.chek.app.shared.forgetPerson
@@ -205,32 +208,66 @@ private fun versionDescription(context: android.content.Context): String = runCa
 }.getOrDefault("?")
 
 /** What the app keeps on the device, and a way to clear what can be fetched again. */
+private data class StorageSizes(val library: Long, val downloads: Long, val cache: Long) {
+    val total: Long get() = library + downloads + cache
+}
+
 private fun LazyListScope.storageSection() {
     section("Storage")
     item {
         val app = LocalApp.current
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        var sizes by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+        var sizes by remember { mutableStateOf<StorageSizes?>(null) }
         var clearing by remember { mutableStateOf(false) }
+        var confirmingRemoval by remember { mutableStateOf(false) }
         val cacheDir = context.cacheDir
-        LaunchedEffect(Unit) { sizes = app.library.size() to folderSize(cacheDir) }
+        suspend fun measure() = StorageSizes(app.library.size(), app.downloads.size(), folderSize(cacheDir))
+        LaunchedEffect(Unit) { sizes = measure() }
         val format: (Long?) -> String = { it?.let { b -> Formatter.formatShortFileSize(context, b) } ?: "\u2026" }
-        SettingsRow("Library", icon = Icons.Outlined.Storage, trailing = { Text(format(sizes?.first), color = MaterialTheme.colorScheme.onSurfaceVariant) })
-        SettingsRow("Recently Read and Covers", trailing = { Text(format(sizes?.second), color = MaterialTheme.colorScheme.onSurfaceVariant) })
-        if ((sizes?.second ?: 0) > 0) {
-            SettingsRow("Free Up Space", accent = true, enabled = !clearing, onClick = {
-                clearing = true
-                scope.launch {
-                    withContext(Dispatchers.IO) { cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
-                    app.images.memoryCache?.clear()
-                    sizes = app.library.size() to folderSize(cacheDir)
-                    clearing = false
-                }
-            })
+        val current = sizes
+        if (current != null && current.total == 0L) {
+            // One line rather than three zeros over dead buttons.
+            SettingsRow("Nothing stored yet.", enabled = false)
+        } else {
+            SettingsRow("Library", icon = Icons.Outlined.Storage, trailing = { Text(format(current?.library), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            SettingsRow("Downloads", trailing = { Text(format(current?.downloads), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            SettingsRow("Recently Read and Covers", trailing = { Text(format(current?.cache), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            // Each action only while it has something to act on.
+            if ((current?.cache ?: 0) > 0) {
+                SettingsRow("Free Up Space", accent = true, enabled = !clearing, onClick = {
+                    clearing = true
+                    scope.launch {
+                        withContext(Dispatchers.IO) { cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+                        app.images.memoryCache?.clear()
+                        sizes = measure()
+                        clearing = false
+                    }
+                })
+            }
+            if ((current?.downloads ?: 0) > 0) {
+                SettingsRow("Remove All Downloads", destructive = true, onClick = { confirmingRemoval = true })
+            }
+        }
+        if (confirmingRemoval) {
+            AlertDialog(
+                onDismissRequest = { confirmingRemoval = false },
+                title = { Text("Remove All Downloads?") },
+                text = { Text("You can download them again any time.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmingRemoval = false
+                        scope.launch {
+                            app.downloads.removeEverything()
+                            sizes = measure()
+                        }
+                    }) { Text("Remove Downloads", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { confirmingRemoval = false }) { Text("Cancel") } },
+            )
         }
     }
-    footer("Freeing up space clears copies of recently read books from shared libraries and cover images. They're fetched again as you read. Your library and reading positions are kept.")
+    footer("Freeing up space clears copies of recently read books from shared libraries and cover images. They're fetched again as you read. Your library, downloads, and reading positions are kept.")
 }
 
 private suspend fun folderSize(folder: File): Long = withContext(Dispatchers.IO) {
