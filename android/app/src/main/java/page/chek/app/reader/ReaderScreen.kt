@@ -105,7 +105,19 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
         val phase = session.phase
         when {
             failure != null -> CompositionLocalProvider(LocalContentColor provides theme.foreground) {
-                ReaderFailureView(failure, item.kind, onRetry = { lateFailure = null; session.load() }, onClose = close)
+                val accounts by app.servers.accounts.collectAsState()
+                val signedOut = item.ref.serverId?.takeIf { item.content !is ReadingContent.LocalFile && !app.servers.isSignedIn(it) }
+                    ?.let { id -> accounts.firstOrNull { it.id == id } }
+                ReaderFailureView(
+                    failure, item.kind,
+                    onRetry = { lateFailure = null; session.load() },
+                    onClose = close,
+                    signedOutOf = signedOut?.name,
+                    onSignIn = {
+                        close()
+                        signedOut?.let { router.push(page.chek.app.nav.Routes.SignIn(it.id)) }
+                    },
+                )
             }
             phase is ReaderPhase.Ready -> {
                 when (val content = phase.content) {
