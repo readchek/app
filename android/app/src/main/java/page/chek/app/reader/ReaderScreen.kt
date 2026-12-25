@@ -12,7 +12,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -86,7 +87,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
         val failure = lateFailure ?: (session.phase as? ReaderPhase.Failed)?.failure
         val phase = session.phase
         when {
-            failure != null -> MaterialTheme(colorScheme = MaterialTheme.colorScheme) {
+            failure != null -> CompositionLocalProvider(LocalContentColor provides theme.foreground) {
                 ReaderFailureView(failure, item.kind, onRetry = { lateFailure = null; session.load() }, onClose = close)
             }
             phase is ReaderPhase.Ready -> {
@@ -120,6 +121,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                         end = end,
                         onTap = { controlsShown = !controlsShown },
                         onOpenNext = { end?.next?.let(openNeighbor) },
+                        comments = chapter?.let { ChapterEndComments(session.commentCount) { sheet = ReaderSheet.Comments } },
                     )
                     is OpenedContent.Pdf -> PdfReader(
                         session = session,

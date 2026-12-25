@@ -28,9 +28,19 @@ data class ChapterEnd(val next: ReadingItem?, val isChapters: Boolean) {
     val book: BookEnd get() = BookEnd(label, next?.title)
 }
 
+/** The chapter's comments, offered again on its end page. */
+data class ChapterEndComments(val count: Int?, val open: () -> Unit)
+
 /** A quiet page after the last one; reading on opens what's next. */
 @Composable
-fun ChapterEndPage(end: ChapterEnd, color: Color, onOpenNext: () -> Unit, modifier: Modifier = Modifier, fill: Boolean = true) {
+fun ChapterEndPage(
+    end: ChapterEnd,
+    color: Color,
+    onOpenNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    fill: Boolean = true,
+    comments: ChapterEndComments? = null,
+) {
     Column(
         modifier = (if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth().height(320.dp)).padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
@@ -40,6 +50,10 @@ fun ChapterEndPage(end: ChapterEnd, color: Color, onOpenNext: () -> Unit, modifi
         end.next?.let { next ->
             Text(next.title, style = MaterialTheme.typography.titleLarge, color = color, textAlign = TextAlign.Center)
             TextButton(onClick = onOpenNext) { Text("Read On") }
+        }
+        // The end of a chapter is where readers look for what others said.
+        comments?.let {
+            TextButton(onClick = it.open) { Text(commentsLabel(it.count)) }
         }
     }
 }

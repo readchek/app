@@ -62,6 +62,7 @@ fun ComicReader(
     end: ChapterEnd?,
     onTap: () -> Unit,
     onOpenNext: () -> Unit,
+    comments: ChapterEndComments? = null,
 ) {
     val count = comic.pages.size
     val startIndex = remember {
@@ -83,9 +84,9 @@ fun ComicReader(
     val isStrip = settings.readingMode == ReaderSettings.ReadingMode.Webtoon
     Box(Modifier.fillMaxSize().background(background)) {
         if (isStrip) {
-            ComicStrip(session, comic, startIndex, end, foreground, report, onTap, onOpenNext)
+            ComicStrip(session, comic, startIndex, end, foreground, report, onTap, onOpenNext, comments)
         } else {
-            ComicPager(session, comic, startIndex, settings.isRightToLeft(comic.rightToLeft), end, foreground, report, onTap, onOpenNext)
+            ComicPager(session, comic, startIndex, settings.isRightToLeft(comic.rightToLeft), end, foreground, report, onTap, onOpenNext, comments)
         }
     }
 }
@@ -101,6 +102,7 @@ private fun ComicPager(
     report: (Int) -> Unit,
     onTap: () -> Unit,
     onOpenNext: () -> Unit,
+    comments: ChapterEndComments?,
 ) {
     val app = LocalApp.current
     val count = comic.pages.size
@@ -138,7 +140,7 @@ private fun ComicPager(
         modifier = Modifier.fillMaxSize().nestedScroll(leaving),
     ) { index ->
         if (index >= count) {
-            ChapterEndPage(end!!, foreground, onOpenNext = { openNext() }, modifier = Modifier.pointerInput(Unit) { detectTapGestures { onTap() } })
+            ChapterEndPage(end!!, foreground, onOpenNext = { openNext() }, comments = comments, modifier = Modifier.pointerInput(Unit) { detectTapGestures { onTap() } })
         } else {
             ZoomablePage(
                 onTap = { zone ->
@@ -167,6 +169,7 @@ private fun ComicStrip(
     report: (Int) -> Unit,
     onTap: () -> Unit,
     onOpenNext: () -> Unit,
+    comments: ChapterEndComments?,
 ) {
     val app = LocalApp.current
     val count = comic.pages.size
@@ -208,7 +211,7 @@ private fun ComicStrip(
             PageImage(page, app, Modifier.fillMaxWidth(), ContentScale.FillWidth)
         }
         if (end != null) {
-            item(key = "end") { ChapterEndPage(end, foreground, onOpenNext = { openNext() }, fill = false) }
+            item(key = "end") { ChapterEndPage(end, foreground, onOpenNext = { openNext() }, fill = false, comments = comments) }
         }
     }
 }
