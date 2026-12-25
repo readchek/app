@@ -98,7 +98,11 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     }
     BackHandler { close() }
 
-    val isBook = item.kind == PublicationKind.Book || item.kind == PublicationKind.Text
+    // What opened decides, since a site's kind is a guess: a mostly-comics site can serve a chapter as an EPUB.
+    val isBook = when (val opened = session.phase) {
+        is ReaderPhase.Ready -> opened.content is OpenedContent.Book
+        else -> item.kind == PublicationKind.Book || item.kind == PublicationKind.Text
+    }
     val chapter = (item.content as? ReadingContent.SourceChapter)?.chapter
     val end = neighbors?.let { ChapterEnd(it.next, it.isChapters) }
         ?.takeIf { it.next != null || it.isChapters }
