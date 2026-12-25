@@ -4,7 +4,7 @@ Guidance for anyone changing this repository, human or agent. Read it before wri
 
 ## What this is
 
-The native Chek apps, starting with iPhone and iPad. Chek is a reader for books and comics wherever they are kept: local files first, then libraries served by Chek's own server, Komga and Kavita. Product direction lives in [readchek/chek's docs/product.md](https://github.com/readchek/chek/blob/main/docs/product.md).
+The native Chek apps for iPhone, iPad and Android. Chek is a reader for books and comics wherever they are kept: local files first, then libraries served by Chek's own server, Komga and Kavita. Product direction lives in [readchek/chek's docs/product.md](https://github.com/readchek/chek/blob/main/docs/product.md).
 
 ## Decisions already made
 
@@ -14,6 +14,7 @@ The native Chek apps, starting with iPhone and iPad. Chek is a reader for books 
 - **Platforms.** Build with Xcode 27 and Swift 6.4, and deploy to iOS and iPadOS 26 or later. Put 27-only APIs behind `if #available`.
 - **SwiftUI and SwiftData.** Books are `Book` models; each book's file and cover live in their own folder under Application Support, found by the book's id, because the app container's path changes between installs.
 - **Mature content is turned on only on the web.** Under App Review Guideline 1.2, adult content from a web service must be off by default and turned on through a website. The iOS app offers Everyone and Teen and links to the web app in `web/` (app.chek.page), where adults turn on Mature after confirming their age. Don't add a way to turn it on in the app.
+- **Android.** The Android app in `android/` is Kotlin and Jetpack Compose with Material 3, package `page.chek.app`, for Android 9 (minSdk 28) or later. It looks like the iOS app, with the same brand colors, and feels like Android. EPUB, text, Markdown and source chapters are read with Chek Reader for the web (`@readchek/reader`) in a WebView, from a copy of chek-reader's `Web/dist` in `app/src/main/assets/reader`. Comics are drawn natively, and PDFs with `PdfRenderer`. The Mature rule above applies here too, under Google Play's policy: the app offers Everyone and Teen and links to the web app for Mature.
 - **The server bundles the web app.** The Chek server's image builds `web/` from this repository's `main` with `bun run build:server` and serves the whole app at its root, with the admin panel at `/admin`. Keep that build working, and every screen working both there and on app.chek.page.
 - **The web app** in `web/` is SolidJS with TanStack Router, built with Vite and run with Bun, and deployed to Cloudflare as static files. It talks to each person's server from the browser with a bearer token, never cookies. It looks like the iOS app and chek.page: Tailwind CSS with the brand tokens in `web/src/styles.css` (blue, paper, mist and butter, Bricolage headlines, DM Sans text), and [solid-ui](https://www.solid-ui.com) components in `web/src/components/ui`. Those are solid-ui's own source, built on Kobalte, restyled with the brand tokens. Their animations are cut down to a short fade and a slight scale. When a screen needs a component that isn't there yet, copy it from solid-ui rather than writing one. Fonts are served from the site, since its content security policy allows nothing else.
 - **The demo runs on no server.** demo.chek.page is the web app built with `--mode demo` (`bun run deploy:demo`, deployed by `.github/workflows/deploy-demo.yml`). It answers the API in the browser from a snapshot of a seeded Chek server's library (`web/src/demo/answer.ts`), and keeps reading positions in the browser. A Worker (`web/src/demo/worker.ts`) answers the same API for the iOS app's Try the Demo. The snapshot is pinned in `web/demo-snapshot.json` and kept on assets.chek.page. To change the demo's books, seed a server with readchek/chek's `deploy/demo`, then run `bun scripts/demo-snapshot.ts` and `bun scripts/demo-pack.ts` in `web/`, upload the parts, and commit `demo-snapshot.json`. `bun run dev:demo` runs the demo locally.
@@ -32,6 +33,12 @@ CI runs this on every pull request, then the unit tests in `apple/ChekTests` on 
 ```sh
 xcodebuild test -project apple/Chek.xcodeproj -scheme Chek \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGNING_ALLOWED=NO
+```
+
+For `android/`, run this there:
+
+```sh
+./gradlew :app:assembleDebug :app:assembleRelease
 ```
 
 For `web/`, run `bun run typecheck`, `bun run lint`, `bun run format:check`, `bun run test` and `bun run build` there; CI runs them too.
