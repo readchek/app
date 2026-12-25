@@ -16,7 +16,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as ChekApplication).container
-        handle(intent, container)
+        // After a rotation or process restore the launching intent comes back; its files were already taken.
+        if (savedInstanceState == null) handle(intent, container)
         setContent {
             CompositionLocalProvider(LocalApp provides container) {
                 AppRoot()
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handle(intent, (application as ChekApplication).container)
     }
 
@@ -39,6 +41,10 @@ class MainActivity : ComponentActivity() {
                 if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
             )
+            Intent.ACTION_SEND_MULTIPLE -> (
+                if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            ).orEmpty()
             else -> emptyList()
         }
         if (uris.isNotEmpty()) container.incomingFiles.value = uris

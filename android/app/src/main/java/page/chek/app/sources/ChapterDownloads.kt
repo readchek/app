@@ -107,15 +107,18 @@ class ChapterDownloads(private val context: Context, private val servers: Server
                 }
                 set(key, DownloadState.Downloaded)
             } catch (e: kotlinx.coroutines.CancellationException) {
-                set(key, null)
+                if (isCurrent(key)) set(key, null)
                 throw e
             } catch (e: Exception) {
-                set(key, DownloadState.Failed(e))
+                if (isCurrent(key)) set(key, DownloadState.Failed(e))
             } finally {
-                jobs.remove(key)
+                // A download cancelled and started again has a new job by now; that one stays.
+                if (isCurrent(key)) jobs.remove(key)
             }
         }
     }
+
+    private suspend fun isCurrent(key: String) = jobs[key] === kotlin.coroutines.coroutineContext[Job]
 
     fun cancel(ref: SourceChapterRef) {
         jobs[key(ref.serverId, ref.source, ref.chapterId)]?.cancel()
@@ -163,6 +166,8 @@ class ChapterDownloads(private val context: Context, private val servers: Server
                             withContext(Dispatchers.Main) { progress((index + 1f) / list.size) }
                         }
                     }
+                    // Removed while finishing: the copy mustn't appear after the person deleted it.
+                    coroutineContext.ensureActive()
                     if (!partial.renameTo(target)) throw ChekError.InvalidResponse
                 }
                 file != null -> {
@@ -171,7 +176,7 @@ class ChapterDownloads(private val context: Context, private val servers: Server
                     val partial = File(base.parentFile, "$name.$format.part")
                     val request = client.request(client.sourceImageUrl(file.url)).get().build()
                     client.http.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) throw ChekError.InvalidResponse
+                        client.check(response)
                         val body = response.body
                         val total = body.contentLength().takeIf { it > 0 } ?: file.size
                         body.byteStream().use { input ->
@@ -192,6 +197,8 @@ class ChapterDownloads(private val context: Context, private val servers: Server
                             }
                         }
                     }
+                    // Removed while finishing: the copy mustn't appear after the person deleted it.
+                    coroutineContext.ensureActive()
                     if (!partial.renameTo(target)) throw ChekError.InvalidResponse
                 }
                 else -> throw ChekError.InvalidResponse
@@ -202,7 +209,7 @@ class ChapterDownloads(private val context: Context, private val servers: Server
     private fun get(client: ChekClient, url: okhttp3.HttpUrl): ByteArray {
         val request = client.request(url).get().build()
         return client.http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw ChekError.InvalidResponse
+            client.check(response)
             response.body.bytes()
         }
     }

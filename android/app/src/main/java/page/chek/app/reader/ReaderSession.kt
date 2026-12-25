@@ -273,6 +273,7 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
             if (!immediately) delay(2_000)
             try {
                 revision = client.saveProgress(ref.publicationId, ProgressUpdate(revision, locator)).revision
+                noteSaved(locator, revision)
             } catch (e: ChekError.ProgressConflict) {
                 revision = e.current.revision
                 val there = e.current.locator
@@ -293,12 +294,26 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         if (otherDevice != null) return
         serverSave?.cancel()
         // The screen's scope ends with it, so this outlives the reader on the app's own.
+        val key = item.ref.storageKey
+        val progress = app.progress
         kotlinx.coroutines.GlobalScope.launch {
             runCatching { client.saveProgress(ref.publicationId, ProgressUpdate(revision, place.locator)) }
+                .onSuccess { saved -> noteSaved(progress, key, place.locator, saved.revision) }
         }
     }
 
+    private fun noteSaved(locator: Locator, revision: Long) = noteSaved(app.progress, item.ref.storageKey, locator, revision)
+
     companion object {
+        /**
+         * Keeps the revision the server gave this device's own save beside
+         * the saved place, so the next open doesn't take it for another device's.
+         */
+        private fun noteSaved(progress: ProgressStore, key: String, locator: Locator, revision: Long) {
+            val saved = progress.position(key) ?: return
+            if (saved.locator == locator && (saved.revision ?: 0) < revision) progress.save(key, saved.copy(revision = revision))
+        }
+
         /** A comic page's locator, as Chek Reader's `comicLocator`. */
         fun comicLocator(index: Int, count: Int, type: String = "image/jpeg"): Locator = Locator(
             href = "pages/${index + 1}",
