@@ -158,7 +158,11 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
         }
     }
 
+    // Bumped by every fresh start (refresh, new order, new group), so a page asked for before it is dropped.
+    private var generation = 0
+
     suspend fun loadChapters(refresh: Boolean = false) {
+        generation++
         if (chapters.isEmpty()) phase = PagePhase.Loading
         nextOffset = 0
         page(replace = true, refresh = refresh)
@@ -177,9 +181,12 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
 
     private suspend fun page(replace: Boolean, refresh: Boolean) {
         val offset = nextOffset ?: run { phase = PagePhase.Complete; return }
+        val asked = generation
         try {
             val page = app.servers.withSession(account) { it.sourceChapterPage(source, seriesId, order, offset, 100, refresh) }
-            chapters = if (replace) page.items else chapters + page.items
+            if (asked != generation) return
+            // Pages guessed by count can overlap, and a repeated id would crash the list.
+            chapters = (if (replace) page.items else chapters + page.items).distinctBy { it.id }
             isCached = false
             total = page.total
             chapterCount = page.chapterCount
@@ -191,6 +198,8 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
             if (order == ChapterOrder.OldestFirst && replace) firstChapter = page.items.firstOrNull()
             if (order == ChapterOrder.NewestFirst && nextOffset == null) firstChapter = chapters.lastOrNull()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (asked != generation) return
             phase = when {
                 // The chapters seen last time stay when the site can't be reached.
                 replace && isCached -> PagePhase.Complete.also { nextOffset = null }
