@@ -43,7 +43,9 @@ final class PagedList<Item: Identifiable & Equatable & Sendable> {
             cursor = page.next
             phase = page.next == nil ? .complete : .loaded
             staleError = nil
-        } catch is CancellationError {
+        } catch let error where ChekError.isCancellation(error) {
+            // A request cancelled with its task arrives as a ChekError, and
+            // it's no failure: back to idle, so the next load tries again.
             guard current == generation else { return }
             phase = items.isEmpty ? .idle : .loaded
         } catch {
