@@ -25,11 +25,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -220,6 +222,43 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
      * oldest first, since the ones before it may not be loaded yet. Falls
      * back to the loaded ones when the site can't be reached.
      */
+    /** Every chapter in reading order, asked of the site; null when it can't be reached. */
+    suspend fun allChapters(): List<SourceChapter>? {
+        val all = mutableListOf<SourceChapter>()
+        var offset: Int? = 0
+        var pages = 0
+        return try {
+            while (pages < 100) {
+                val current = offset ?: break
+                val page = app.servers.withSession(account) { it.sourceChapterPage(source, seriesId, ChapterOrder.OldestFirst, current, 100) }
+                pages++
+                all += page.items
+                val next = page.nextOffset ?: (current + page.items.size).takeIf { it < page.total && page.items.isNotEmpty() }
+                offset = next?.takeIf { it > current }
+            }
+            all
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Unread chapters not yet downloaded, in reading order, after the last
+     * one you opened; the first [limit] of them, or all.
+     */
+    suspend fun toDownload(limit: Int?): List<SourceChapter>? {
+        val all = allChapters() ?: return null
+        val positions = app.progress.positions.value
+        fun opened(c: SourceChapter) = c.allReleases.mapNotNull { positions[PublicationRef.Source(account, source, it.id).storageKey] }.maxOfOrNull { it.updatedAt }
+        val last = all.withIndex().mapNotNull { (i, c) -> opened(c)?.let { i to it } }.maxByOrNull { it.second }?.first
+        val after = if (last == null) all else all.drop(last + 1)
+        val wanted = after.filter {
+            app.status(account, source, it) != ReadingStatus.Finished &&
+                app.chapterDownloads.state(account, source, it.id) == DownloadState.None
+        }
+        return if (limit == null) wanted else wanted.take(limit)
+    }
+
     suspend fun chaptersBefore(chapter: SourceChapter): List<SourceChapter> {
         val ids = chapter.allReleases.map { it.id }.toSet()
         val earlier = mutableListOf<SourceChapter>()
@@ -343,7 +382,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
             )
         }
         if ((model.total ?: 0) > 1) {
-            item(key = "chapters-header") { ChaptersHeader(model) }
+            item(key = "chapters-header") { ChaptersHeader(model, series) }
         }
         when (val phase = model.phase) {
             PagePhase.Loading -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
@@ -510,8 +549,24 @@ private fun details(series: SourceSeries, count: Int?): String {
 }
 
 @Composable
-private fun ChaptersHeader(model: SourceSeriesModel) {
+private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
+    val app = LocalApp.current
     val scope = rememberCoroutineScope()
+    val downloads by app.chapterDownloads.states.collectAsState()
+    var downloadMenu by remember { mutableStateOf(false) }
+    var finding by remember { mutableStateOf<DownloadPhase>(DownloadPhase.Idle) }
+    fun start(chapters: List<SourceChapter>) = chapters.forEach { app.chapterDownloads.download(chapterRef(model.account, model.source, series, it)) }
+    fun find(limit: Int?) {
+        finding = DownloadPhase.Finding
+        scope.launch {
+            val found = model.toDownload(limit)
+            finding = when {
+                found == null -> DownloadPhase.Failed
+                limit == null && found.size > 5 -> DownloadPhase.Confirming(found)
+                else -> DownloadPhase.Idle.also { start(found) }
+            }
+        }
+    }
     var orderMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
     Row(
@@ -519,6 +574,27 @@ private fun ChaptersHeader(model: SourceSeriesModel) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Chapters", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Box {
+            if (finding == DownloadPhase.Finding) {
+                CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+            } else {
+                IconButton(onClick = { downloadMenu = true }) { Icon(Icons.Outlined.Download, "Downloads") }
+            }
+            val kept = model.chapters.filter { downloads[app.chapterDownloads.key(model.account, model.source, it.id)] == DownloadState.Downloaded }
+            DropdownMenu(expanded = downloadMenu, onDismissRequest = { downloadMenu = false }) {
+                DropdownMenuItem(text = { Text("Download Next 5 Unread") }, onClick = { downloadMenu = false; find(5) })
+                DropdownMenuItem(text = { Text("Download All Unread") }, onClick = { downloadMenu = false; find(null) })
+                if (kept.isNotEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text(if (kept.size == 1) "Remove 1 Download" else "Remove ${kept.size} Downloads", color = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            downloadMenu = false
+                            kept.forEach { app.chapterDownloads.remove(chapterRef(model.account, model.source, series, it)) }
+                        },
+                    )
+                }
+            }
+        }
         val groups = model.groups
         if (groups.size > 1) {
             Box {
@@ -556,6 +632,29 @@ private fun ChaptersHeader(model: SourceSeriesModel) {
             }
         }
     }
+    when (val phase = finding) {
+        is DownloadPhase.Confirming -> AlertDialog(
+            onDismissRequest = { finding = DownloadPhase.Idle },
+            title = { Text("Download ${phase.chapters.size} Chapters?") },
+            text = { Text("They download one at a time while Chek is open and stay on this device until you remove them.") },
+            confirmButton = { TextButton(onClick = { finding = DownloadPhase.Idle; start(phase.chapters) }) { Text("Download All") } },
+            dismissButton = { TextButton(onClick = { finding = DownloadPhase.Idle }) { Text("Cancel") } },
+        )
+        DownloadPhase.Failed -> AlertDialog(
+            onDismissRequest = { finding = DownloadPhase.Idle },
+            title = { Text("Couldn't Load Chapters") },
+            text = { Text("Check your connection and try again.") },
+            confirmButton = { TextButton(onClick = { finding = DownloadPhase.Idle }) { Text("OK") } },
+        )
+        else -> {}
+    }
+}
+
+private sealed interface DownloadPhase {
+    data object Idle : DownloadPhase
+    data object Finding : DownloadPhase
+    data class Confirming(val chapters: List<SourceChapter>) : DownloadPhase
+    data object Failed : DownloadPhase
 }
 
 private val dayFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault())

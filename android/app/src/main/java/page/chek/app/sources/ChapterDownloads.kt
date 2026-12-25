@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import page.chek.app.AppContainer
 import page.chek.app.data.api.ChekClient
 import page.chek.app.data.api.ChekError
@@ -45,6 +47,8 @@ class ChapterDownloads(private val context: Context, private val servers: Server
     private val root = File(context.filesDir, "chapters")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val jobs = mutableMapOf<String, Job>()
+    // One at a time, so a long series doesn't hold every connection to the server.
+    private val queue = Semaphore(1)
     private val _states = MutableStateFlow(scan())
     /** Each chapter's state by [key]; absent means not downloaded. */
     val states: StateFlow<Map<String, DownloadState>> = _states.asStateFlow()
@@ -70,7 +74,7 @@ class ChapterDownloads(private val context: Context, private val servers: Server
         jobs[key] = scope.launch {
             try {
                 val client = servers.client(ref.serverId) ?: throw ChekError.Unauthorized
-                fetch(client, ref) { set(key, DownloadState.Downloading(it)) }
+                queue.withPermit { fetch(client, ref) { set(key, DownloadState.Downloading(it)) } }
                 set(key, DownloadState.Downloaded)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 set(key, null)
