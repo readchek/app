@@ -1,5 +1,9 @@
 package page.chek.app.settings
 
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.TextFields
+import page.chek.app.reader.readerSettings
+import page.chek.app.reader.AppearanceSheet
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import page.chek.app.shared.downloads
@@ -80,6 +84,7 @@ fun SettingsScreen() {
     var selectedAccount by remember { mutableStateOf<String?>(null) }
     var sampleOpening by remember { mutableStateOf(false) }
     var showingHidden by remember { mutableStateOf(false) }
+    var readingDefaults by remember { mutableStateOf<ReadingDefaults?>(null) }
     val version = remember { versionDescription(context) }
     val open: (String) -> Unit = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 
@@ -116,6 +121,14 @@ fun SettingsScreen() {
                     }
                 }
             }
+
+            section("Reading")
+            item {
+                // What books and comics not opened yet start with; each one keeps its own after.
+                SettingsRow("Books", icon = Icons.Outlined.TextFields, onClick = { readingDefaults = ReadingDefaults.Books })
+                SettingsRow("Comics", icon = Icons.Outlined.AutoStories, onClick = { readingDefaults = ReadingDefaults.Comics })
+            }
+            footer("Changes here apply to books and comics you haven't opened yet. Each one keeps the settings you choose while reading it.")
 
             section("Comments")
             item {
@@ -193,12 +206,26 @@ fun SettingsScreen() {
     }
 
     if (showingHidden) HiddenCommentersSheet(onDismiss = { showingHidden = false })
+    readingDefaults?.let { kind ->
+        val all by app.readerSettings.all.collectAsStateWithLifecycle()
+        AppearanceSheet(
+            settings = all[DEFAULTS_KEY] ?: app.readerSettings.settings(DEFAULTS_KEY),
+            isBook = kind == ReadingDefaults.Books,
+            onChange = { change -> app.readerSettings.update(DEFAULTS_KEY, change) },
+            onDismiss = { readingDefaults = null },
+        )
+    }
     selectedAccount?.let { id ->
         val account = accounts.firstOrNull { it.id == id }
         if (account == null) selectedAccount = null
         else AccountSheet(account, onDismiss = { selectedAccount = null })
     }
 }
+
+private enum class ReadingDefaults { Books, Comics }
+
+/** The reader store's key for what publications not opened yet start with. */
+private const val DEFAULTS_KEY = "_defaults"
 
 private fun hostOf(account: ServerAccount): String = Uri.parse(account.baseUrl).host ?: account.baseUrl
 
