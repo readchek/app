@@ -51,8 +51,13 @@ class PdfPages(file: File) : AutoCloseable {
         withContext(Dispatchers.IO) {
             check(!closed) { "The PDF is closed." }
             renderer.openPage(index).use { page ->
-                val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                // A very tall page (a receipt, a scroll) at full width would need more memory than the app has.
+                val scale = minOf(width.toFloat() / page.width.coerceAtLeast(1), 6000f / page.height.coerceAtLeast(1))
+                val bitmap = Bitmap.createBitmap(
+                    (page.width * scale).toInt().coerceAtLeast(1),
+                    (page.height * scale).toInt().coerceAtLeast(1),
+                    Bitmap.Config.ARGB_8888,
+                )
                 bitmap.eraseColor(android.graphics.Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 bitmap
