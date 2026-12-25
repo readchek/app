@@ -31,6 +31,15 @@ enum class KindFilter(val label: String) {
     }
 }
 
+/** Where a search's results show from: everywhere, or only one place. */
+sealed interface SearchScope {
+    data object Everywhere : SearchScope
+    /** The books and comics on this device. */
+    data object Library : SearchScope
+    data class Server(val accountId: String) : SearchScope
+    data class Site(val accountId: String, val sourceId: String) : SearchScope
+}
+
 /** One shared library's answer to a search. */
 data class ServerResults(
     val accountId: String,
@@ -65,6 +74,7 @@ class SearchModel(private val app: AppContainer) : ViewModel() {
     var query by mutableStateOf("")
         private set
     var filter by mutableStateOf(KindFilter.All)
+    var scope by mutableStateOf<SearchScope>(SearchScope.Everywhere)
     /** In the order the libraries are listed, filled in as each answers. */
     var results by mutableStateOf<List<ServerResults>>(emptyList())
         private set
