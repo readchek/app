@@ -1,5 +1,6 @@
 package page.chek.app.reader
 
+import kotlinx.coroutines.withTimeoutOrNull
 import page.chek.app.AppContainer
 import page.chek.app.data.api.ChekApi
 import page.chek.app.data.api.publication
@@ -16,13 +17,16 @@ data class ReadingNeighbors(
     companion object {
         val None = ReadingNeighbors(null, null, false)
 
+        /** Gives up after a few seconds, since a book waits for this before it opens. */
         suspend fun find(app: AppContainer, item: ReadingItem): ReadingNeighbors = runCatching {
-            when (val content = item.content) {
-                is ReadingContent.ServerPublication -> series(app, item, content)
-                is ReadingContent.SourceChapter -> chapters(app, item, content.chapter)
-                is ReadingContent.LocalFile -> None
+            withTimeoutOrNull(6_000) {
+                when (val content = item.content) {
+                    is ReadingContent.ServerPublication -> series(app, item, content)
+                    is ReadingContent.SourceChapter -> chapters(app, item, content.chapter)
+                    is ReadingContent.LocalFile -> None
+                }
             }
-        }.getOrDefault(None)
+        }.getOrNull() ?: None
 
         private suspend fun series(app: AppContainer, item: ReadingItem, content: ReadingContent.ServerPublication): ReadingNeighbors {
             val client = app.servers.client(content.serverId) ?: return None

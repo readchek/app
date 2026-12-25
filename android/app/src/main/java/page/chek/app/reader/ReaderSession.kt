@@ -93,7 +93,8 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         private set
 
     /** Where to open: the saved place here, else where the item says. */
-    val start: Locator? = app.progress.position(item.ref.storageKey)?.locator ?: item.startLocator
+    var start: Locator? = app.progress.position(item.ref.storageKey)?.locator ?: item.startLocator
+        private set
 
     private val client: ChekClient? = item.ref.serverId?.let { app.servers.client(it) }
     private var revision: Long = app.progress.position(item.ref.storageKey)?.revision ?: 0
@@ -191,9 +192,17 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         val here = app.progress.position(item.ref.storageKey)
         val remoteRevision = remote.revision
         val remoteLocator = remote.locator
-        if (remoteLocator != null && here != null && remoteRevision > (here.revision ?: 0)) {
+        if (remoteLocator != null && remoteRevision > (here?.revision ?: 0)) {
             val there = remoteLocator.locations.totalProgression ?: remoteLocator.locations.progression ?: 0.0
-            if (abs(there - here.progression) > 0.005) {
+            // Opened from somewhere that didn't know the server's place: go there without asking.
+            if (here == null && item.startLocator == null) {
+                revision = remoteRevision
+                val shown = navigator
+                if (shown != null) shown.goTo(remoteLocator) else start = remoteLocator
+                return
+            }
+            val hereProgression = here?.progression ?: (item.startLocator?.locations?.totalProgression ?: 0.0)
+            if (abs(there - hereProgression) > 0.005) {
                 otherDevice = OtherDevicePosition(remoteLocator, remote.device, remote.updatedAt)
             }
         }
