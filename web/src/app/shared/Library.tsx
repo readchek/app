@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
+import { For, Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useParams } from "@tanstack/solid-router"
 import { AlertCircle, Search as SearchIcon } from "../../components/icons.tsx"
@@ -34,6 +34,7 @@ export function Library() {
   const [typed, setTyped] = createSignal("")
   const [query, setQuery] = createSignal("")
   let timer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(timer))
   // Searching follows typing, a moment after it pauses.
   const type = (value: string) => {
     setTyped(value)

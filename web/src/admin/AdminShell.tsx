@@ -184,7 +184,7 @@ function Welcome() {
           Connecting…
         </p>
       </Match>
-      <Match when={server() ? info() : undefined}>
+      <Match when={server() && !info.error ? info() : undefined}>
         {(found) =>
           found().setupRequired ? (
             <SetUp server={server()!} />

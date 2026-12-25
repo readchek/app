@@ -331,7 +331,10 @@ function SiteMatches(props: {
     () => props.account,
     (account) => installedExtensions(account),
   )
-  const usable = createMemo(() => (sites() ?? []).filter((site) => site.usable))
+  // A server whose sites can't be listed just shows none.
+  const usable = createMemo(() =>
+    (sites.error ? [] : (sites() ?? [])).filter((site) => site.usable),
+  )
 
   return (
     <For each={usable()}>

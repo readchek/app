@@ -325,4 +325,10 @@ extension ChekError {
     var isCancellation: Bool {
         if case .offline(let error) = self { error.code == .cancelled } else { false }
     }
+
+    /// Whether `error` stopped work that nobody wants any more, as Swift's
+    /// own cancellation or as a request cancelled along with its task.
+    static func isCancellation(_ error: any Error) -> Bool {
+        error is CancellationError || (error as? ChekError)?.isCancellation == true
+    }
 }

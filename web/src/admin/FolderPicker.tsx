@@ -58,7 +58,7 @@ export function FolderPicker(props: {
         </DialogHeader>
         <div class="grid gap-3">
           <p class="truncate rounded-xl bg-muted px-3.5 py-2.5 font-mono text-[13px]" dir="ltr">
-            {listing.latest?.path ?? path() ?? props.start ?? "/"}
+            {(listing.error ? path() : listing.latest?.path) ?? path() ?? props.start ?? "/"}
           </p>
           <Switch>
             <Match when={listing.error}>
@@ -121,10 +121,10 @@ export function FolderPicker(props: {
             Cancel
           </Button>
           <Button
-            disabled={!listing.latest || listing.loading}
+            disabled={!listing.latest || listing.loading || !!listing.error}
             onClick={() => {
               const chosen = listing.latest?.path
-              if (!chosen) return
+              if (!chosen || listing.error) return
               props.onPick(chosen)
               close(false)
             }}

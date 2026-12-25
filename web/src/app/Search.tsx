@@ -279,7 +279,10 @@ function SiteResults(props: { account: Account; query: string; kind: Kind; showH
     (account) => installedExtensions(account),
   )
   const shown = () =>
-    (sites() ?? []).filter((site) => site.usable && siteMatchesKind(site, props.kind))
+    // A server whose sites can't be listed just shows none.
+    (sites.error ? [] : (sites() ?? [])).filter(
+      (site) => site.usable && siteMatchesKind(site, props.kind),
+    )
 
   return (
     <Show when={shown().length > 0}>

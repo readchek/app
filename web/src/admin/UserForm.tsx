@@ -203,6 +203,12 @@ function UserForm(props: { user?: User }) {
           <fieldset class="grid gap-1">
             <legend class="mb-1 text-sm font-semibold">Libraries they can read</legend>
             <Switch>
+              <Match when={all.error}>
+                <Alert variant="destructive">
+                  <AlertCircle />
+                  <p>{message(all.error)}</p>
+                </Alert>
+              </Match>
               <Match when={all()?.length === 0}>
                 <p class="border-y py-4 text-[15px] text-muted-foreground">
                   No libraries yet.{" "}

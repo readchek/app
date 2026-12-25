@@ -223,7 +223,9 @@ final class Downloads {
             do {
                 _ = try await task.value
                 downloaded[item.ref] = item
-            } catch is CancellationError {
+            } catch let error where task.isCancelled || ChekError.isCancellation(error) {
+                // Cancelled pages arrive as ChekError, and stopping a
+                // download on purpose is no failure to show.
                 item.folder.remove()
             } catch {
                 item.folder.remove()
