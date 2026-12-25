@@ -1,7 +1,272 @@
 package page.chek.app.settings
 
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.text.format.Formatter
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Pets
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import page.chek.app.ui.components.Placeholder
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import page.chek.app.LocalApp
+import page.chek.app.data.api.asChekError
+import page.chek.app.data.servers.DemoMode
+import page.chek.app.data.servers.ServerAccount
+import page.chek.app.library.library
+import page.chek.app.nav.LocalRouter
+import page.chek.app.nav.Routes
+import page.chek.app.ui.components.ChekTopBar
+import page.chek.app.ui.theme.AppTheme
+import page.chek.app.ui.theme.ColorMode
+import java.io.File
+
+/** App settings: appearance, shared libraries, storage and information about Chek. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen() {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val context = LocalContext.current
+    val appearance by app.appearance.state.collectAsStateWithLifecycle()
+    val accounts by app.servers.accounts.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var selectedAccount by remember { mutableStateOf<String?>(null) }
+    var sampleOpening by remember { mutableStateOf(false) }
+    val version = remember { versionDescription(context) }
+    val open: (String) -> Unit = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = { ChekTopBar("Settings", scroll) },
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
+            section("Appearance")
+            item {
+                SettingsRow(
+                    title = "Chibi Manga Look",
+                    icon = Icons.Outlined.Pets,
+                    supporting = "Chibi Manga\u2019s green, for readers who came from it.",
+                    onClick = { app.appearance.update { it.copy(theme = if (it.theme == AppTheme.ChibiManga) AppTheme.Chek else AppTheme.ChibiManga) } },
+                    trailing = {
+                        Switch(
+                            checked = appearance.theme == AppTheme.ChibiManga,
+                            onCheckedChange = { on -> app.appearance.update { it.copy(theme = if (on) AppTheme.ChibiManga else AppTheme.Chek) } },
+                        )
+                    },
+                )
+            }
+            item {
+                val modes = listOf(ColorMode.System to "System", ColorMode.Light to "Light", ColorMode.Dark to "Dark")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    modes.forEachIndexed { index, (mode, label) ->
+                        SegmentedButton(
+                            selected = appearance.colorMode == mode,
+                            onClick = { app.appearance.update { it.copy(colorMode = mode) } },
+                            shape = SegmentedButtonDefaults.itemShape(index, modes.size),
+                        ) { Text(label) }
+                    }
+                }
+            }
+
+            section("Shared Libraries")
+            accounts.forEach { account ->
+                item(key = account.id) {
+                    val signedIn = app.servers.isSignedIn(account.id)
+                    SettingsRow(
+                        title = account.name,
+                        supporting = if (signedIn) "${account.userName} \u00B7 ${hostOf(account)}" else "Signed out \u00B7 ${hostOf(account)}",
+                        onClick = { selectedAccount = account.id },
+                    )
+                }
+            }
+            item {
+                SettingsRow("Add Shared Library", icon = Icons.Outlined.Add, accent = true, onClick = { router.push(Routes.AddServer) })
+            }
+
+            section("Sample Library")
+            val demo = accounts.firstOrNull { it.isDemo }
+            item {
+                if (demo != null) {
+                    SettingsRow("Close Sample Library", accent = true, onClick = { scope.launch { app.servers.remove(demo.id) } })
+                } else {
+                    SettingsRow(
+                        "Try the Sample Library",
+                        accent = true,
+                        enabled = !sampleOpening,
+                        onClick = {
+                            sampleOpening = true
+                            scope.launch {
+                                try {
+                                    val account = app.servers.addDemo()
+                                    router.push(Routes.Server(account.id))
+                                } catch (e: Exception) {
+                                    router.openingFailure = "Couldn't Open the Sample Library" to e.asChekError().recovery
+                                } finally {
+                                    sampleOpening = false
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            footer(
+                if (demo != null) "The sample library stays until you close it."
+                else "Browse free books and comics to see what Chek can do."
+            )
+
+            storageSection()
+
+            section("About")
+            item {
+                SettingsRow("Version", trailing = { Text(version, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+                SettingsRow("chek.page", icon = Icons.Outlined.Language, onClick = { open("https://chek.page") })
+                SettingsRow("Report a Problem", icon = Icons.Outlined.BugReport, onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, ProblemReport.url(version)))
+                })
+                SettingsRow("Privacy Policy", icon = Icons.Outlined.Lock, onClick = { open("https://chek.page/privacy") })
+            }
+            footer("Chek replaces Chibi Manga. To report a problem by email instead, write to support@chek.page.")
+        }
+    }
+
+    selectedAccount?.let { id ->
+        val account = accounts.firstOrNull { it.id == id }
+        if (account == null) selectedAccount = null
+        else AccountSheet(account, onDismiss = { selectedAccount = null })
+    }
+}
+
+private fun hostOf(account: ServerAccount): String = Uri.parse(account.baseUrl).host ?: account.baseUrl
+
+private fun versionDescription(context: android.content.Context): String = runCatching {
+    val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+    "${info.versionName} (${info.longVersionCode})"
+}.getOrDefault("?")
+
+/** What the app keeps on the device, and a way to clear what can be fetched again. */
+private fun LazyListScope.storageSection() {
+    section("Storage")
+    item {
+        val app = LocalApp.current
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var sizes by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+        var clearing by remember { mutableStateOf(false) }
+        val cacheDir = context.cacheDir
+        LaunchedEffect(Unit) { sizes = app.library.size() to folderSize(cacheDir) }
+        val format: (Long?) -> String = { it?.let { b -> Formatter.formatShortFileSize(context, b) } ?: "\u2026" }
+        SettingsRow("Library", icon = Icons.Outlined.Storage, trailing = { Text(format(sizes?.first), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+        SettingsRow("Recently Read and Covers", trailing = { Text(format(sizes?.second), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+        if ((sizes?.second ?: 0) > 0) {
+            SettingsRow("Free Up Space", accent = true, enabled = !clearing, onClick = {
+                clearing = true
+                scope.launch {
+                    withContext(Dispatchers.IO) { cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+                    app.images.memoryCache?.clear()
+                    sizes = app.library.size() to folderSize(cacheDir)
+                    clearing = false
+                }
+            })
+        }
+    }
+    footer("Freeing up space clears copies of recently read books from shared libraries and cover images. They're fetched again as you read. Your library and reading positions are kept.")
+}
+
+private suspend fun folderSize(folder: File): Long = withContext(Dispatchers.IO) {
+    folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+}
+
+internal fun LazyListScope.section(title: String) {
+    item { SectionHeader(title) }
+}
+
+internal fun LazyListScope.footer(text: String) {
+    item { SectionFooter(text) }
+}
 
 @Composable
-fun SettingsScreen() = Placeholder("Settings")
+internal fun SectionHeader(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+internal fun SectionFooter(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+    )
+}
+
+/** One row of a settings list: a quiet `ListItem`, tappable when it does something. */
+@Composable
+internal fun SettingsRow(
+    title: String,
+    icon: ImageVector? = null,
+    supporting: String? = null,
+    accent: Boolean = false,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val color = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        destructive -> MaterialTheme.colorScheme.error
+        accent -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    ListItem(
+        headlineContent = { Text(title, color = color) },
+        supportingContent = supporting?.let { { Text(it) } },
+        leadingContent = icon?.let { { Icon(it, contentDescription = null, tint = if (accent) color else MaterialTheme.colorScheme.onSurfaceVariant) } },
+        trailingContent = trailing,
+        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        modifier = if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier,
+    )
+}
