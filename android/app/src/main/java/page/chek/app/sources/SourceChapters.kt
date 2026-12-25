@@ -31,12 +31,16 @@ fun chapterRef(account: String, source: String, series: SourceSeries, chapter: S
 /** What the reader needs to open a site's chapter, starting where you left it. */
 fun AppContainer.readingItem(ref: SourceChapterRef): ReadingItem {
     val saved = progress.position(ref.ref.storageKey)?.locator
+    // Offline, a downloaded copy reads in place of the site. Online the site
+    // is read, which keeps the chapter's neighbors and reading direction.
+    val local = chapterDownloads.localCopy(ref.serverId, ref.source, ref.chapterId)
+        ?.takeIf { !chapterDownloads.isOnline() }
     return ReadingItem(
         ref = ref.ref,
         title = ref.chapterTitle,
         subtitle = ref.seriesTitle,
         kind = sourceFormats.kind(ref.source, ref.serverId),
-        content = ReadingContent.SourceChapter(ref),
+        content = local?.let { (file, format) -> ReadingContent.LocalFile(file, format) } ?: ReadingContent.SourceChapter(ref),
         // A chapter marked finished by hand has no real place in it.
         startLocator = saved?.takeIf { it.href.isNotEmpty() },
         series = ref.seriesTitle,

@@ -214,6 +214,14 @@ fun FollowingShelf(modifier: Modifier = Modifier) {
     val router = LocalRouter.current
     val follows by app.follows.follows.collectAsState()
     LaunchedEffect(Unit) { app.follows.checkForNewChapters() }
+    // A tapped new-chapters notification opens Updates, from Home where the app starts.
+    val open by app.openRequests.pending.collectAsState()
+    LaunchedEffect(open) {
+        if (open == OPEN_UPDATES) {
+            app.openRequests.take()
+            router.push(Routes.Updates)
+        }
+    }
     if (follows.isEmpty()) return
     Column(modifier) {
         Row(
