@@ -92,12 +92,14 @@ fun ReaderBottomBar(
     onScrub: (Double) -> Unit,
     onOpen: (ReadingItem) -> Unit,
     onComments: () -> Unit,
+    scrubChapter: String? = null,
+    onScrubbing: (Double) -> Unit = {},
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     Surface(color = chrome.background, contentColor = chrome.foreground) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Text(
-                label(location, scrub),
+                label(location, scrub, scrubChapter),
                 style = MaterialTheme.typography.labelMedium,
                 color = chrome.foreground.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
@@ -115,7 +117,10 @@ fun ReaderBottomBar(
                 }
                 Slider(
                     value = value.coerceIn(0f, 1f),
-                    onValueChange = { scrub = it },
+                    onValueChange = {
+                        scrub = it
+                        onScrubbing(it.toDouble())
+                    },
                     onValueChangeFinished = {
                         scrub?.let { onScrub(it.toDouble()) }
                         scrub = null
@@ -158,10 +163,14 @@ fun commentsLabel(count: Int?) = when (count) {
     else -> "$count comments"
 }
 
-private fun label(location: ReaderLocation?, scrub: Float?): String {
+private fun label(location: ReaderLocation?, scrub: Float?, chapter: String?): String {
     location ?: return ""
     if (scrub == null) return location.label
-    if (!location.scrubsPages) return "${(scrub * 100).roundToInt()}%"
+    if (!location.scrubsPages) {
+        // Where the slider would land, by the chapter there, before letting go.
+        val percent = "${(scrub * 100).roundToInt()}%"
+        return if (chapter.isNullOrBlank()) percent else "$chapter · $percent"
+    }
     val position = (scrub * (location.count - 1)).roundToInt() + 1
     return "$position of ${location.count}"
 }

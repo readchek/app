@@ -194,6 +194,8 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     },
                     onOpen = openNeighbor,
                     onComments = { sheet = ReaderSheet.Comments },
+                    scrubChapter = session.scrubChapter,
+                    onScrubbing = { fraction -> if (isBook) session.navigator?.chapterAt(fraction) },
                 )
             }
         }

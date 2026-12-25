@@ -74,6 +74,9 @@ fun BookReader(
     val currentSettings by rememberUpdatedState(settings)
     val currentTheme by rememberUpdatedState(theme)
     val currentComments by rememberUpdatedState(comments)
+    // Text follows the system's font size too, as it does everywhere else.
+    val systemScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val currentSystemScale by rememberUpdatedState(systemScale)
 
     val webView = remember {
         val loader = WebViewAssetLoader.Builder()
@@ -103,7 +106,7 @@ fun BookReader(
             when (type) {
                 "ready" -> webView.evaluateJavascript(
                     "window.chek.setComments(${currentComments?.count?.takeIf { it > 0 }?.let { JsonPrimitive(commentsLabel(it)) } ?: JsonNull});" +
-                    "window.chek.open(${openConfig(book, currentSettings, currentTheme, session.start, session.item.startsAtEnd, after, before)})",
+                    "window.chek.open(${openConfig(book, currentSettings, currentTheme, currentSystemScale, session.start, session.item.startsAtEnd, after, before)})",
                     null,
                 )
                 "opened" -> session.toc = flatToc(message["toc"])
@@ -134,6 +137,7 @@ fun BookReader(
                         )
                     )
                 }
+                "chapterAt" -> session.scrubChapter = message["title"]?.jsonPrimitive?.contentOrNull
                 "tap" -> currentTap()
                 "comments" -> currentComments?.open?.invoke()
                 "leave" -> currentLeave(message["toward"]?.jsonPrimitive?.contentOrNull ?: "after")
@@ -158,6 +162,8 @@ fun BookReader(
                 webView.evaluateJavascript("window.chek.goToProgression($progression)", null)
             override fun goTo(locator: Locator) =
                 webView.evaluateJavascript("window.chek.goTo(${ChekJson.encodeToString(Locator.serializer(), locator)})", null)
+            override fun chapterAt(progression: Double) =
+                webView.evaluateJavascript("window.chek.chapterAt($progression)", null)
             override fun goToHref(href: String) =
                 webView.evaluateJavascript("window.chek.goToHref(${JsonPrimitive(href)})", null)
         }
@@ -168,10 +174,10 @@ fun BookReader(
         }
     }
 
-    LaunchedEffect(settings, theme) {
+    LaunchedEffect(settings, theme, systemScale) {
         webView.setBackgroundColor(theme.background.toArgb())
         webView.evaluateJavascript(
-            "window.chek.setPreferences(${preferences(settings, theme)}, ${JsonPrimitive(theme.css)})",
+            "window.chek.setPreferences(${preferences(settings, theme, systemScale)}, ${JsonPrimitive(theme.css)})",
             null,
         )
     }
@@ -207,8 +213,8 @@ private class BookFileHandler(private val file: File) : WebViewAssetLoader.PathH
     }.getOrNull()
 }
 
-private fun preferences(settings: ReaderSettings, theme: ResolvedTheme) = buildJsonObject {
-    put("fontScale", settings.fontScale)
+private fun preferences(settings: ReaderSettings, theme: ResolvedTheme, systemScale: Float) = buildJsonObject {
+    put("fontScale", settings.fontScale * systemScale)
     put("theme", theme.value)
     put("font", settings.font.value)
     put("lineHeight", settings.lineSpacing.value)
@@ -219,6 +225,7 @@ private fun openConfig(
     book: OpenedContent.Book,
     settings: ReaderSettings,
     theme: ResolvedTheme,
+    systemScale: Float,
     start: Locator?,
     atEnd: Boolean,
     after: BookEnd?,
@@ -234,7 +241,7 @@ private fun openConfig(
         put("url", "/book/${Uri.encode(book.file.name)}")
         put("format", book.format)
         put("fileName", book.file.name)
-        put("preferences", preferences(settings, theme))
+        put("preferences", preferences(settings, theme, systemScale))
         put("background", theme.css)
         put("start", start?.let { ChekJson.encodeToJsonElement(Locator.serializer(), it) } ?: JsonNull)
         put("atEnd", atEnd)

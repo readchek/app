@@ -143,7 +143,24 @@ private fun ComicPager(
 
     LaunchedEffect(pager) {
         // A spread counts as its last page read, so the last spread reaches the end.
-        snapshotFlow { pager.settledPage }.collect { screens.getOrNull(it)?.let { pages -> currentReport(pages.last()) } }
+        snapshotFlow { pager.settledPage }.collect { screen ->
+            val pages = screens.getOrNull(screen)
+            if (pages != null) {
+                currentReport(pages.last())
+            } else if (screen == screens.size && count > 0) {
+                // Past the last page "20 of 20" would say you're still on it; the chapter is finished.
+                session.onLocation(
+                    ReaderLocation(
+                        locator = ReaderSession.comicLocator(count - 1, count),
+                        progression = 1.0,
+                        position = count,
+                        count = count,
+                        atEnd = true,
+                        label = "Finished",
+                    )
+                )
+            }
+        }
     }
     DisposableEffect(pager) {
         session.navigator = object : ReaderNavigator {

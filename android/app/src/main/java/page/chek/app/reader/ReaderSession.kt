@@ -72,6 +72,8 @@ interface ReaderNavigator {
     fun goTo(locator: Locator)
     fun goToHref(href: String) {}
     fun goToPage(index: Int) = Unit
+    /** Asks which chapter is at [progression], for the slider's preview; the answer comes to [ReaderSession.scrubChapter]. */
+    fun chapterAt(progression: Double) = Unit
 }
 
 /** A place another device saved that differs from this one. */
@@ -88,6 +90,8 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     var location by mutableStateOf<ReaderLocation?>(null)
         private set
     var toc by mutableStateOf<List<TocEntry>>(emptyList())
+    /** The chapter under the slider while it's dragged through a book. */
+    var scrubChapter by mutableStateOf<String?>(null)
     var navigator: ReaderNavigator? = null
     var otherDevice by mutableStateOf<OtherDevicePosition?>(null)
         private set
