@@ -1,7 +1,243 @@
 package page.chek.app.search
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SearchBar
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import page.chek.app.ui.components.Placeholder
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
+import page.chek.app.LocalApp
+import page.chek.app.data.api.ChekApi
+import page.chek.app.data.api.ChekError
+import page.chek.app.nav.LocalRouter
+import page.chek.app.nav.Routes
+import page.chek.app.shared.PublicationShelf
+import page.chek.app.shared.SectionHeader
+import page.chek.app.shared.openServerPublication
+import page.chek.app.ui.components.ChekLargeTopBar
+import page.chek.app.ui.components.EmptyState
+import page.chek.app.ui.components.LoadState
+
+/** Looks through every shared library at once. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchScreen() {
+    val app = LocalApp.current
+    val model = viewModel { SearchModel(app) }
+    val recents = app.recentSearches
+    val recentItems by recents.items.collectAsStateWithLifecycle()
+    val focus = LocalFocusManager.current
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            Column {
+                ChekLargeTopBar("Search", scrollBehavior)
+                SearchBar(
+                    inputField = {
+                        SearchBarDefaults.InputField(
+                            query = model.query,
+                            onQueryChange = model::update,
+                            onSearch = {
+                                recents.add(it)
+                                focus.clearFocus()
+                            },
+                            expanded = false,
+                            onExpandedChange = {},
+                            placeholder = { Text("Books, Comics, and Authors") },
+                            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                            trailingIcon = if (model.query.isNotEmpty()) ({
+                                IconButton(onClick = { model.update("") }) { Icon(Icons.Outlined.Clear, "Clear") }
+                            }) else null,
+                        )
+                    },
+                    expanded = false,
+                    onExpandedChange = {},
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                ) {}
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            if (model.query.isBlank()) {
+                RecentSearchesList(recentItems, onSearch = model::update, onRemove = recents::remove, onClear = recents::clear)
+            } else {
+                Results(model, onOpened = { recents.add(model.query) })
+            }
+        }
+    }
+}
 
 @Composable
-fun SearchScreen() = Placeholder("Search")
+private fun RecentSearchesList(items: List<String>, onSearch: (String) -> Unit, onRemove: (String) -> Unit, onClear: () -> Unit) {
+    if (items.isEmpty()) {
+        EmptyState(
+            title = "Search Shared Libraries",
+            message = "Find books, comics, and authors in your shared libraries.",
+            icon = Icons.Outlined.Search,
+        )
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item("header") {
+            SectionHeader("Recent") { TextButton(onClick = onClear) { Text("Clear") } }
+        }
+        items(items, key = { it }) { query ->
+            ListItem(
+                modifier = Modifier.clickable { onSearch(query) },
+                leadingContent = { Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                headlineContent = { Text(query) },
+                trailingContent = {
+                    IconButton(onClick = { onRemove(query) }) { Icon(Icons.Outlined.Close, "Remove") }
+                },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        }
+    }
+}
+
+/** A shelf for each library that found something, added as each answers. */
+@Composable
+private fun Results(model: SearchModel, onOpened: () -> Unit) {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val scope = rememberCoroutineScope()
+    val results = model.results
+    val found = results.mapNotNull { r ->
+        (r.state as? LoadState.Loaded)?.value?.filter { model.filter.matches(it.kind) }?.takeIf { it.isNotEmpty() }?.let { r to it }
+    }
+    val searching = results.filter { it.state is LoadState.Loading }
+    val failures = results.filter { it.state is LoadState.Failed }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item("filters") {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                KindFilter.entries.forEach { kind ->
+                    FilterChip(
+                        selected = model.filter == kind,
+                        onClick = { model.filter = kind },
+                        label = { Text(kind.label) },
+                    )
+                }
+            }
+        }
+        if (results.isEmpty()) {
+            item("no-servers") {
+                EmptyState(
+                    title = "No Shared Libraries",
+                    message = "Add a shared library to search its books and comics.",
+                    actionLabel = "Add Shared Library",
+                    onAction = { router.push(Routes.AddServer) },
+                    modifier = Modifier.padding(top = 56.dp),
+                )
+            }
+        }
+        found.forEach { (place, items) ->
+            item("server-${place.accountId}") {
+                ServerShelf(place, items) { pub ->
+                    onOpened()
+                    scope.launch { app.openServerPublication(router, place.accountId, pub) }
+                }
+            }
+        }
+        if (searching.isNotEmpty()) {
+            item("searching") {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(
+                        "Searching ${listNames(searching.map { it.name })}…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        items(failures, key = { "failed-${it.accountId}" }) { place ->
+            val error = (place.state as LoadState.Failed).error
+            ListItem(
+                leadingContent = { Icon(Icons.Outlined.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                headlineContent = { Text("Couldn't search ${place.name}") },
+                supportingContent = { Text((error as? ChekError)?.title ?: "Couldn't Load Content") },
+                trailingContent = { TextButton(onClick = { model.retry(place.accountId) }) { Text("Try Again") } },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        }
+        if (results.isNotEmpty() && found.isEmpty() && searching.isEmpty() && failures.isEmpty()) {
+            item("nothing") {
+                EmptyState(
+                    title = "No Results",
+                    message = "Nothing matches “${model.query.trim()}”.",
+                    icon = Icons.Outlined.Search,
+                    modifier = Modifier.padding(top = 56.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerShelf(place: ServerResults, items: List<ChekApi.PublicationSummary>, onOpen: (ChekApi.PublicationSummary) -> Unit) {
+    val app = LocalApp.current
+    PublicationShelf(
+        title = place.name,
+        accountId = place.accountId,
+        client = app.servers.client(place.accountId),
+        items = items,
+        onOpen = onOpen,
+    )
+}
+
+private fun listNames(names: List<String>): String = when (names.size) {
+    0 -> ""
+    1 -> names[0]
+    2 -> "${names[0]} and ${names[1]}"
+    else -> names.dropLast(1).joinToString(", ") + ", and " + names.last()
+}
