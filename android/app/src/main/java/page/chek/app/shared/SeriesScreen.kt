@@ -69,8 +69,12 @@ fun SeriesScreen(route: Routes.Series) {
     }
     LaunchedEffect(list) { list.loadIfNeeded() }
     val positions by app.progress.positions.collectAsStateWithLifecycle()
+    val serverFractions by app.serverProgress.fractions.collectAsStateWithLifecycle()
+    // Places saved on other devices show here too, not only this one's.
+    LaunchedEffect(list.items.size) { app.serverProgress.fetch(route.accountId, list.items.map { it.id }) }
     fun status(pub: ChekApi.PublicationSummary) =
         ReadingStatus.of(positions[PublicationRef.Server(route.accountId, pub.id).storageKey])
+            .orServer(serverFractions[DownloadStore.key(route.accountId, pub.id)])
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(

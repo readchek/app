@@ -183,13 +183,15 @@ fun PublicationList(
     val router = LocalRouter.current
     val scope = rememberCoroutineScope()
     val positions by app.progress.positions.collectAsStateWithLifecycle()
+    val known by app.serverProgress.fractions.collectAsStateWithLifecycle()
     PagedOverlay(list, accountId, emptyTitle, emptyMessage) {
         LazyColumn(Modifier.fillMaxSize()) {
             itemsIndexed(list.items, key = { _, it -> it.id }) { index, pub ->
                 LaunchedEffect(index) { list.loadMore(index) }
                 PublicationRow(
                     accountId, client, pub,
-                    status = ReadingStatus.of(positions[PublicationRef.Server(accountId, pub.id).storageKey]),
+                    status = ReadingStatus.of(positions[PublicationRef.Server(accountId, pub.id).storageKey])
+                        .orServer(known[DownloadStore.key(accountId, pub.id)]),
                     showsSeries = showsSeries,
                     onOpen = { scope.launch { app.openServerPublication(router, accountId, pub) } },
                 )

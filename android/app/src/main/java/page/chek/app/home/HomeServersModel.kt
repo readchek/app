@@ -11,6 +11,7 @@ import page.chek.app.data.servers.withSession
 import java.time.Instant
 import kotlinx.serialization.Serializable
 import page.chek.app.shared.Snapshot
+import page.chek.app.shared.serverProgress
 
 /** A publication someone is reading on a server, maybe on another device. */
 @Serializable
@@ -69,6 +70,7 @@ class HomeServersModel(private val app: AppContainer) {
             if (!account.isDemo) {
                 runCatching { servers.withSession(id) { it.continueReading() } }.onSuccess { items ->
                     reached = true
+                    app.serverProgress.note(id, items)
                     items.forEach { item ->
                         val date = item.progress.updatedAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
                         elsewhere += Elsewhere(id, item, date)

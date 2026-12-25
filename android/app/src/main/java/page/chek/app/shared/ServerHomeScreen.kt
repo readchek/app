@@ -115,6 +115,7 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
                         // other people's; your own places are on the device.
                         val reading = async { if (accountId == DemoMode.ACCOUNT_ID) emptyList() else client.continueReading() }
                         val readingItems = reading.await()
+                        app.serverProgress.note(accountId, readingItems)
                         Content(
                             continueReading = readingItems.map { it.publication },
                             serverProgress = readingItems.mapNotNull { item ->
