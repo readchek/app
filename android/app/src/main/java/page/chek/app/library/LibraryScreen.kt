@@ -4,6 +4,14 @@ import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,12 +101,31 @@ fun LibraryScreen() {
     var menuBook by remember { mutableStateOf<String?>(null) }
     var bookToRemove by remember { mutableStateOf<Book?>(null) }
     var details by remember { mutableStateOf<Book?>(null) }
+    // The books chosen while selecting, null when not.
+    var selection by remember { mutableStateOf<Set<String>?>(null) }
+    var confirmingBulkRemoval by remember { mutableStateOf(false) }
+    BackHandler(enabled = selection != null) { selection = null }
+    val toggle: (Book) -> Unit = { book ->
+        selection = selection?.let { if (book.id in it) it - book.id else it + book.id }
+    }
 
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            ChekLargeTopBar(options.filter.navigationTitle, scroll) {
+            val chosen = selection
+            if (chosen != null) {
+                val chosenBooks = shown.filter { it.id in chosen }
+                SelectionBar(
+                    count = chosen.size,
+                    allSelected = chosen.size == shown.size && shown.isNotEmpty(),
+                    onDone = { selection = null },
+                    onSelectAll = { selection = if (chosen.size == shown.size) emptySet() else shown.map { it.id }.toSet() },
+                    onFinished = { library.markFinished(chosenBooks); selection = null },
+                    onUnread = { library.markUnread(chosenBooks); selection = null },
+                    onDelete = { if (chosenBooks.isNotEmpty()) confirmingBulkRemoval = true },
+                )
+            } else ChekLargeTopBar(options.filter.navigationTitle, scroll) {
                 if (imports.isEmpty()) {
                     IconButton(onClick = pick) { Icon(Icons.Outlined.Add, contentDescription = "Add Books") }
                 } else {
@@ -106,7 +133,7 @@ fun LibraryScreen() {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                 }
-                OptionsMenu(options) { library.setOptions(it) }
+                OptionsMenu(options, canSelect = books.isNotEmpty(), onSelect = { selection = emptySet() }) { library.setOptions(it) }
             }
         },
     ) { padding ->
@@ -162,15 +189,19 @@ fun LibraryScreen() {
             ) {
                 items(shown, key = { it.id }) { book ->
                     val status = ReadingStatus.of(positions[book.ref.storageKey])
-                    Box {
+                    val chosen = selection
+                    Box(Modifier.animateItem()) {
                         PublicationCell(
                             title = book.title,
                             detail = statusDetail(status, book.authors.ifEmpty { null }),
-                            onClick = { router.open(library.readingItem(book)) },
-                            onLongClick = { menuBook = book.id },
-                            modifier = Modifier.animateItem(),
+                            onClick = { if (chosen != null) toggle(book) else router.open(library.readingItem(book)) },
+                            onLongClick = { if (chosen != null) toggle(book) else menuBook = book.id },
+                            modifier = Modifier.alpha(if (chosen == null || book.id in chosen) 1f else 0.6f),
                         ) {
-                            Cover(book.coverFile(library.root), book.title)
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Cover(book.coverFile(library.root), book.title)
+                                if (chosen != null) SelectionMark(book.id in chosen)
+                            }
                         }
                         bookActions(book)
                     }
@@ -187,11 +218,16 @@ fun LibraryScreen() {
                             book = book,
                             detail = statusDetail(status, book.authors.ifEmpty { null }),
                             root = library.root,
-                            onClick = { router.open(library.readingItem(book)) },
-                            onLongClick = { menuBook = book.id },
+                            onClick = { if (selection != null) toggle(book) else router.open(library.readingItem(book)) },
+                            onLongClick = { if (selection != null) toggle(book) else menuBook = book.id },
                             trailing = {
-                                IconButton(onClick = { menuBook = book.id }) {
-                                    Icon(Icons.Outlined.MoreVert, contentDescription = "More")
+                                val chosen = selection
+                                if (chosen != null) {
+                                    Checkbox(checked = book.id in chosen, onCheckedChange = { toggle(book) })
+                                } else {
+                                    IconButton(onClick = { menuBook = book.id }) {
+                                        Icon(Icons.Outlined.MoreVert, contentDescription = "More")
+                                    }
                                 }
                             },
                         )
@@ -213,6 +249,22 @@ fun LibraryScreen() {
                 }
             },
             dismissButton = { TextButton(onClick = { bookToRemove = null }) { Text("Cancel") } },
+        )
+    }
+    if (confirmingBulkRemoval) {
+        val chosenBooks = books.filter { it.id in (selection ?: emptySet()) }
+        AlertDialog(
+            onDismissRequest = { confirmingBulkRemoval = false },
+            title = { Text(if (chosenBooks.size == 1) "Delete 1 Book?" else "Delete ${chosenBooks.size} Books?") },
+            text = { Text("Their files and reading positions are deleted from this device.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    library.remove(chosenBooks)
+                    confirmingBulkRemoval = false
+                    selection = null
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmingBulkRemoval = false }) { Text("Cancel") } },
         )
     }
     details?.let { book -> BookDetailsSheet(book, positions[book.ref.storageKey]) { details = null } }
@@ -242,11 +294,23 @@ private fun arrange(books: List<Book>, positions: Map<String, SavedPosition>, op
 
 /** The More menu: what's shown, its order and its layout, as named groups. */
 @Composable
-private fun OptionsMenu(options: LibraryOptions, onChange: ((LibraryOptions) -> LibraryOptions) -> Unit) {
+private fun OptionsMenu(
+    options: LibraryOptions,
+    canSelect: Boolean,
+    onSelect: () -> Unit,
+    onChange: ((LibraryOptions) -> LibraryOptions) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Select") },
+                leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) },
+                enabled = canSelect,
+                onClick = { open = false; onSelect() },
+            )
+            HorizontalDivider()
             MenuHeader("Show")
             LibraryFilter.entries.forEach { f ->
                 CheckItem(f.title, options.filter == f) { onChange { it.copy(filter = f) }; open = false }
@@ -262,6 +326,50 @@ private fun OptionsMenu(options: LibraryOptions, onChange: ((LibraryOptions) -> 
             CheckItem("List", options.layout == LibraryLayout.List) { onChange { it.copy(layout = LibraryLayout.List) }; open = false }
         }
     }
+}
+
+/** The top bar while selecting: how many, and what can be done to them all at once. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionBar(
+    count: Int,
+    allSelected: Boolean,
+    onDone: () -> Unit,
+    onSelectAll: () -> Unit,
+    onFinished: () -> Unit,
+    onUnread: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    TopAppBar(
+        title = { Text(if (count == 0) "Select Items" else "$count Selected") },
+        navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.Outlined.Close, contentDescription = "Done") } },
+        actions = {
+            IconButton(onClick = onDelete, enabled = count > 0) { Icon(Icons.Outlined.Delete, contentDescription = "Delete") }
+            Box {
+                IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    DropdownMenuItem(text = { Text(if (allSelected) "Deselect All" else "Select All") }, onClick = { open = false; onSelectAll() })
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text("Mark as Finished") }, enabled = count > 0, onClick = { open = false; onFinished() })
+                    DropdownMenuItem(text = { Text("Mark as Unread") }, enabled = count > 0, onClick = { open = false; onUnread() })
+                }
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    )
+}
+
+/** Whether a cover is chosen, in its top corner, as Photos marks it. */
+@Composable
+private fun SelectionMark(selected: Boolean) {
+    Icon(
+        if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+        contentDescription = if (selected) "Selected" else null,
+        tint = if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.White,
+        modifier = Modifier.padding(6.dp).size(24.dp)
+            .background(if (selected) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f), CircleShape),
+    )
 }
 
 @Composable
