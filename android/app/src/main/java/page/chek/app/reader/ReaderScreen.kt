@@ -177,9 +177,11 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter),
             ) {
+                val title = chapter?.chapterTitle ?: item.title
                 ReaderTopBar(
-                    title = chapter?.chapterTitle ?: item.title,
-                    subtitle = chapter?.seriesTitle ?: item.subtitle ?: item.series,
+                    title = title,
+                    // A one-shot's series often shares its title, and saying it twice reads as a glitch.
+                    subtitle = (chapter?.seriesTitle ?: item.subtitle ?: item.series)?.takeUnless { it == title },
                     chrome = chrome,
                     isBook = isBook,
                     onClose = close,

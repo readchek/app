@@ -15,6 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -100,13 +103,21 @@ fun BookReader(
         }
     }
 
+    // Whether the page has answered at all, so a page that never loads ends in a failure, not a blank screen.
+    var answered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(45_000)
+        if (!answered) currentFailure(ReaderFailure.Other("The book's page didn't load. Try opening it again."))
+    }
+
     val bridge = remember {
         BookBridge { message ->
             val type = message["type"]?.jsonPrimitive?.contentOrNull
+            if (type == "opened" || type == "failed") answered = true
             when (type) {
                 "ready" -> webView.evaluateJavascript(
                     "window.chek.setComments(${currentComments?.count?.takeIf { it > 0 }?.let { JsonPrimitive(commentsLabel(it)) } ?: JsonNull});" +
-                    "window.chek.open(${openConfig(book, currentSettings, currentTheme, currentSystemScale, session.start, session.item.startsAtEnd, after, before)})",
+                    "window.chek.open(${openConfig(book, session.item.title, currentSettings, currentTheme, currentSystemScale, session.start, session.item.startsAtEnd, after, before)})",
                     null,
                 )
                 "opened" -> session.toc = flatToc(message["toc"])
@@ -223,6 +234,7 @@ private fun preferences(settings: ReaderSettings, theme: ResolvedTheme, systemSc
 
 private fun openConfig(
     book: OpenedContent.Book,
+    title: String,
     settings: ReaderSettings,
     theme: ResolvedTheme,
     systemScale: Float,
@@ -241,6 +253,8 @@ private fun openConfig(
         put("url", "/book/${Uri.encode(book.file.name)}")
         put("format", book.format)
         put("fileName", book.file.name)
+        // A source chapter is bare HTML, so its title comes from here.
+        put("title", title)
         put("preferences", preferences(settings, theme, systemScale))
         put("background", theme.css)
         put("start", start?.let { ChekJson.encodeToJsonElement(Locator.serializer(), it) } ?: JsonNull)
