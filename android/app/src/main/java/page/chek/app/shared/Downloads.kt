@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import page.chek.app.AppContainer
 import page.chek.app.data.api.ChekApi
+import page.chek.app.data.api.ChekJson
 import page.chek.app.data.servers.ServerStore
 import java.io.File
 
@@ -55,6 +56,9 @@ class DownloadStore(context: Context, private val servers: ServerStore) {
                     part.outputStream().use { out -> response.body.byteStream().copyTo(out) }
                 }
                 part.renameTo(File(dir, "${publication.id}.${publication.format.lowercase()}"))
+                // What it is, so a Downloaded shelf can show it without the server.
+                File(dir, "meta").apply { mkdirs() }.resolve("${publication.id}.json")
+                    .writeText(ChekJson.encodeToString(ChekApi.PublicationSummary.serializer(), publication))
                 set(key, DownloadState.Downloaded)
             } catch (e: Throwable) {
                 set(key, DownloadState.Failed(e))
@@ -62,8 +66,20 @@ class DownloadStore(context: Context, private val servers: ServerStore) {
         }
     }
 
+    /** The publications kept for [account], newest first, as they were when downloaded. */
+    suspend fun kept(account: String): List<ChekApi.PublicationSummary> = withContext(Dispatchers.IO) {
+        val dir = File(root, account)
+        (File(dir, "meta").listFiles() ?: emptyArray())
+            .filter { meta -> file(account, meta.nameWithoutExtension.toLongOrNull() ?: -1) != null }
+            .sortedByDescending { it.lastModified() }
+            .mapNotNull { runCatching { ChekJson.decodeFromString(ChekApi.PublicationSummary.serializer(), it.readText()) }.getOrNull() }
+    }
+
     suspend fun remove(account: String, publication: Long) {
-        withContext(Dispatchers.IO) { file(account, publication)?.delete() }
+        withContext(Dispatchers.IO) {
+            file(account, publication)?.delete()
+            File(root, "$account/meta/$publication.json").delete()
+        }
         _states.value = _states.value - key(account, publication)
     }
 
@@ -79,7 +95,7 @@ class DownloadStore(context: Context, private val servers: ServerStore) {
 
     private fun scan(): Map<String, DownloadState> = buildMap {
         root.listFiles()?.forEach { dir ->
-            dir.listFiles()?.forEach { file ->
+            dir.listFiles()?.filter { it.isFile }?.forEach { file ->
                 if (file.name.endsWith(".part")) file.delete()
                 else file.nameWithoutExtension.toLongOrNull()?.let { put(key(dir.name, it), DownloadState.Downloaded) }
             }

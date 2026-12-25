@@ -2,6 +2,12 @@ package page.chek.app.shared
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -42,6 +48,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import page.chek.app.AppContainer
 import page.chek.app.LocalApp
 import page.chek.app.data.api.ChekApi
@@ -59,6 +66,7 @@ import page.chek.app.ui.components.LoadingState
 
 /** A server's home, loaded in one go so the sections appear together. */
 class ServerHomeModel(private val app: AppContainer, private val accountId: String) : ViewModel() {
+    @Serializable
     data class Content(
         val continueReading: List<ChekApi.PublicationSummary>,
         /** Where you are in each of [continueReading] as the server keeps it. */
@@ -71,13 +79,19 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
         private set
     var isRefreshing by mutableStateOf(false)
         private set
+    /** Why what's shown is the last answer rather than a fresh one. */
+    var staleError by mutableStateOf<Throwable?>(null)
+        private set
     private var job: Job? = null
     private var loadedFor: String? = null
+    private val snapshot = Snapshot(app.context, "servers/$accountId/home.json", Content.serializer())
 
     /** Loads when the person signed in changed, not on every return to the screen. */
     fun loadIfNeeded(user: String?) {
         if (loadedFor == user && state !is LoadState.Failed) return
+        val changed = loadedFor != null && loadedFor != user
         loadedFor = user
+        if (changed) state = LoadState.Loading
         load()
     }
 
@@ -90,6 +104,8 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
         job?.cancel()
         if (state is LoadState.Loaded) isRefreshing = true else state = LoadState.Loading
         job = viewModelScope.launch {
+            // The last answer shows at once, while the server is asked again.
+            if (state !is LoadState.Loaded) snapshot.read()?.let { state = LoadState.Loaded(it); isRefreshing = true }
             try {
                 val content = app.servers.withSession(accountId) { client ->
                     coroutineScope {
@@ -110,11 +126,14 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
                     }
                 }
                 state = LoadState.Loaded(content)
+                staleError = null
+                snapshot.write(content)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                // What showed before stays when a refresh fails.
-                if (state !is LoadState.Loaded) state = LoadState.Failed(e)
+                // What showed before stays when a refresh fails, so its
+                // collections and downloads stay reachable offline.
+                if (state !is LoadState.Loaded) state = LoadState.Failed(e) else staleError = e
             } finally {
                 isRefreshing = false
             }
@@ -136,6 +155,14 @@ fun ServerHomeScreen(route: Routes.Server) {
     var menu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val downloadStates by app.downloads.states.collectAsStateWithLifecycle()
+    // Re-read whenever a download finishes or is removed.
+    val kept by produceState(emptyList<ChekApi.PublicationSummary>(), route.accountId, downloadStates) {
+        value = app.downloads.kept(route.accountId)
+    }
+    val open: (ChekApi.PublicationSummary) -> Unit = { pub ->
+        scope.launch { app.openServerPublication(router, route.accountId, pub) }
+    }
 
     // Signing back in, or in as someone else, loads the home again.
     LaunchedEffect(route.accountId, signedIn, account?.userName) {
@@ -161,14 +188,24 @@ fun ServerHomeScreen(route: Routes.Server) {
         val modifier = Modifier.padding(padding)
         when {
             account == null -> EmptyState("Library Removed", "This library has been removed.", modifier = modifier)
-            !signedIn -> EmptyState(
-                title = "Signed Out",
-                message = "Sign in to ${account.name} to keep reading.",
-                icon = Icons.Outlined.NoAccounts,
-                actionLabel = "Sign In",
-                onAction = { router.push(Routes.SignIn(account.id)) },
-                modifier = modifier,
-            )
+            !signedIn -> {
+                val signedOut = @Composable { m: Modifier ->
+                    EmptyState(
+                        title = "Signed Out",
+                        message = "Sign in to ${account.name} to keep reading.",
+                        icon = Icons.Outlined.NoAccounts,
+                        actionLabel = "Sign In",
+                        onAction = { router.push(Routes.SignIn(account.id)) },
+                        modifier = m,
+                    )
+                }
+                if (kept.isEmpty()) signedOut(modifier)
+                else Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    // What's on the device needs no session.
+                    signedOut(Modifier.fillMaxWidth().height(360.dp))
+                    PublicationShelf("Downloaded", account.id, null, kept, onOpen = open)
+                }
+            }
             else -> when (val state = model.state) {
                 LoadState.Loading -> LoadingState(modifier)
                 is LoadState.Failed -> ErrorState(state.error, onRetry = { model.load() }, modifier = modifier)
@@ -179,10 +216,8 @@ fun ServerHomeScreen(route: Routes.Server) {
                 ) {
                     val content = state.value
                     val client = app.servers.client(account.id)
-                    val open: (ChekApi.PublicationSummary) -> Unit = { pub ->
-                        scope.launch { app.openServerPublication(router, account.id, pub) }
-                    }
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.bottomOnly(24.dp)) {
+                        model.staleError?.let { error -> item("stale") { StaleNotice(error, Modifier.animateItem()) } }
                         if (content.continueReading.isNotEmpty()) {
                             item("continue") {
                                 PublicationShelf("Continue Reading", account.id, client, content.continueReading, content.serverProgress, onOpen = open)
@@ -191,6 +226,12 @@ fun ServerHomeScreen(route: Routes.Server) {
                         if (content.recentlyAdded.isNotEmpty()) {
                             item("recent") {
                                 PublicationShelf("Recently Added", account.id, client, content.recentlyAdded, onOpen = open)
+                            }
+                        }
+                        if (kept.isNotEmpty()) {
+                            // Kept on the device, there to open whether or not the server answers.
+                            item("downloaded") {
+                                PublicationShelf("Downloaded", account.id, client, kept, content.serverProgress, onOpen = open)
                             }
                         }
                         item("collections") { SectionHeader("Collections") }

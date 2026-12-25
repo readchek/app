@@ -9,11 +9,15 @@ import page.chek.app.data.api.continueReading
 import page.chek.app.data.api.recentlyAdded
 import page.chek.app.data.servers.withSession
 import java.time.Instant
+import kotlinx.serialization.Serializable
+import page.chek.app.shared.Snapshot
 
 /** A publication someone is reading on a server, maybe on another device. */
+@Serializable
 data class Elsewhere(val accountId: String, val item: ChekApi.ContinueReadingItem, val date: Long)
 
 /** What's new on one server. */
+@Serializable
 data class ServerShelf(val accountId: String, val serverName: String, val publications: List<ChekApi.PublicationSummary>)
 
 data class HomeServers(
@@ -32,8 +36,26 @@ data class HomeServers(
 class HomeServersModel(private val app: AppContainer) {
     private val _state = MutableStateFlow(HomeServers())
     val state: StateFlow<HomeServers> = _state.asStateFlow()
+    private val snapshot = Snapshot(app.context, "home-servers.json", Saved.serializer())
+    private var restored = false
+
+    /** What Home last showed from servers, kept between launches. */
+    @Serializable
+    private data class Saved(val elsewhere: List<Elsewhere>, val shelves: List<ServerShelf>)
 
     suspend fun load(refreshing: Boolean = false) {
+        // The last answer shows at once on launch, and stands in offline.
+        if (!restored) {
+            restored = true
+            snapshot.read()?.let { saved ->
+                val ids = app.servers.accounts.value.map { it.id }.toSet()
+                _state.value = HomeServers(
+                    saved.elsewhere.filter { it.accountId in ids },
+                    saved.shelves.filter { it.accountId in ids },
+                    HomeServers.Phase.Refreshing,
+                )
+            }
+        }
         if (refreshing) _state.value = _state.value.copy(phase = HomeServers.Phase.Refreshing)
         val servers = app.servers
         val signedIn = servers.accounts.value.filter { servers.isSignedIn(it.id) }
@@ -65,6 +87,7 @@ class HomeServersModel(private val app: AppContainer) {
             }
         }
         _state.value = HomeServers(elsewhere, shelves, HomeServers.Phase.Loaded)
+        snapshot.write(Saved(elsewhere, shelves))
     }
 }
 
