@@ -52,7 +52,8 @@ fun ChapterEndPage(
             TextButton(onClick = onOpenNext) { Text("Read On") }
         }
         // The end of a chapter is where readers look for what others said.
-        comments?.let {
+        // As on iOS, only when there's something to read.
+        comments?.takeIf { (it.count ?: 0) > 0 }?.let {
             TextButton(onClick = it.open) { Text(commentsLabel(it.count)) }
         }
     }
