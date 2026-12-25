@@ -79,7 +79,7 @@ fun ServerMenuItems(account: ServerAccount, isSignedIn: Boolean, onEdit: (Server
             onClick = {
                 onDone()
                 scope.launch {
-                    app.downloads.removeAll(account.id)
+                    app.forgetPerson(account.id)
                     app.servers.remove(account.id)
                 }
             },
@@ -154,7 +154,7 @@ fun ServerEditDialogs(editing: ServerEdit?, onDismiss: () -> Unit, onRemoved: ()
                     onDismiss()
                     onRemoved()
                     scope.launch {
-                        app.downloads.removeAll(id)
+                        app.forgetPerson(id)
                         app.servers.remove(id)
                     }
                 }) { Text("Remove Library", color = MaterialTheme.colorScheme.error) }
@@ -194,6 +194,7 @@ fun PublicationShelf(
 ) {
     val app = LocalApp.current
     val positions by app.progress.positions.collectAsStateWithLifecycle()
+    val known by app.serverProgress.fractions.collectAsStateWithLifecycle()
     Column {
         SectionHeader(title, trailing = trailing)
         LazyRow(
@@ -202,7 +203,7 @@ fun PublicationShelf(
         ) {
             items(items, key = { it.id }) { pub ->
                 val status = ReadingStatus.of(positions[PublicationRef.Server(accountId, pub.id).storageKey])
-                    .orServer(serverProgress[pub.id])
+                    .orServer(serverProgress[pub.id] ?: known[DownloadStore.key(accountId, pub.id)])
                 Column(Modifier.width(112.dp).clickable { onOpen(pub) }) {
                     Cover(client?.coverUrl(pub.id), pub.title, client = client)
                     if (status is ReadingStatus.InProgress) {

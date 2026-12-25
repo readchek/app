@@ -195,7 +195,10 @@ fun SignInScreen(route: Routes.SignIn) {
         phase = FormPhase.Connecting
         scope.launch {
             phase = try {
+                val before = account.userName
                 app.servers.connect(account.baseUrl, null, user.trim(), password, account.id)
+                // Someone else now: the last person's things on this device go.
+                if (route.changeUser && !before.equals(user.trim(), ignoreCase = true)) app.forgetPerson(account.id)
                 router.back()
                 FormPhase.Editing
             } catch (e: FormException) {

@@ -1,0 +1,122 @@
+package page.chek.app.home
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import page.chek.app.LocalApp
+import page.chek.app.data.api.ChekApi
+import page.chek.app.library.Book
+import page.chek.app.library.library
+import page.chek.app.nav.LocalRouter
+import page.chek.app.reader.ReadingStatus
+import page.chek.app.reader.progress
+import page.chek.app.shared.openServerPublication
+import page.chek.app.ui.components.Cover
+
+/** What you read most recently and haven't finished, so it resumes from anywhere in the app. */
+private sealed interface NowReading {
+    val title: String
+    val fraction: Double
+
+    data class Local(val book: Book, override val fraction: Double) : NowReading {
+        override val title get() = book.title
+    }
+
+    data class Remote(val accountId: String, val publication: ChekApi.PublicationSummary, override val fraction: Double) : NowReading {
+        override val title get() = publication.title
+    }
+}
+
+/**
+ * A quiet bar above the navigation bar with what you're reading, as a
+ * music app shows what's playing. Shows nothing when there's nothing to
+ * resume. Server publications are those Home knows, from the library you
+ * are signed in to.
+ */
+@Composable
+fun NowReadingBar(modifier: Modifier = Modifier) {
+    val app = LocalApp.current
+    val router = LocalRouter.current
+    val scope = rememberCoroutineScope()
+    val books by app.library.books.collectAsStateWithLifecycle()
+    val positions by app.progress.positions.collectAsStateWithLifecycle()
+    val home by app.homeServers.state.collectAsStateWithLifecycle()
+    val current = remember(books, positions, home) {
+        val known = (home.elsewhere.map { it.accountId to it.item.publication } +
+            home.shelves.flatMap { shelf -> shelf.publications.map { shelf.accountId to it } })
+            .associateBy { (account, pub) -> "server/$account/${pub.id}" }
+        val candidates = positions.entries
+            .filter { (_, position) -> ReadingStatus.of(position) is ReadingStatus.InProgress }
+            .sortedByDescending { it.value.updatedAt }
+        candidates.firstNotNullOfOrNull { (key, position) ->
+            when {
+                key.startsWith("local/") -> books.firstOrNull { it.ref.storageKey == key }?.let { NowReading.Local(it, position.progression) }
+                key.startsWith("server/") -> known[key]?.let { (account, pub) ->
+                    // Signed out, it would open to an alert.
+                    if (app.servers.isSignedIn(account)) NowReading.Remote(account, pub, position.progression) else null
+                }
+                else -> null
+            }
+        }
+    } ?: return
+
+    Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        when (current) {
+                            is NowReading.Local -> router.open(app.library.readingItem(current.book))
+                            is NowReading.Remote -> scope.launch { app.openServerPublication(router, current.accountId, current.publication) }
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (current) {
+                    is NowReading.Local -> Cover(current.book.coverFile(app.library.root), current.title, Modifier.width(24.dp))
+                    is NowReading.Remote -> {
+                        val client = remember(current.accountId) { app.servers.client(current.accountId) }
+                        Cover(client?.coverUrl(current.publication.id), current.title, Modifier.width(24.dp), client = client)
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(current.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (current.fraction >= 0.01) {
+                        Text(
+                            "${(current.fraction * 100).toInt()}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Continue reading ${current.title}")
+            }
+        }
+    }
+}

@@ -1,5 +1,10 @@
 package page.chek.app.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Switch
+import page.chek.app.sources.siteUpdates
+import page.chek.app.shared.forgetPerson
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
@@ -79,9 +84,11 @@ internal fun AccountSheet(account: ServerAccount, onDismiss: () -> Unit) {
 
             if (signedIn) ContentRatingsSection(account)
 
+            if (!account.isDemo && signedIn) SiteUpdatesSection(account)
+
             if (account.isDemo) {
                 SettingsRow("Close Sample Library", accent = true, onClick = {
-                    scope.launch { app.servers.remove(account.id); onDismiss() }
+                    scope.launch { app.forgetPerson(account.id); app.servers.remove(account.id); onDismiss() }
                 })
             } else {
                 SectionHeader("Account")
@@ -111,7 +118,7 @@ internal fun AccountSheet(account: ServerAccount, onDismiss: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmingRemoval = false
-                    scope.launch { app.servers.remove(account.id); onDismiss() }
+                    scope.launch { app.forgetPerson(account.id); app.servers.remove(account.id); onDismiss() }
                 }) { Text("Remove Library", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmingRemoval = false }) { Text("Cancel") } },
@@ -251,5 +258,40 @@ private fun ContentRatingsSection(account: ServerAccount) {
             !webReachable -> "Applies to search and sites in this library, on all your devices. Mature series can be turned on from the web only when the server has an https address."
             else -> "Applies to search and sites in this library, on all your devices. Mature series, for adults only, can be turned on from the web."
         }
+    )
+}
+
+/** Whether a shared library's sites update by themselves, and the updates waiting when they don't. */
+@Composable
+private fun SiteUpdatesSection(account: ServerAccount) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    val pending by app.siteUpdates.pending.collectAsStateWithLifecycle()
+    val checking by app.siteUpdates.checking.collectAsStateWithLifecycle()
+    var automatic by remember(account.id) { mutableStateOf(app.siteUpdates.isAutomatic(account.id)) }
+    val waiting = pending[account.id] ?: 0
+    LaunchedEffect(account.id) { app.siteUpdates.check(account.id, force = false) }
+
+    SectionHeader("Sites")
+    SettingsRow(
+        "Update Sites Automatically",
+        onClick = { automatic = !automatic; scope.launch { app.siteUpdates.setAutomatic(account.id, automatic) } },
+        trailing = {
+            Switch(checked = automatic, onCheckedChange = { on -> automatic = on; scope.launch { app.siteUpdates.setAutomatic(account.id, on) } })
+        },
+    )
+    when {
+        account.id in checking -> SettingsRow("Checking for updates\u2026", trailing = {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        })
+        waiting > 0 -> SettingsRow(
+            if (waiting == 1) "Update 1 Site" else "Update $waiting Sites",
+            accent = true,
+            onClick = { scope.launch { app.siteUpdates.updateAll(account.id) } },
+        )
+    }
+    SectionFooter(
+        if (automatic) "Chek looks for new versions of this library's sites a few times a day and installs them."
+        else "Chek looks for new versions of this library's sites a few times a day and shows how many are waiting on the Shared tab."
     )
 }

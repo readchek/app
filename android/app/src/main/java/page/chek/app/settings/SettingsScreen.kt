@@ -1,5 +1,16 @@
 package page.chek.app.settings
 
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.TextFields
+import page.chek.app.reader.readerSettings
+import page.chek.app.reader.AppearanceSheet
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import page.chek.app.shared.downloads
+import androidx.compose.material.icons.outlined.VisibilityOff
+import page.chek.app.reader.hiddenCommenters
+import page.chek.app.shared.forgetPerson
+import page.chek.app.shared.libraryOrder
 import page.chek.app.shared.readableWidth
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -68,9 +79,12 @@ fun SettingsScreen() {
     val context = LocalContext.current
     val appearance by app.appearance.state.collectAsStateWithLifecycle()
     val accounts by app.servers.accounts.collectAsStateWithLifecycle()
+    val order by app.libraryOrder.order.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var selectedAccount by remember { mutableStateOf<String?>(null) }
     var sampleOpening by remember { mutableStateOf(false) }
+    var showingHidden by remember { mutableStateOf(false) }
+    var readingDefaults by remember { mutableStateOf<ReadingDefaults?>(null) }
     val version = remember { versionDescription(context) }
     val open: (String) -> Unit = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 
@@ -108,8 +122,30 @@ fun SettingsScreen() {
                 }
             }
 
+            section("Reading")
+            item {
+                // What books and comics not opened yet start with; each one keeps its own after.
+                SettingsRow("Books", icon = Icons.Outlined.TextFields, onClick = { readingDefaults = ReadingDefaults.Books })
+                SettingsRow("Comics", icon = Icons.Outlined.AutoStories, onClick = { readingDefaults = ReadingDefaults.Comics })
+            }
+            footer("Changes here apply to books and comics you haven't opened yet. Each one keeps the settings you choose while reading it.")
+
+            section("Comments")
+            item {
+                val hidden by app.hiddenCommenters.all.collectAsStateWithLifecycle()
+                val count = hidden.values.sumOf { it.size }
+                SettingsRow(
+                    "Hidden Commenters",
+                    icon = Icons.Outlined.VisibilityOff,
+                    onClick = { showingHidden = true },
+                    // A count only when there's someone to count.
+                    trailing = if (count > 0) ({ Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+                )
+            }
+            footer("Comments come from each site and are read-only. To report one, use its menu to open it on its site.")
+
             section("Shared Libraries")
-            accounts.forEach { account ->
+            app.libraryOrder.sorted(accounts, order).forEach { account ->
                 item(key = account.id) {
                     val signedIn = app.servers.isSignedIn(account.id)
                     SettingsRow(
@@ -127,7 +163,7 @@ fun SettingsScreen() {
             val demo = accounts.firstOrNull { it.isDemo }
             item {
                 if (demo != null) {
-                    SettingsRow("Close Sample Library", accent = true, onClick = { scope.launch { app.servers.remove(demo.id) } })
+                    SettingsRow("Close Sample Library", accent = true, onClick = { scope.launch { app.forgetPerson(demo.id); app.servers.remove(demo.id) } })
                 } else {
                     SettingsRow(
                         "Try the Sample Library",
@@ -169,12 +205,27 @@ fun SettingsScreen() {
         }
     }
 
+    if (showingHidden) HiddenCommentersSheet(onDismiss = { showingHidden = false })
+    readingDefaults?.let { kind ->
+        val all by app.readerSettings.all.collectAsStateWithLifecycle()
+        AppearanceSheet(
+            settings = all[DEFAULTS_KEY] ?: app.readerSettings.settings(DEFAULTS_KEY),
+            isBook = kind == ReadingDefaults.Books,
+            onChange = { change -> app.readerSettings.update(DEFAULTS_KEY, change) },
+            onDismiss = { readingDefaults = null },
+        )
+    }
     selectedAccount?.let { id ->
         val account = accounts.firstOrNull { it.id == id }
         if (account == null) selectedAccount = null
         else AccountSheet(account, onDismiss = { selectedAccount = null })
     }
 }
+
+private enum class ReadingDefaults { Books, Comics }
+
+/** The reader store's key for what publications not opened yet start with. */
+private const val DEFAULTS_KEY = "_defaults"
 
 private fun hostOf(account: ServerAccount): String = Uri.parse(account.baseUrl).host ?: account.baseUrl
 
@@ -184,32 +235,66 @@ private fun versionDescription(context: android.content.Context): String = runCa
 }.getOrDefault("?")
 
 /** What the app keeps on the device, and a way to clear what can be fetched again. */
+private data class StorageSizes(val library: Long, val downloads: Long, val cache: Long) {
+    val total: Long get() = library + downloads + cache
+}
+
 private fun LazyListScope.storageSection() {
     section("Storage")
     item {
         val app = LocalApp.current
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        var sizes by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+        var sizes by remember { mutableStateOf<StorageSizes?>(null) }
         var clearing by remember { mutableStateOf(false) }
+        var confirmingRemoval by remember { mutableStateOf(false) }
         val cacheDir = context.cacheDir
-        LaunchedEffect(Unit) { sizes = app.library.size() to folderSize(cacheDir) }
+        suspend fun measure() = StorageSizes(app.library.size(), app.downloads.size(), folderSize(cacheDir))
+        LaunchedEffect(Unit) { sizes = measure() }
         val format: (Long?) -> String = { it?.let { b -> Formatter.formatShortFileSize(context, b) } ?: "\u2026" }
-        SettingsRow("Library", icon = Icons.Outlined.Storage, trailing = { Text(format(sizes?.first), color = MaterialTheme.colorScheme.onSurfaceVariant) })
-        SettingsRow("Recently Read and Covers", trailing = { Text(format(sizes?.second), color = MaterialTheme.colorScheme.onSurfaceVariant) })
-        if ((sizes?.second ?: 0) > 0) {
-            SettingsRow("Free Up Space", accent = true, enabled = !clearing, onClick = {
-                clearing = true
-                scope.launch {
-                    withContext(Dispatchers.IO) { cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
-                    app.images.memoryCache?.clear()
-                    sizes = app.library.size() to folderSize(cacheDir)
-                    clearing = false
-                }
-            })
+        val current = sizes
+        if (current != null && current.total == 0L) {
+            // One line rather than three zeros over dead buttons.
+            SettingsRow("Nothing stored yet.", enabled = false)
+        } else {
+            SettingsRow("Library", icon = Icons.Outlined.Storage, trailing = { Text(format(current?.library), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            SettingsRow("Downloads", trailing = { Text(format(current?.downloads), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            SettingsRow("Recently Read and Covers", trailing = { Text(format(current?.cache), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            // Each action only while it has something to act on.
+            if ((current?.cache ?: 0) > 0) {
+                SettingsRow("Free Up Space", accent = true, enabled = !clearing, onClick = {
+                    clearing = true
+                    scope.launch {
+                        withContext(Dispatchers.IO) { cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+                        app.images.memoryCache?.clear()
+                        sizes = measure()
+                        clearing = false
+                    }
+                })
+            }
+            if ((current?.downloads ?: 0) > 0) {
+                SettingsRow("Remove All Downloads", destructive = true, onClick = { confirmingRemoval = true })
+            }
+        }
+        if (confirmingRemoval) {
+            AlertDialog(
+                onDismissRequest = { confirmingRemoval = false },
+                title = { Text("Remove All Downloads?") },
+                text = { Text("You can download them again any time.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmingRemoval = false
+                        scope.launch {
+                            app.downloads.removeEverything()
+                            sizes = measure()
+                        }
+                    }) { Text("Remove Downloads", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { confirmingRemoval = false }) { Text("Cancel") } },
+            )
         }
     }
-    footer("Freeing up space clears copies of recently read books from shared libraries and cover images. They're fetched again as you read. Your library and reading positions are kept.")
+    footer("Freeing up space clears copies of recently read books from shared libraries and cover images. They're fetched again as you read. Your library, downloads, and reading positions are kept.")
 }
 
 private suspend fun folderSize(folder: File): Long = withContext(Dispatchers.IO) {
