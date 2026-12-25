@@ -21,8 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -41,15 +39,8 @@ fun ReaderSignInPrompt(session: ReaderSession, onSignIn: (accountId: String) -> 
     // A publication that's all on the device needs no session to read.
     val account = accountId?.takeIf { session.item.content !is ReadingContent.LocalFile }
         ?.let { id -> accounts.firstOrNull { it.id == id } }
-    // The store drops a token without a new account list to tell of it, so
-    // the token is looked for again now and then; it's one file check.
-    val hasToken by produceState(true, account?.id) {
-        val id = account?.id ?: return@produceState
-        while (true) {
-            value = app.servers.isSignedIn(id)
-            delay(3_000)
-        }
-    }
+    // Accounts carry whether their session is kept, so this hears a sign-out as it happens.
+    val hasToken = account?.hasSession ?: true
     val isSignedOut = account != null && !hasToken && session.phase is ReaderPhase.Ready
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(
