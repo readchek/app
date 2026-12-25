@@ -105,7 +105,8 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         ?: item.startLocator?.takeIf { it.href.isNotEmpty() }
         private set
 
-    private val client: ChekClient? = item.ref.serverId?.let { app.servers.client(it) }
+    // Asked for each time, so trying again after signing in again uses the new session.
+    private val client: ChekClient? get() = item.ref.serverId?.let { app.servers.client(it) }
     private var revision: Long = app.progress.position(item.ref.storageKey)?.revision ?: 0
     private var localSave: Job? = null
     private var serverSave: Job? = null
@@ -121,6 +122,8 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
                 ReaderPhase.Ready(open())
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                // The failure view offers to sign in only once the session is known to be gone.
+                if (e is ChekError.Unauthorized) client?.let { c -> item.ref.serverId?.let { app.servers.sessionExpired(it, c.token) } }
                 ReaderPhase.Failed(ReaderFailure.of(e, item.kind))
             }
         }
