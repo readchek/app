@@ -72,6 +72,14 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
     var isRefreshing by mutableStateOf(false)
         private set
     private var job: Job? = null
+    private var loadedFor: String? = null
+
+    /** Loads when the person signed in changed, not on every return to the screen. */
+    fun loadIfNeeded(user: String?) {
+        if (loadedFor == user && state !is LoadState.Failed) return
+        loadedFor = user
+        load()
+    }
 
     fun load() {
         job?.cancel()
@@ -126,7 +134,7 @@ fun ServerHomeScreen(route: Routes.Server) {
 
     // Signing back in, or in as someone else, loads the home again.
     LaunchedEffect(route.accountId, signedIn, account?.userName) {
-        if (signedIn) model.load()
+        if (signedIn) model.loadIfNeeded(account?.userName)
     }
 
     Scaffold(
