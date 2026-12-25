@@ -1,0 +1,144 @@
+package page.chek.app.reader
+
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import page.chek.app.data.api.Locator
+import java.io.File
+
+/** An open PDF. PdfRenderer draws one page at a time, so drawing takes turns. */
+class PdfPages(file: File) : AutoCloseable {
+    private val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    private val renderer = PdfRenderer(descriptor)
+    private val lock = Mutex()
+    val count: Int = renderer.pageCount
+
+    suspend fun render(index: Int, width: Int): Bitmap = lock.withLock {
+        withContext(Dispatchers.IO) {
+            renderer.openPage(index).use { page ->
+                val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(android.graphics.Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                bitmap
+            }
+        }
+    }
+
+    override fun close() {
+        runCatching { renderer.close() }
+        runCatching { descriptor.close() }
+    }
+}
+
+@Composable
+fun PdfReader(
+    session: ReaderSession,
+    pdf: OpenedContent.Pdf,
+    background: Color,
+    onTap: () -> Unit,
+    onFailure: (ReaderFailure) -> Unit,
+) {
+    val pages = remember(pdf) { runCatching { PdfPages(pdf.file) } }
+    val document = pages.getOrNull()
+    DisposableEffect(document) { onDispose { document?.close() } }
+    if (document == null) {
+        LaunchedEffect(Unit) {
+            onFailure(if (pages.exceptionOrNull() is SecurityException) ReaderFailure.Protected else ReaderFailure.Damaged)
+        }
+        return
+    }
+    val count = document.count
+    val pager = rememberPagerState(initialPage = ReaderSession.pageIndex(session.start, count) ?: 0) { count }
+    val scope = rememberCoroutineScope()
+    var zoomed by remember { mutableStateOf(false) }
+    val currentSession by rememberUpdatedState(session)
+
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { index ->
+            currentSession.onLocation(
+                ReaderLocation(
+                    locator = ReaderSession.pdfLocator(index, count),
+                    progression = (index + 1).toDouble() / count,
+                    position = index + 1,
+                    count = count,
+                    atEnd = index == count - 1,
+                )
+            )
+        }
+    }
+    DisposableEffect(pager) {
+        session.navigator = object : ReaderNavigator {
+            override fun next() { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(count - 1)) } }
+            override fun previous() { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } }
+            override fun goToProgression(progression: Double) = goToPage((progression * (count - 1)).toInt())
+            override fun goTo(locator: Locator) { ReaderSession.pageIndex(locator, count)?.let(::goToPage) }
+            override fun goToPage(index: Int) { scope.launch { pager.scrollToPage(index.coerceIn(0, count - 1)) } }
+        }
+        onDispose { session.navigator = null }
+    }
+
+    // Twice the screen's width, so a zoomed page stays sharp.
+    val width = with(LocalDensity.current) { (LocalConfiguration.current.screenWidthDp.dp.toPx() * 2).toInt().coerceAtMost(3000) }
+
+    HorizontalPager(
+        state = pager,
+        userScrollEnabled = !zoomed,
+        beyondViewportPageCount = 1,
+        modifier = Modifier.fillMaxSize().background(background),
+    ) { index ->
+        ZoomablePage(
+            onTap = { zone ->
+                when (zone) {
+                    TapZone.Center -> onTap()
+                    TapZone.Start -> session.navigator?.previous()
+                    TapZone.End -> session.navigator?.next()
+                }
+            },
+            onZoomedChange = { zoomed = it },
+        ) {
+            val bitmap by produceState<Bitmap?>(null, index, width) {
+                value = runCatching { document.render(index, width) }.getOrNull()
+            }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val shown = bitmap
+                if (shown != null) {
+                    Image(shown.asImageBitmap(), contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                } else {
+                    CircularProgressIndicator(strokeWidth = 2.dp, color = Color.Gray.copy(alpha = 0.5f))
+                }
+            }
+        }
+    }
+}
