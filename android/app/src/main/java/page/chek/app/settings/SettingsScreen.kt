@@ -1,5 +1,6 @@
 package page.chek.app.settings
 
+import page.chek.app.shared.readableWidth
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -78,7 +79,7 @@ fun SettingsScreen() {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = { ChekTopBar("Settings", scroll) },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
+        LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
             section("Appearance")
             item {
                 SettingsRow(

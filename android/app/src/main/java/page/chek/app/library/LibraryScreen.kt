@@ -62,6 +62,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
+import page.chek.app.shared.gridCoverMinWidth
+import page.chek.app.shared.readableWidth
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -179,10 +184,10 @@ fun LibraryScreen() {
                 )
             }
             options.layout == LibraryLayout.Grid -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(Metrics.gridMinCover),
+                columns = GridCells.Adaptive(gridCoverMinWidth(Metrics.gridMinCover)),
                 contentPadding = PaddingValues(
-                    start = Metrics.margin,
-                    end = Metrics.margin,
+                    start = padding.calculateStartPadding(LocalLayoutDirection.current) + Metrics.margin,
+                    end = padding.calculateEndPadding(LocalLayoutDirection.current) + Metrics.margin,
                     top = padding.calculateTopPadding() + 8.dp,
                     bottom = padding.calculateBottomPadding() + 24.dp,
                 ),
@@ -212,7 +217,7 @@ fun LibraryScreen() {
             }
             else -> LazyColumn(
                 contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.readableWidth().fillMaxSize(),
             ) {
                 items(shown, key = { it.id }) { book ->
                     val status = ReadingStatus.of(positions[book.ref.storageKey])
