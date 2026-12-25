@@ -103,7 +103,7 @@ class ChapterDownloads(private val context: Context, private val servers: Server
                 )
                 details[key] = about
                 withContext(Dispatchers.IO) {
-                    runCatching { File(root, "$key.json").writeText(ChekJson.encodeToString(DownloadedChapter.serializer(), about)) }
+                    runCatching { page.chek.app.data.StoreFiles.write(File(root, "$key.json"), ChekJson.encodeToString(DownloadedChapter.serializer(), about)) }
                 }
                 set(key, DownloadState.Downloaded)
             } catch (e: kotlinx.coroutines.CancellationException) {
