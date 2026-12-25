@@ -1,5 +1,7 @@
 package page.chek.app.sources
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -109,13 +111,39 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
     var firstChapter by mutableStateOf<SourceChapter?>(null)
         private set
     private var nextOffset: Int? = 0
+    /** Whether what's showing came from [SeriesCache] and the site hasn't answered yet. */
+    private var isCached = false
 
     suspend fun load(refresh: Boolean = false) = coroutineScope {
+        if (series !is LoadState.Loaded && chapters.isEmpty()) showCached()
         val details = async { loadSeries() }
         val formats = async { app.learnFormats(account, source) }
         loadChapters(refresh)
         details.await()
         formats.await()
+        saveSnapshot()
+    }
+
+    /** What the site said last time shows at once, rather than nothing until it answers. */
+    private suspend fun showCached() {
+        val snapshot = SeriesCache.read(app.context, account, source, seriesId) ?: return
+        series = LoadState.Loaded(snapshot.series)
+        if (snapshot.order == order && snapshot.chapters.isNotEmpty()) {
+            chapters = snapshot.chapters
+            total = snapshot.total
+            chapterCount = snapshot.chapterCount
+            phase = PagePhase.Complete
+            isCached = true
+        }
+    }
+
+    private suspend fun saveSnapshot() {
+        val loaded = (series as? LoadState.Loaded)?.value ?: return
+        if (isCached) return
+        SeriesCache.write(
+            app.context, account, source,
+            SeriesCache.Snapshot(series = loaded, order = order, chapters = chapters.take(200), total = total, chapterCount = chapterCount),
+        )
     }
 
     private suspend fun loadSeries() {
@@ -148,6 +176,7 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
         try {
             val page = app.servers.withSession(account) { it.sourceChapterPage(source, seriesId, order, offset, 100, refresh) }
             chapters = if (replace) page.items else chapters + page.items
+            isCached = false
             total = page.total
             chapterCount = page.chapterCount
             preferredGroup = page.preferredGroup
@@ -158,7 +187,12 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
             if (order == ChapterOrder.OldestFirst && replace) firstChapter = page.items.firstOrNull()
             if (order == ChapterOrder.NewestFirst && nextOffset == null) firstChapter = chapters.lastOrNull()
         } catch (e: Exception) {
-            phase = if (replace) PagePhase.Failed(e.asChekError()) else PagePhase.Idle.also { nextOffset = null }
+            phase = when {
+                // The chapters seen last time stay when the site can't be reached.
+                replace && isCached -> PagePhase.Complete.also { nextOffset = null }
+                replace -> PagePhase.Failed(e.asChekError())
+                else -> PagePhase.Idle.also { nextOffset = null }
+            }
         }
     }
 
@@ -174,6 +208,39 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
     suspend fun prefer(group: String?) {
         runCatching { app.servers.withSession(account) { it.setReleaseGroup(source, seriesId, group) } }
         loadChapters()
+    }
+
+    fun isFirst(chapter: SourceChapter): Boolean =
+        firstChapter?.id == chapter.id || (order == ChapterOrder.OldestFirst && chapters.firstOrNull()?.id == chapter.id)
+
+    /**
+     * Every chapter before [chapter] in reading order, asked of the site
+     * oldest first, since the ones before it may not be loaded yet. Falls
+     * back to the loaded ones when the site can't be reached.
+     */
+    suspend fun chaptersBefore(chapter: SourceChapter): List<SourceChapter> {
+        val ids = chapter.allReleases.map { it.id }.toSet()
+        val earlier = mutableListOf<SourceChapter>()
+        var offset: Int? = 0
+        var pages = 0
+        try {
+            while (pages < 100) {
+                val current = offset ?: break
+                val page = app.servers.withSession(account) { it.sourceChapterPage(source, seriesId, ChapterOrder.OldestFirst, current, 100) }
+                pages++
+                for (item in page.items) {
+                    if (item.allReleases.any { it.id in ids }) return earlier
+                    earlier += item
+                }
+                val next = page.nextOffset ?: (current + page.items.size).takeIf { it < page.total && page.items.isNotEmpty() }
+                offset = next?.takeIf { it > current }
+            }
+        } catch (_: Exception) {
+        }
+        // Not found or not reached: only what's loaded is known.
+        val index = chapters.indexOfFirst { it.id == chapter.id }
+        if (index < 0) return emptyList()
+        return if (order == ChapterOrder.NewestFirst) chapters.drop(index + 1) else chapters.take(index)
     }
 
     /** Release groups seen in the loaded chapters, for the picker. */
@@ -243,6 +310,8 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
     val follow = follows.firstOrNull { it.key == page.chek.app.sources.FollowedSeries.key(model.account, model.source, series.id) }
     val unseen = follow?.unseen.orEmpty().map { it.id }.toSet()
     val next = remember(positions, model.chapters, model.firstChapter) { nextToRead(app, model) }
+    // The answer doesn't change anything here: the check runs either way and notifies only if allowed.
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     fun open(chapter: SourceChapter) {
         router.open(app.readingItem(chapterRef(model.account, model.source, series, chapter)))
@@ -261,7 +330,12 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
                 onRead = { next?.let { open(it.first) } },
                 onFollow = {
                     if (follow != null) app.follows.unfollow(follow.key)
-                    else app.follows.follow(series, model.total ?: 0, model.account, model.source)
+                    else if (app.follows.follow(series, model.total ?: 0, model.account, model.source) &&
+                        FollowNotifications.needsPermission(app.context)
+                    ) {
+                        // Asked the first time you follow a series, which is when notifications first mean something.
+                        askToNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 },
             )
         }
@@ -299,6 +373,13 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
                         onPick = { release -> open(chapter.picking(release)) },
                         onMarkFinished = { app.markFinished(model.account, model.source, chapter) },
                         onMarkUnread = { app.markUnread(model.account, model.source, chapter) },
+                        onMarkPrevious = if (model.isFirst(chapter)) null else ({
+                            scope.launch {
+                                model.chaptersBefore(chapter)
+                                    .filter { app.status(model.account, model.source, it) != ReadingStatus.Finished }
+                                    .forEach { app.markFinished(model.account, model.source, it) }
+                            }
+                        }),
                     )
                 }
                 if (model.phase == PagePhase.LoadingMore) {
@@ -483,6 +564,7 @@ private fun ChapterRow(
     onPick: (page.chek.app.data.api.SourceRelease) -> Unit,
     onMarkFinished: () -> Unit,
     onMarkUnread: () -> Unit,
+    onMarkPrevious: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
     val finished = status == ReadingStatus.Finished
@@ -514,6 +596,9 @@ private fun ChapterRow(
                 DropdownMenuItem(text = { Text("Mark as Unread") }, onClick = { menu = false; onMarkUnread() })
             } else {
                 DropdownMenuItem(text = { Text("Mark as Finished") }, onClick = { menu = false; onMarkFinished() })
+            }
+            if (onMarkPrevious != null) {
+                DropdownMenuItem(text = { Text("Mark Previous as Finished") }, onClick = { menu = false; onMarkPrevious() })
             }
             val releases = chapter.releases.orEmpty()
             if (releases.size > 1) {
