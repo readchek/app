@@ -1,5 +1,7 @@
 package page.chek.app.search
 
+import page.chek.app.data.api.SourceSeriesItem
+import page.chek.app.sources.SeriesCell
 import page.chek.app.shared.DemoBanner
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -166,8 +168,13 @@ private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened:
     val found = results.mapNotNull { r ->
         (r.state as? LoadState.Loaded)?.value?.filter { model.filter.matches(it.kind) }?.takeIf { it.isNotEmpty() }?.let { r to it }
     }
+    val sites = model.sites.filter { it.matches(model.filter) }
+    val foundSites = sites.mapNotNull { site -> (site.state as? LoadState.Loaded)?.value?.takeIf { it.isNotEmpty() }?.let { site to it } }
     val searching = results.filter { it.state is LoadState.Loading }
+    val searchingSites = sites.filter { it.state is LoadState.Loading }
     val failures = results.filter { it.state is LoadState.Failed }
+    val siteFailures = sites.filter { it.state is LoadState.Failed }
+    val searchingNames = searching.map { it.name } + searchingSites.map { it.source.name }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item("filters") {
@@ -212,7 +219,15 @@ private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened:
                 }
             }
         }
-        if (searching.isNotEmpty()) {
+        foundSites.forEach { (site, items) ->
+            item("site-${site.id}") {
+                SiteShelf(site, items, onHeader = { router.push(Routes.Source(site.accountId, site.source.id, site.source.name)) }) { series ->
+                    onOpened()
+                    router.push(Routes.SourceSeries(site.accountId, site.source.id, series.id, series.title))
+                }
+            }
+        }
+        if (searchingNames.isNotEmpty()) {
             item("searching") {
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
@@ -221,7 +236,7 @@ private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened:
                 ) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Text(
-                        "Searching ${listNames(searching.map { it.name })}…",
+                        "Searching ${listNames(searchingNames)}…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -238,7 +253,19 @@ private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened:
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
             )
         }
-        if (results.isNotEmpty() && local.isEmpty() && found.isEmpty() && searching.isEmpty() && failures.isEmpty()) {
+        items(siteFailures, key = { "failed-site-${it.id}" }) { site ->
+            val error = (site.state as LoadState.Failed).error
+            ListItem(
+                leadingContent = { Icon(Icons.Outlined.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                headlineContent = { Text("Couldn't search ${site.source.name}") },
+                supportingContent = { Text((error as? ChekError)?.title ?: "Couldn't Load Content") },
+                trailingContent = { TextButton(onClick = { model.retrySite(site.id) }) { Text("Try Again") } },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        }
+        if (results.isNotEmpty() && local.isEmpty() && found.isEmpty() && foundSites.isEmpty() &&
+            searchingNames.isEmpty() && failures.isEmpty() && siteFailures.isEmpty()
+        ) {
             item("nothing") {
                 EmptyState(
                     title = "No Results",
@@ -261,6 +288,24 @@ private fun ServerShelf(place: ServerResults, items: List<ChekApi.PublicationSum
         items = items,
         onOpen = onOpen,
     )
+}
+
+/** What one site found, headed by its name leading to everything it has. */
+@Composable
+private fun SiteShelf(site: SiteResults, items: List<SourceSeriesItem>, onHeader: () -> Unit, onOpen: (SourceSeriesItem) -> Unit) {
+    val app = LocalApp.current
+    val client = remember(site.accountId) { app.servers.client(site.accountId) }
+    Column {
+        SectionHeader(site.source.name, modifier = Modifier.clickable(onClick = onHeader))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(items, key = { it.id }) { series ->
+                SeriesCell(series, client, Modifier.width(112.dp).clickable { onOpen(series) })
+            }
+        }
+    }
 }
 
 /** Books on this device whose title, author or series has every word typed. */
