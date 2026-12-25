@@ -7,6 +7,8 @@ const host = window.ChekHost
 const send = (type, data = {}) => host?.post(JSON.stringify({ type, ...data }))
 const element = document.getElementById("book")
 let view
+let afterEnd
+let commentsLabel = null
 
 /** One source chapter's HTML, read as a book of one document. */
 class HtmlChapter {
@@ -55,7 +57,8 @@ async function open(config) {
         }
         send("opened", { toc: book.toc, title: book.metadata.title, rtl: book.metadata.readingProgression === "rtl", positionCount: book.positionCount })
         const ends = {}
-        if (config.after) ends.after = endElement(config.after.label, config.after.title)
+        if (config.after) ends.after = afterEnd = endElement(config.after.label, config.after.title)
+        showComments()
         if (config.before) ends.before = endElement(config.before.label, config.before.title)
         if (config.background) document.body.style.background = config.background
         // Coming back from the next chapter opens at the end; a book finished
@@ -88,7 +91,31 @@ async function open(config) {
     }
 }
 
+// The chapter's comments, offered on its end page once they're known to be there.
+function showComments() {
+    if (!afterEnd) return
+    let button = afterEnd.querySelector(".chek-comments")
+    if (!commentsLabel) {
+        button?.remove()
+        return
+    }
+    if (!button) {
+        button = document.createElement("button")
+        button.className = "chek-comments"
+        button.addEventListener("click", (event) => {
+            event.stopPropagation()
+            send("comments")
+        })
+        afterEnd.appendChild(button)
+    }
+    button.textContent = commentsLabel
+}
+
 window.chek = {
+    setComments: (label) => {
+        commentsLabel = label
+        showComments()
+    },
     open,
     next: () => view?.next(),
     previous: () => view?.previous(),

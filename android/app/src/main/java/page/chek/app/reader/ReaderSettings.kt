@@ -19,7 +19,16 @@ data class ReaderSettings(
     val lineSpacing: LineSpacing = LineSpacing.Original,
     val margins: Margins = Margins.Regular,
     val readingMode: ReadingMode = ReadingMode.Automatic,
+    val spreads: Spreads = Spreads.Automatic,
 ) {
+    /** Whether comic pages show two at a time, as a printed book's spread. */
+    @Serializable
+    enum class Spreads(val label: String, val footnote: String) {
+        Automatic("Auto", "Two pages side by side when the screen is wider than it's tall."),
+        Single("Single", "One page at a time."),
+        Double("Double", "Two pages side by side, with the cover on its own."),
+    }
+
     @Serializable
     enum class BookTheme(val label: String) {
         Automatic("Auto"), Light("Light"), Sepia("Sepia"), Dark("Dark");
@@ -71,15 +80,28 @@ enum class ResolvedTheme(val value: String, val background: Color, val foregroun
 }
 
 @Serializable
-private data class StoredReaderSettings(val version: Int = 1, val settings: Map<String, ReaderSettings> = emptyMap())
+private data class StoredReaderSettings(
+    val version: Int = 1,
+    val settings: Map<String, ReaderSettings> = emptyMap(),
+    val turnsWithVolumeButtons: Boolean = false,
+)
 
 /** Owns reader settings, keyed by [ReadingItem.settingsKey]. */
 class ReaderSettingsStore(context: Context) {
     private val file = File(context.filesDir, "reader-settings.json")
-    private val _all = MutableStateFlow(
-        runCatching { ChekJson.decodeFromString<StoredReaderSettings>(file.readText()).settings }.getOrDefault(emptyMap())
-    )
+    private val stored = runCatching { ChekJson.decodeFromString<StoredReaderSettings>(file.readText()) }.getOrDefault(StoredReaderSettings())
+    private val _all = MutableStateFlow(stored.settings)
     val all: StateFlow<Map<String, ReaderSettings>> = _all.asStateFlow()
+
+    // Android readers expect the volume buttons to turn pages, but they
+    // also change the volume, so it's a choice that holds everywhere.
+    private val _volumeButtons = MutableStateFlow(stored.turnsWithVolumeButtons)
+    val turnsWithVolumeButtons: StateFlow<Boolean> = _volumeButtons.asStateFlow()
+
+    fun setTurnsWithVolumeButtons(on: Boolean) {
+        _volumeButtons.value = on
+        save()
+    }
 
     fun settings(key: String): ReaderSettings = _all.value[key] ?: _all.value[DEFAULTS] ?: ReaderSettings()
 
@@ -87,8 +109,13 @@ class ReaderSettingsStore(context: Context) {
     fun update(key: String, change: (ReaderSettings) -> ReaderSettings) {
         val next = change(settings(key))
         _all.value = _all.value + (key to next) + (DEFAULTS to next.copy(readingMode = ReaderSettings.ReadingMode.Automatic))
+        save()
+    }
+
+    private fun save() {
         runCatching {
-            file.writeText(ChekJson.encodeToString(StoredReaderSettings.serializer(), StoredReaderSettings(settings = _all.value)))
+            val stored = StoredReaderSettings(settings = _all.value, turnsWithVolumeButtons = _volumeButtons.value)
+            file.writeText(ChekJson.encodeToString(StoredReaderSettings.serializer(), stored))
         }
     }
 

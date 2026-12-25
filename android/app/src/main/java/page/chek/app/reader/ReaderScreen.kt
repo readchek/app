@@ -67,6 +67,23 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     var lateFailure by remember { mutableStateOf<ReaderFailure?>(null) }
 
     SystemBars(visible = controlsShown || sheet != ReaderSheet.None, lightContent = theme == ResolvedTheme.Dark)
+    KeepScreenOn()
+
+    val volumeButtons by app.readerSettings.turnsWithVolumeButtons.collectAsState()
+    VolumeKeyPaging(
+        enabled = volumeButtons && sheet == ReaderSheet.None && session.phase is ReaderPhase.Ready,
+        onNext = { session.navigator?.next() },
+        onPrevious = { session.navigator?.previous() },
+    )
+
+    // As on iOS, turning a page puts the controls away, unless a panel is open.
+    val place = session.location?.locator
+    var lastPlace by remember { mutableStateOf<page.chek.app.data.api.Locator?>(null) }
+    LaunchedEffect(place) {
+        val before = lastPlace
+        lastPlace = place
+        if (before != null && place != null && !before.isSamePlace(place) && sheet == ReaderSheet.None) controlsShown = false
+    }
 
     val close = {
         session.flush()
@@ -88,7 +105,19 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
         val phase = session.phase
         when {
             failure != null -> CompositionLocalProvider(LocalContentColor provides theme.foreground) {
-                ReaderFailureView(failure, item.kind, onRetry = { lateFailure = null; session.load() }, onClose = close)
+                val accounts by app.servers.accounts.collectAsState()
+                val signedOut = item.ref.serverId?.takeIf { item.content !is ReadingContent.LocalFile && !app.servers.isSignedIn(it) }
+                    ?.let { id -> accounts.firstOrNull { it.id == id } }
+                ReaderFailureView(
+                    failure, item.kind,
+                    onRetry = { lateFailure = null; session.load() },
+                    onClose = close,
+                    signedOutOf = signedOut?.name,
+                    onSignIn = {
+                        close()
+                        signedOut?.let { router.push(page.chek.app.nav.Routes.SignIn(it.id)) }
+                    },
+                )
             }
             phase is ReaderPhase.Ready -> {
                 when (val content = phase.content) {
@@ -109,6 +138,8 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                                     target?.let { openNeighbor(if (toward == "after") it else it.copy(startsAtEnd = true)) }
                                 },
                                 onFailure = { lateFailure = it },
+                                comments = chapter?.let { ChapterEndComments(session.commentCount) { sheet = ReaderSheet.Comments } },
+                                accent = androidx.compose.material3.MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -175,8 +206,14 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     },
                     onOpen = openNeighbor,
                     onComments = { sheet = ReaderSheet.Comments },
+                    scrubChapter = session.scrubChapter,
+                    onScrubbing = { fraction -> if (isBook) session.navigator?.chapterAt(fraction) },
                 )
             }
+        }
+        ReaderSignInPrompt(session) { accountId ->
+            close()
+            router.push(page.chek.app.nav.Routes.SignIn(accountId))
         }
     }
 
@@ -196,6 +233,8 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
             isBook = isBook,
             onChange = { change -> app.readerSettings.update(item.settingsKey, change) },
             onDismiss = { sheet = ReaderSheet.None },
+            turnsWithVolumeButtons = volumeButtons,
+            onTurnsWithVolumeButtons = { app.readerSettings.setTurnsWithVolumeButtons(it) },
         )
         ReaderSheet.Comments -> session.comments?.let { CommentsSheet(it, onDismiss = { sheet = ReaderSheet.None }) }
     }
@@ -230,6 +269,21 @@ private fun SystemBars(visible: Boolean, lightContent: Boolean) {
         onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
     }
 }
+
+/** Reading is looking without touching, which the screen timeout would take for leaving. */
+@Composable
+private fun KeepScreenOn() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
+/** Whether two places are the same page, as the reader refines one while it lays out. */
+private fun page.chek.app.data.api.Locator.isSamePlace(other: page.chek.app.data.api.Locator): Boolean =
+    href == other.href && locations.position == other.locations.position &&
+        kotlin.math.abs((locations.totalProgression ?: 0.0) - (other.locations.totalProgression ?: 0.0)) < 0.002
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

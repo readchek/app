@@ -37,20 +37,30 @@ sealed class ReaderFailure(val title: String, override val message: String) : Ex
 
 /** A quiet failure with a way out, over the reader's background. */
 @Composable
-fun ReaderFailureView(failure: ReaderFailure, kind: PublicationKind, onRetry: (() -> Unit)?, onClose: () -> Unit) {
+fun ReaderFailureView(
+    failure: ReaderFailure,
+    kind: PublicationKind,
+    onRetry: (() -> Unit)?,
+    onClose: () -> Unit,
+    signedOutOf: String? = null,
+    onSignIn: () -> Unit = {},
+) {
     Column(
         modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(failure.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(if (signedOutOf != null) "Signed Out of $signedOutOf" else failure.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(
-            failure.message,
+            // Trying again can't help a server that signed you out; signing in can.
+            if (signedOutOf != null) "Sign in to $signedOutOf to keep reading." else failure.message,
             style = MaterialTheme.typography.bodyMedium,
             color = LocalContentColor.current.copy(alpha = 0.65f),
             textAlign = TextAlign.Center,
         )
-        if (onRetry != null && failure is ReaderFailure.Server) {
+        if (signedOutOf != null) {
+            TextButton(onClick = onSignIn) { Text("Sign In") }
+        } else if (onRetry != null && failure is ReaderFailure.Server) {
             TextButton(onClick = onRetry) { Text("Try Again") }
         }
         TextButton(onClick = onClose) {

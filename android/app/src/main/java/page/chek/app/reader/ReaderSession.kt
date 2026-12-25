@@ -72,6 +72,8 @@ interface ReaderNavigator {
     fun goTo(locator: Locator)
     fun goToHref(href: String) {}
     fun goToPage(index: Int) = Unit
+    /** Asks which chapter is at [progression], for the slider's preview; the answer comes to [ReaderSession.scrubChapter]. */
+    fun chapterAt(progression: Double) = Unit
 }
 
 /** A place another device saved that differs from this one. */
@@ -88,8 +90,13 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     var location by mutableStateOf<ReaderLocation?>(null)
         private set
     var toc by mutableStateOf<List<TocEntry>>(emptyList())
+    /** The chapter under the slider while it's dragged through a book. */
+    var scrubChapter by mutableStateOf<String?>(null)
     var navigator: ReaderNavigator? = null
     var otherDevice by mutableStateOf<OtherDevicePosition?>(null)
+        private set
+    /** The terms an openly licensed chapter came with, as its site gave them. */
+    var rights by mutableStateOf<page.chek.app.data.api.Rights?>(null)
         private set
 
     /** Where to open: the saved place here, else where the item says. */
@@ -141,6 +148,7 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
             val chapter = content.chapter
             // One call says whether the chapter is pages or a file, whatever the site's kind suggested.
             val answer = client.sourceChapterContent(chapter.source, chapter.chapterId)
+            rights = answer.rights?.takeIf { it.license != null || it.attribution != null || it.sourceUrl != null }
             val pages = answer.pages
             val file = answer.file
             when {
