@@ -142,9 +142,9 @@ fun AppRoot() {
                     NavHost(
                         nav,
                         startDestination = Routes.Home,
-                        // Quiet transitions: a short fade with a slight slide,
-                        // which predictive back plays as you swipe.
-                        // Switching tabs only fades, since tabs sit side by side rather than on a stack.
+                        // Quiet transitions: a short fade with a slight slide, which
+                        // predictive back plays as you swipe. Switching tabs only
+                        // fades, since tabs sit side by side rather than on a stack.
                         enterTransition = {
                             if (targetState.destination.isTab()) fadeIn(tween(QUIET_MS))
                             else fadeIn(tween(QUIET_MS)) + slideIntoContainer(SlideDirection.Start, tween(QUIET_MS)) { it / 12 }
