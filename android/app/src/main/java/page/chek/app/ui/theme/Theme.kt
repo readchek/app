@@ -141,6 +141,18 @@ fun ChekTheme(
     } else {
         ChekColors(Brand.Butter, Brand.Ink, Color(0xFF1F7A4D), theme.light)
     }
+    // The bar icons follow the app's own light or dark choice, which the
+    // window theme and enableEdgeToEdge can't see.
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) {
+        androidx.compose.runtime.SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(LocalChekColors provides extra) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }

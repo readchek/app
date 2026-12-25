@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import page.chek.app.nav.AppRoot
+import page.chek.app.sources.handleOpenIntent
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,6 +31,8 @@ class MainActivity : ComponentActivity() {
 
     /** Files opened or shared from other apps are added to the library. */
     private fun handle(intent: Intent?, container: AppContainer) {
+        // A tapped new-chapters notification asks for Updates.
+        container.handleOpenIntent(intent)
         val uris = when (intent?.action) {
             Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             Intent.ACTION_SEND -> listOfNotNull(

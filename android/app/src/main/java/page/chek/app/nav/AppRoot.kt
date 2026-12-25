@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
@@ -139,8 +140,10 @@ fun AppRoot() {
                         }
                     },
                 ) {
+                  Column(Modifier.fillMaxSize()) {
                     NavHost(
                         nav,
+                        modifier = Modifier.weight(1f),
                         startDestination = Routes.Home,
                         // Quiet transitions: a short fade with a slight slide, which
                         // predictive back plays as you swipe. Switching tabs only
@@ -171,6 +174,12 @@ fun AppRoot() {
                         composable<Routes.Extensions> { ExtensionsScreen(it.toRoute()) }
                         composable<Routes.Updates> { UpdatesScreen() }
                     }
+                    // What you're reading, one tap away from any tab but Home,
+                    // whose Continue Reading shelf already leads with it.
+                    if (entry?.destination?.hasRoute(Routes.Home::class) != true) {
+                        page.chek.app.home.NowReadingBar()
+                    }
+                  }
                 }
                 // The reader covers the tabs, like a full screen cover on iOS.
                 AnimatedVisibility(
