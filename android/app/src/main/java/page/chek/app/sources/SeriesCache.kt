@@ -40,11 +40,8 @@ object SeriesCache {
 
     suspend fun write(context: Context, account: String, source: String, snapshot: Snapshot) = withContext(Dispatchers.IO) {
         runCatching {
-            val target = file(context, account, source, snapshot.series.id)
-            target.parentFile?.mkdirs()
-            val temporary = File(target.parentFile, target.name + ".tmp")
-            temporary.writeText(ChekJson.encodeToString(Snapshot.serializer(), snapshot))
-            temporary.renameTo(target)
+            // Through the store writer, so two screens saving the same series don't share one temporary file.
+            page.chek.app.data.StoreFiles.write(file(context, account, source, snapshot.series.id), ChekJson.encodeToString(Snapshot.serializer(), snapshot))
         }
         Unit
     }

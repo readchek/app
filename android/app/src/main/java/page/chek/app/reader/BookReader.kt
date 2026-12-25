@@ -226,7 +226,8 @@ private class BookBridge(private val receive: (JsonObject) -> Unit) {
     fun post(json: String) {
         if (closed) return
         val message = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return
-        main.post { if (!closed) receive(message) }
+        // A message the app can't read (a locator it doesn't decode) is dropped, not thrown on the main thread.
+        main.post { if (!closed) runCatching { receive(message) } }
     }
 
     fun close() {
