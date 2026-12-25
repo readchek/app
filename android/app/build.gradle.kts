@@ -14,6 +14,9 @@ android {
         applicationId = "page.chek.app"
         minSdk = 28
         targetSdk = 37
+        // Matches the iOS app's marketing version. Play only needs versionCode
+        // to rise with each upload; it starts at 1 because page.chek.app is a
+        // new listing, unlike iOS, which carries on Chibi Manga's build numbers.
         versionCode = 1
         versionName = "2.3"
     }
@@ -21,6 +24,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            // R8 removes the material-icons-extended icons nothing uses, and
+            // resource shrinking then drops the resources left unreferenced.
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Signed with the debug key until a Play upload key exists, so
             // release builds can be installed for testing.
