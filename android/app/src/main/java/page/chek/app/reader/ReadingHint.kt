@@ -10,6 +10,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,12 +59,16 @@ fun ReadingHint(isScrolled: Boolean, onShow: () -> Unit) {
             Text(
                 if (isScrolled) "Scroll to read. Tap the middle for controls." else "Tap the sides or swipe to turn. Tap the middle for controls.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
+                // On a snackbar's own colors: the dimmed page still shows
+                // through a plain scrim, and white text on it isn't readable.
+                color = MaterialTheme.colorScheme.inverseOnSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
+                    .navigationBarsPadding()
                     .padding(start = 32.dp, end = 32.dp, bottom = 120.dp)
-                    .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .widthIn(max = 480.dp)
+                    .background(MaterialTheme.colorScheme.inverseSurface, MaterialTheme.shapes.medium)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             )
         }
     }

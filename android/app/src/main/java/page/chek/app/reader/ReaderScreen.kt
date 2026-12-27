@@ -41,6 +41,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import page.chek.app.LocalApp
 import page.chek.app.data.api.PublicationKind
 import page.chek.app.nav.LocalRouter
+import page.chek.app.settings.appearance
+import page.chek.app.ui.theme.ChekTheme
+import page.chek.app.ui.theme.ColorMode
 
 private enum class ReaderSheet { None, Contents, Appearance, Comments }
 
@@ -51,6 +54,22 @@ fun ReaderScreen(item: ReadingItem, onClose: () -> Unit) {
     key(item.ref.storageKey) {
         ReaderContent(item, onClose)
     }
+}
+
+/**
+ * Light or dark as the page is, for the bars, sheets and dialogs alike: a
+ * light sheet over a dark page flashes, and the reverse looks unfinished.
+ */
+@Composable
+private fun ReaderColors(dark: Boolean, content: @Composable () -> Unit) {
+    val app = LocalApp.current
+    val appearance by app.appearance.state.collectAsState()
+    ChekTheme(
+        theme = appearance.theme,
+        mode = if (dark) ColorMode.Dark else ColorMode.Light,
+        phoneColors = appearance.phoneColors,
+        content = content,
+    )
 }
 
 @Composable
@@ -64,7 +83,9 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     val neighbors by produceState<ReadingNeighbors?>(null, item) { value = ReadingNeighbors.find(app, item) }
     val allSettings by app.readerSettings.all.collectAsState()
     val settings = remember(allSettings) { app.readerSettings.settings(item.settingsKey) }
-    val theme = ResolvedTheme.of(settings.theme, isSystemInDarkTheme())
+    // As on iOS, comics read on dark unless a background is picked, so the
+    // art's edges and the controls never glare white around a page.
+    val theme = ResolvedTheme.of(settings.theme, isSystemInDarkTheme() || item.kind == PublicationKind.Comic)
     val chrome = ReaderChrome(theme.background, theme.foreground)
 
     var controlsShown by remember { mutableStateOf(false) }
@@ -109,6 +130,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     val end = neighbors?.let { ChapterEnd(it.next, it.isChapters) }
         ?.takeIf { it.next != null || it.isChapters }
 
+    ReaderColors(dark = theme == ResolvedTheme.Dark) {
     Box(Modifier.fillMaxSize().background(theme.background)) {
         val failure = lateFailure ?: (session.phase as? ReaderPhase.Failed)?.failure
         val phase = session.phase
@@ -217,6 +239,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     neighbors = neighbors ?: ReadingNeighbors.None,
                     commentCount = session.commentCount,
                     showsComments = chapter != null,
+                    inSeries = chapter != null || item.series != null,
                     onScrub = { fraction ->
                         val count = session.location?.count ?: 1
                         if (isBook) session.navigator?.goToProgression(fraction)
@@ -263,6 +286,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
             isScrolled = item.kind == PublicationKind.Comic && settings.readingMode == ReaderSettings.ReadingMode.Webtoon,
             onShow = { controlsShown = false },
         )
+    }
     }
 }
 
