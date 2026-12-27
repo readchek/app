@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The outer corners of a group of rows, as Android 16's Settings rounds them. */
@@ -47,13 +48,13 @@ fun groupShape(index: Int, count: Int): Shape {
  * gap under it, so rows stack into a group without dividers.
  */
 @Composable
-fun GroupedItem(index: Int, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun GroupedItem(index: Int, count: Int, modifier: Modifier = Modifier, inset: Dp = 16.dp, content: @Composable () -> Unit) {
     Surface(
         shape = groupShape(index, count),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = inset)
             .padding(bottom = if (index == count - 1) 0.dp else 2.dp),
         content = content,
     )
