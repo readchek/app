@@ -7,7 +7,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import page.chek.app.data.api.ChekError
-import page.chek.app.shared.readableWidth
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +51,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import page.chek.app.shared.ReadableWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,8 +166,8 @@ fun SourceScreen(route: Routes.Source) {
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submitted = query.trim() }),
-                // Kept to a readable width on tablets, like the lists, rather than a bar across the screen.
-                modifier = Modifier.readableWidth().fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                // Capped on tablets but kept at the start, over the grid's first covers, rather than floating in the middle.
+                modifier = Modifier.widthIn(max = ReadableWidth).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             val downloadStates by app.chapterDownloads.states.collectAsState()
             val downloaded = remember(downloadStates, route.accountId, route.extensionId) {
