@@ -315,14 +315,15 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
      * pages shown (after a jump, or newest first in a long series), so the
      * whole list is read once, 500 at a time.
      */
-    suspend fun nextToRead(): Pair<SourceChapter, ReadingStatus>? {
+    suspend fun nextToRead(previous: Pair<SourceChapter, ReadingStatus>?): Pair<SourceChapter, ReadingStatus>? {
         val positions = app.progress.positions.value
         val prefix = PublicationRef.Source(account, source, "").storageKey
         val everyLoaded = start == 0 && phase == PagePhase.Complete
         val inOrder = if (everyLoaded || positions.keys.none { it.startsWith(prefix) }) {
             if (order == ChapterOrder.OldestFirst) chapters else chapters.reversed()
         } else {
-            readingOrder ?: fullReadingOrder()?.also { readingOrder = it }
+            // Unreachable, what the button said stays rather than falling back to Start Reading.
+            readingOrder ?: fullReadingOrder()?.also { readingOrder = it } ?: previous?.let { return it }
                 ?: (if (order == ChapterOrder.OldestFirst) chapters else chapters.reversed())
         }
         fun position(c: SourceChapter) =
@@ -503,7 +504,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
     var next by remember { mutableStateOf<Pair<SourceChapter, ReadingStatus>?>(null) }
     LaunchedEffect(positions, model.chapters, model.firstChapter, model.phase) {
         // A page still arriving can't say yet whether everything is loaded.
-        if (model.phase != PagePhase.Loading && model.phase != PagePhase.LoadingMore) next = model.nextToRead()
+        if (model.phase != PagePhase.Loading && model.phase != PagePhase.LoadingMore) next = model.nextToRead(previous = next)
     }
     // The answer doesn't change anything here: the check runs either way and notifies only if allowed.
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
