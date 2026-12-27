@@ -59,6 +59,8 @@ import page.chek.app.data.servers.withSession
 import page.chek.app.nav.LocalRouter
 import page.chek.app.nav.Routes
 import page.chek.app.ui.components.ChekLargeTopBar
+import page.chek.app.library.Metrics
+import androidx.compose.foundation.layout.Arrangement
 import page.chek.app.ui.components.EmptyState
 import page.chek.app.ui.components.ErrorState
 import page.chek.app.ui.components.LoadState
@@ -205,11 +207,18 @@ fun ServerHomeScreen(route: Routes.Server) {
                 else Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     // What's on the device needs no session.
                     signedOut(Modifier.fillMaxWidth().height(360.dp))
-                    PublicationShelf("Downloaded", account.id, null, kept, onOpen = open)
+                    PublicationShelf("Downloaded", account.id, null, kept, style = ShelfStyle.Shelf, onOpen = open)
                 }
             }
             else -> when (val state = model.state) {
-                LoadState.Loading -> LoadingState(modifier)
+                // Shelves where the library's will be, as on iOS, so nothing jumps when they arrive.
+                LoadState.Loading -> Column(
+                    modifier.fillMaxSize().padding(top = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(Metrics.sectionSpacing),
+                ) {
+                    PlaceholderShelf(featured = true)
+                    PlaceholderShelf()
+                }
                 is LoadState.Failed -> ErrorState(state.error, onRetry = { model.load() }, modifier = modifier)
                 is LoadState.Loaded -> ExpressiveRefreshBox(
                     isRefreshing = model.isRefreshing,
@@ -222,18 +231,18 @@ fun ServerHomeScreen(route: Routes.Server) {
                         model.staleError?.let { error -> item("stale") { StaleNotice(error, Modifier.animateItem()) } }
                         if (content.continueReading.isNotEmpty()) {
                             item("continue") {
-                                PublicationShelf("Continue Reading", account.id, client, content.continueReading, content.serverProgress, onOpen = open)
+                                PublicationShelf("Continue Reading", account.id, client, content.continueReading, content.serverProgress, style = ShelfStyle.Featured, onOpen = open)
                             }
                         }
                         if (content.recentlyAdded.isNotEmpty()) {
                             item("recent") {
-                                PublicationShelf("Recently Added", account.id, client, content.recentlyAdded, onOpen = open)
+                                PublicationShelf("Recently Added", account.id, client, content.recentlyAdded, style = ShelfStyle.Shelf, onOpen = open)
                             }
                         }
                         if (kept.isNotEmpty()) {
                             // Kept on the device, there to open whether or not the server answers.
                             item("downloaded") {
-                                PublicationShelf("Downloaded", account.id, client, kept, content.serverProgress, onOpen = open)
+                                PublicationShelf("Downloaded", account.id, client, kept, content.serverProgress, style = ShelfStyle.Shelf, onOpen = open)
                             }
                         }
                         item("collections") { SectionHeader("Collections", Modifier.readableWidth()) }

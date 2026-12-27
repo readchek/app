@@ -16,6 +16,12 @@ import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import page.chek.app.library.CoverCaption
 import page.chek.app.library.Metrics
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import page.chek.app.ui.components.CoverAspect
+import page.chek.app.ui.components.CoverShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.DropdownMenu
@@ -197,6 +203,61 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: @Compo
     }
 }
 
+/**
+ * How a shelf is headed: a small primary label where it's one group among
+ * others (search results), or a shelf title like Home's, with bigger covers
+ * for what you're reading.
+ */
+enum class ShelfStyle { Section, Shelf, Featured }
+
+/** A shelf's title, as Home and a library's home head their rows of covers. */
+@Composable
+fun ShelfHeader(title: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = Metrics.margin, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+        if (onClick != null) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/** Where a library's shelves will be while it loads, so nothing jumps when they arrive. */
+@Composable
+fun PlaceholderShelf(featured: Boolean = false) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(
+            Modifier
+                .padding(horizontal = Metrics.margin, vertical = 6.dp)
+                .size(width = 140.dp, height = 16.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+        )
+        Row(
+            Modifier.padding(horizontal = Metrics.margin),
+            horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
+        ) {
+            repeat(4) {
+                Box(
+                    Modifier
+                        .width(if (featured) Metrics.featuredCoverWidth else Metrics.shelfCoverWidth)
+                        .aspectRatio(CoverAspect)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CoverShape),
+                )
+            }
+        }
+    }
+}
+
 /** A row of covers that scrolls sideways. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -207,13 +268,17 @@ fun PublicationShelf(
     items: List<ChekApi.PublicationSummary>,
     serverProgress: Map<Long, Double> = emptyMap(),
     trailing: @Composable (() -> Unit)? = null,
+    style: ShelfStyle = ShelfStyle.Section,
     onOpen: (ChekApi.PublicationSummary) -> Unit,
 ) {
     val app = LocalApp.current
     val positions by app.progress.positions.collectAsStateWithLifecycle()
     val known by app.serverProgress.fractions.collectAsStateWithLifecycle()
-    Column {
-        SectionHeader(title, trailing = trailing)
+    Column(
+        Modifier.padding(top = if (style == ShelfStyle.Section) 0.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (style == ShelfStyle.Section) 0.dp else 10.dp),
+    ) {
+        if (style == ShelfStyle.Section) SectionHeader(title, trailing = trailing) else ShelfHeader(title)
         // A row that snaps cover by cover. An uncontained carousel clipped each item to
         // its mask, which cut the first letter off captions.
         val rowState = rememberLazyListState()
@@ -234,7 +299,7 @@ fun PublicationShelf(
                 val downloadable = pub.available && pub.kind == PublicationKind.Comic && client != null
                 Box {
                 Column(
-                    Modifier.width(Metrics.shelfCoverWidth).combinedClickable(
+                    Modifier.width(if (style == ShelfStyle.Featured) Metrics.featuredCoverWidth else Metrics.shelfCoverWidth).combinedClickable(
                         onClick = { onOpen(pub) },
                         onLongClick = if (downloadable) ({
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)

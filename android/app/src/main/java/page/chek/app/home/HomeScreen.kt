@@ -63,6 +63,7 @@ import page.chek.app.shared.DownloadStore
 import page.chek.app.shared.downloads
 import androidx.compose.foundation.layout.Box
 import page.chek.app.ui.components.CoverShape
+import page.chek.app.shared.ShelfHeader
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -322,23 +323,7 @@ private fun Shelf(
     onHeader: (() -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .then(if (onHeader != null) Modifier.clickable(onClick = onHeader) else Modifier)
-                .padding(horizontal = Metrics.margin, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
-            if (onHeader != null) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
+        ShelfHeader(title, onClick = onHeader)
         // A row that snaps cover by cover; what you're reading gets bigger covers. Material's
         // carousels clipped each item to a mask that cut the first letter off captions.
         // A row whose front changes starts over at its start, so a new book never lands off screen.
@@ -519,21 +504,7 @@ private fun SiteShelfRow(shelf: SiteShelf, router: AppRouter) {
     val app = LocalApp.current
     val client: ChekClient? = remember(shelf.accountId) { app.servers.client(shelf.accountId) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { router.push(Routes.Source(shelf.accountId, shelf.sourceId, shelf.sourceName)) }
-                .padding(horizontal = Metrics.margin, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(shelf.sourceName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
-            Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        ShelfHeader(shelf.sourceName, onClick = { router.push(Routes.Source(shelf.accountId, shelf.sourceId, shelf.sourceName)) })
         val rowState = rememberLazyListState()
         LazyRow(
             state = rowState,
