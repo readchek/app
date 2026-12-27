@@ -42,8 +42,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -65,6 +63,7 @@ import page.chek.app.shared.DownloadStore
 import page.chek.app.shared.downloads
 import androidx.compose.foundation.layout.Box
 import page.chek.app.ui.components.CoverShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -340,50 +339,35 @@ private fun Shelf(
                 )
             }
         }
-        // A carousel keeps its first item in place, so a book added at the front would land
-        // off screen. A shelf whose front changes starts over at its start.
-        val latest by rememberUpdatedState(items)
-        val state = key(items.firstOrNull()?.key) { rememberCarouselState { latest.size } }
-        if (featured) {
-            // What you're reading leads with big covers that shrink toward the edge, as Pixel apps show their highlights.
-            HorizontalMultiBrowseCarousel(
-                state = state,
-                preferredItemWidth = Metrics.featuredCoverWidth,
-                itemSpacing = Metrics.coverSpacing,
-                contentPadding = PaddingValues(horizontal = Metrics.margin),
-                modifier = Modifier.fillMaxWidth(),
-            ) { index ->
-                val item = latest.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel
-                val info = carouselItemDrawInfo
-                // Captions fade as their cover narrows, so a sliver never shows half a title.
-                val shown = if (info.maxSize > 0f) ((info.size - info.minSize) / (info.maxSize - info.minSize)).coerceIn(0f, 1f) else 1f
+        // A row that snaps cover by cover; what you're reading gets bigger covers. Material's
+        // carousels clipped each item to a mask that cut the first letter off captions.
+        // A row whose front changes starts over at its start, so a new book never lands off screen.
+        val rowState = key(items.firstOrNull()?.key) { rememberLazyListState() }
+        LazyRow(
+            state = rowState,
+            flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
+            horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
+            contentPadding = PaddingValues(horizontal = Metrics.margin),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            items(items, key = { it.key }) { item ->
                 HomeCell(
-                    item, app, router, featured = true,
-                    modifier = Modifier,
-                    coverModifier = Modifier.maskClip(CoverShape),
-                    captionAlpha = shown,
+                    item, app, router, featured = featured,
+                    modifier = Modifier.width(if (featured) Metrics.featuredCoverWidth else Metrics.shelfCoverWidth),
                 )
-            }
-        } else {
-            // A plain row that snaps cover by cover. The uncontained carousel clipped each item
-            // to its mask, which cut the first letter off captions.
-            val rowState = key(items.firstOrNull()?.key) { rememberLazyListState() }
-            LazyRow(
-                state = rowState,
-                flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
-                horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
-                contentPadding = PaddingValues(horizontal = Metrics.margin),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                items(items, key = { it.key }) { item ->
-                    HomeCell(
-                        item, app, router, featured = false,
-                        modifier = Modifier.width(Metrics.shelfCoverWidth),
-                    )
-                }
             }
         }
     }
+}
+
+/** How far you are, under the cover, as server shelves show it. */
+@Composable
+private fun ShelfProgress(status: ReadingStatus) {
+    if (status !is ReadingStatus.InProgress) return
+    LinearProgressIndicator(
+        progress = { status.fraction.toFloat() },
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    )
 }
 
 @Composable
@@ -405,7 +389,10 @@ private fun HomeCell(
             modifier = modifier,
             captionAlpha = captionAlpha,
         ) {
-            Cover(item.book.coverFile(app.library.root), item.title, coverModifier)
+            Column {
+                Cover(item.book.coverFile(app.library.root), item.title, coverModifier)
+                ShelfProgress(item.status)
+            }
         }
         is HomeItem.Remote -> {
             val scope = rememberCoroutineScope()
@@ -429,7 +416,10 @@ private fun HomeCell(
                     }) else null,
                     captionAlpha = captionAlpha,
                 ) {
-                    Cover(if (pub.hasCover && client != null) client.coverUrl(pub.id) else null, item.title, coverModifier, client = client)
+                    Column {
+                        Cover(if (pub.hasCover && client != null) client.coverUrl(pub.id) else null, item.title, coverModifier, client = client)
+                        ShelfProgress(item.status)
+                    }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     when (downloads[DownloadStore.key(item.accountId, pub.id)] ?: DownloadState.None) {
