@@ -35,6 +35,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmark
@@ -318,7 +321,8 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
     suspend fun nextToRead(previous: Pair<SourceChapter, ReadingStatus>?): Pair<SourceChapter, ReadingStatus>? {
         val positions = app.progress.positions.value
         val prefix = PublicationRef.Source(account, source, "").storageKey
-        val everyLoaded = start == 0 && phase == PagePhase.Complete
+        // What the cache showed is only the first 200, so it can't stand for every chapter.
+        val everyLoaded = start == 0 && phase == PagePhase.Complete && !isCached
         val inOrder = if (everyLoaded || positions.keys.none { it.startsWith(prefix) }) {
             if (order == ChapterOrder.OldestFirst) chapters else chapters.reversed()
         } else {
@@ -541,10 +545,11 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
             )
         }
         if ((model.total ?: 0) > 1) {
-            item(key = "chapters-header") { ChaptersHeader(model, series) }
+            item(key = "chapters-header") { ChaptersHeader(model, series, scope) }
         }
         when (val phase = model.phase) {
-            PagePhase.Loading -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
+            // Rows the shape of chapters, as on iOS, so the list keeps its height while a page or a jump loads.
+            PagePhase.Loading -> items(8, key = { "placeholder-$it" }) { PlaceholderChapterRow(it) }
             is PagePhase.Failed -> item {
                 Box(Modifier.fillMaxWidth().height(320.dp)) {
                     ErrorState(phase.error, onRetry = { scope.launch { model.retry() } })
@@ -562,7 +567,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
                 }
             } else {
                 // After a jump into the middle, the chapters before it are a tap away.
-                if (model.start > 0) item(key = "earlier") { EarlierChaptersRow(model) }
+                if (model.start > 0) item(key = "earlier") { EarlierChaptersRow(model, scope) }
                 itemsIndexed(model.chapters, key = { _, c -> c.id }) { index, chapter ->
                     if (index >= model.chapters.size - 10) {
                         LaunchedEffect(model.chapters.size) { model.loadMore() }
@@ -698,10 +703,14 @@ private fun details(series: SourceSeries, count: Int?): String {
     return parts.joinToString(" · ")
 }
 
+/**
+ * [scope] is the screen's, not the row's: the header is a lazy item and
+ * leaves composition when scrolled away, which would cancel an order
+ * change or jump halfway and leave the list loading.
+ */
 @Composable
-private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
+private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries, scope: kotlinx.coroutines.CoroutineScope) {
     val app = LocalApp.current
-    val scope = rememberCoroutineScope()
     val downloads by app.chapterDownloads.states.collectAsState()
     var downloadMenu by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf<DownloadPhase>(DownloadPhase.Idle) }
@@ -803,7 +812,7 @@ private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
             }
         }
     }
-    if (goingTo) GoToChaptersSheet(model, onDismiss = { goingTo = false })
+    if (goingTo) GoToChaptersSheet(model, scope, onDismiss = { goingTo = false })
     when (val phase = finding) {
         is DownloadPhase.Confirming -> AlertDialog(
             onDismissRequest = { finding = DownloadPhase.Idle },
@@ -830,6 +839,32 @@ private sealed interface DownloadPhase {
 }
 
 private val dayFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault())
+
+/** A chapter row still on its way: a title and a date line in a quiet tone, gently pulsing. */
+@Composable
+private fun PlaceholderChapterRow(index: Int) {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "placeholder")
+    val alpha by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.5f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween<Float>(900),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "alpha",
+    )
+    val tone = MaterialTheme.colorScheme.surfaceContainerHighest
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+    ListItem(
+        headlineContent = {
+            Box(Modifier.padding(vertical = 4.dp).width(if (index % 3 == 1) 168.dp else 132.dp).height(16.dp).graphicsLayer { this.alpha = alpha }.background(tone, shape))
+        },
+        supportingContent = {
+            Box(Modifier.padding(vertical = 4.dp).width(112.dp).height(12.dp).graphicsLayer { this.alpha = alpha }.background(tone, shape))
+        },
+        modifier = if (index == 0) Modifier.semantics { contentDescription = "Loading chapters" } else Modifier,
+    )
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
