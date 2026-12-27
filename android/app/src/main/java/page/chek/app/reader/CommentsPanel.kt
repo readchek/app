@@ -258,8 +258,8 @@ private fun CommentRow(comment: Comment, comments: ChapterComments, isHidden: Bo
         Avatar(comment, client)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(header(comment), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Spacer(Modifier.weight(1f).width(8.dp))
+                // The name takes all the room the time leaves, so a badge isn't cut while space is free.
+                Text(header(comment), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
                 // The time is kept whole, and the name gives way instead.
                 whenText(comment)?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)

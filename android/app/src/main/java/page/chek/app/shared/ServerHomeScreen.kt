@@ -271,17 +271,7 @@ fun ServerHomeScreen(route: Routes.Server) {
                         // The sample library can't add sites, so the section would lead nowhere.
                         if (!account.isDemo) {
                             item("sites") { SectionHeader("Sites", Modifier.startAlignedReadableWidth()) }
-                            item("extensions") {
-                                GroupedItem(0, 1, Modifier.startAlignedReadableWidth()) {
-                                    ListItem(
-                                        modifier = Modifier.clickable { router.push(Routes.Extensions(account.id)) },
-                                        leadingContent = { Icon(Icons.Outlined.Public, null, tint = MaterialTheme.colorScheme.primary) },
-                                        headlineContent = { Text("Add Sites") },
-                                        trailingContent = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) },
-                                        colors = groupedListItemColors(),
-                                    )
-                                }
-                            }
+                            item("extensions") { page.chek.app.sources.SourcesSection(account.id, Modifier.startAlignedReadableWidth()) }
                         }
                     }
                 }
