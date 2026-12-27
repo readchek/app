@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import page.chek.app.data.api.ChekError
+import page.chek.app.shared.readableWidth
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -164,7 +165,8 @@ fun SourceScreen(route: Routes.Source) {
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submitted = query.trim() }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                // Kept to a readable width on tablets, like the lists, rather than a bar across the screen.
+                modifier = Modifier.readableWidth().fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             val downloadStates by app.chapterDownloads.states.collectAsState()
             val downloaded = remember(downloadStates, route.accountId, route.extensionId) {
