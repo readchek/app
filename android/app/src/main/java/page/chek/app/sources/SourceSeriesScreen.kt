@@ -55,6 +55,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -132,6 +134,9 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
     var firstChapter by mutableStateOf<SourceChapter?>(null)
         private set
     private var nextOffset: Int? = 0
+    /** Where the loaded chapters start, counted in releases from the end [order] names; past 0 after a jump. */
+    var start by mutableStateOf(0)
+        private set
     /** Whether what's showing came from [SeriesCache] and the site hasn't answered yet. */
     private var isCached = false
 
@@ -204,6 +209,7 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
             if (asked != generation) return
             // Pages guessed by count can overlap, and a repeated id would crash the list.
             chapters = (if (replace) page.items else chapters + page.items).distinctBy { it.id }
+            if (replace) start = offset
             isCached = false
             total = page.total
             chapterCount = page.chapterCount
@@ -212,7 +218,7 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
             nextOffset = page.nextOffset ?: (offset + page.items.size).takeIf { it < page.total && page.items.isNotEmpty() }
             if (nextOffset?.let { it <= offset } == true) nextOffset = null
             phase = if (nextOffset == null) PagePhase.Complete else PagePhase.Idle
-            if (order == ChapterOrder.OldestFirst && replace) firstChapter = page.items.firstOrNull()
+            if (order == ChapterOrder.OldestFirst && replace && offset == 0) firstChapter = page.items.firstOrNull()
             if (order == ChapterOrder.NewestFirst && nextOffset == null) firstChapter = chapters.lastOrNull()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -224,6 +230,37 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
                 else -> PagePhase.Idle.also { nextOffset = null }
             }
         }
+    }
+
+    /** The series in runs of a page, for Go to Chapters. See [chapterRanges]. */
+    val ranges: List<IntRange> get() = chapterRanges(total, chapterCount)
+
+    /** Shows the run of chapters [range] covers in reading order, in the order shown. */
+    suspend fun jump(range: IntRange) {
+        val total = total ?: return
+        generation++
+        nextOffset = rangeOffset(range, total, order)
+        page(replace = true, refresh = false)
+    }
+
+    /** Adds the page before the loaded ones, after a jump into the middle. */
+    suspend fun loadEarlier() {
+        if (phase != PagePhase.Idle && phase != PagePhase.Complete || start <= 0) return
+        val asked = generation
+        val before = phase
+        val offset = maxOf(0, start - 100)
+        phase = PagePhase.LoadingMore
+        try {
+            val page = app.servers.withSession(account) { it.sourceChapterPage(source, seriesId, order, offset, start - offset) }
+            if (asked != generation) return
+            // A page from an earlier offset can run into the loaded ones, since it counts chapters and offsets count releases.
+            val seen = chapters.map { it.id }.toSet()
+            chapters = page.items.filter { it.id !in seen } + chapters
+            start = offset
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        if (asked == generation) phase = before
     }
 
     suspend fun setOrder(new: ChapterOrder) {
@@ -430,6 +467,8 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
                     }
                 }
             } else {
+                // After a jump into the middle, the chapters before it are a tap away.
+                if (model.start > 0) item(key = "earlier") { EarlierChaptersRow(model) }
                 itemsIndexed(model.chapters, key = { _, c -> c.id }) { index, chapter ->
                     if (index >= model.chapters.size - 10) {
                         LaunchedEffect(model.chapters.size) { model.loadMore() }
@@ -604,6 +643,7 @@ private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
     }
     var orderMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
+    var goingTo by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -665,9 +705,19 @@ private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
                         onClick = { orderMenu = false; scope.launch { model.setOrder(order) } },
                     )
                 }
+                // Long series in runs of a page, as on iOS, under the order they follow.
+                if (model.ranges.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    DropdownMenuItem(
+                        text = { Text("Go to Chapters") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ArrowForward, null) },
+                        onClick = { orderMenu = false; goingTo = true },
+                    )
+                }
             }
         }
     }
+    if (goingTo) GoToChaptersSheet(model, onDismiss = { goingTo = false })
     when (val phase = finding) {
         is DownloadPhase.Confirming -> AlertDialog(
             onDismissRequest = { finding = DownloadPhase.Idle },

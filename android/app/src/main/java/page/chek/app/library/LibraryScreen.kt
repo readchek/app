@@ -29,7 +29,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.SwipeToDismissBox
-import page.chek.app.shared.DemoBanner
 import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -193,7 +192,6 @@ fun LibraryScreen() {
                 if (imports.isNotEmpty() && shown.isNotEmpty()) {
                     LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 }
-                DemoBanner()
             }
         },
         floatingActionButton = {

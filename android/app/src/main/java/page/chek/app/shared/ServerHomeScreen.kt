@@ -177,7 +177,8 @@ fun ServerHomeScreen(route: Routes.Server) {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            ChekLargeTopBar(account?.name ?: "", scrollBehavior, showBack = true) {
+            // One library's own screen: its title already says which library this is.
+            ChekLargeTopBar(account?.name ?: "", scrollBehavior, showBack = true, showsSampleLabel = false) {
                 if (account != null) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
