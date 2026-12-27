@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import page.chek.app.library.CoverCaption
 import page.chek.app.library.Metrics
+import page.chek.app.home.ShelfProgress
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.aspectRatio
@@ -282,6 +283,11 @@ fun PublicationShelf(
         // A row that snaps cover by cover. An uncontained carousel clipped each item to
         // its mask, which cut the first letter off captions.
         val rowState = rememberLazyListState()
+        // When any cover has a progress line, the rest keep its room, so captions stay in a row.
+        val reservesProgress = items.any { pub ->
+            ReadingStatus.of(positions[PublicationRef.Server(accountId, pub.id).storageKey])
+                .orServer(serverProgress[pub.id] ?: known[DownloadStore.key(accountId, pub.id)]) is ReadingStatus.InProgress
+        }
         LazyRow(
             state = rowState,
             flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
@@ -308,12 +314,7 @@ fun PublicationShelf(
                     ),
                 ) {
                     Cover(client?.coverUrl(pub.id), pub.title, client = client)
-                    if (status is ReadingStatus.InProgress) {
-                        LinearProgressIndicator(
-                            progress = { status.fraction.toFloat() },
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        )
-                    }
+                    ShelfProgress(status, reservesProgress)
                     // The same caption every shelf and grid uses.
                     CoverCaption(pub.title, pub.series.title, Modifier.padding(top = 6.dp))
                 }

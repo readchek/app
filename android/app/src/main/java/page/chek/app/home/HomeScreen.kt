@@ -63,6 +63,8 @@ import page.chek.app.shared.DownloadStore
 import page.chek.app.shared.downloads
 import androidx.compose.foundation.layout.Box
 import page.chek.app.ui.components.CoverShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import page.chek.app.shared.ShelfHeader
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
@@ -335,10 +337,13 @@ private fun Shelf(
             contentPadding = PaddingValues(horizontal = Metrics.margin),
             modifier = Modifier.fillMaxWidth(),
         ) {
+            // When any cover has a progress line, the rest keep its room, so captions stay in a row.
+            val reservesProgress = items.any { it.status is ReadingStatus.InProgress }
             items(items, key = { it.key }) { item ->
                 HomeCell(
                     item, app, router, featured = featured,
                     modifier = Modifier.width(if (featured) Metrics.featuredCoverWidth else Metrics.shelfCoverWidth),
+                    reservesProgress = reservesProgress,
                 )
             }
         }
@@ -347,13 +352,18 @@ private fun Shelf(
 
 /** How far you are, under the cover, as server shelves show it. */
 @Composable
-private fun ShelfProgress(status: ReadingStatus) {
-    if (status !is ReadingStatus.InProgress) return
+fun ShelfProgress(status: ReadingStatus, reserves: Boolean = false) {
+    if (status !is ReadingStatus.InProgress) {
+        if (reserves) Spacer(Modifier.height(6.dp + ShelfProgressHeight))
+        return
+    }
     LinearProgressIndicator(
         progress = { status.fraction.toFloat() },
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(ShelfProgressHeight),
     )
 }
+
+private val ShelfProgressHeight = 4.dp
 
 @Composable
 private fun HomeCell(
@@ -364,6 +374,7 @@ private fun HomeCell(
     modifier: Modifier,
     coverModifier: Modifier = Modifier,
     captionAlpha: Float = 1f,
+    reservesProgress: Boolean = false,
 ) {
     val detail = statusDetail(item.status, item.subtitle, featured)
     when (item) {
@@ -376,7 +387,7 @@ private fun HomeCell(
         ) {
             Column {
                 Cover(item.book.coverFile(app.library.root), item.title, coverModifier)
-                ShelfProgress(item.status)
+                ShelfProgress(item.status, reservesProgress)
             }
         }
         is HomeItem.Remote -> {
@@ -403,7 +414,7 @@ private fun HomeCell(
                 ) {
                     Column {
                         Cover(if (pub.hasCover && client != null) client.coverUrl(pub.id) else null, item.title, coverModifier, client = client)
-                        ShelfProgress(item.status)
+                        ShelfProgress(item.status, reservesProgress)
                     }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
