@@ -16,6 +16,8 @@ data class Appearance(
     val version: Int = 1,
     val theme: AppTheme = AppTheme.Chek,
     val colorMode: ColorMode = ColorMode.System,
+    /** Use the phone's wallpaper colors instead of Chek's (Android 12+). */
+    val phoneColors: Boolean = false,
 )
 
 /** Owns the app's color choices from Settings. */

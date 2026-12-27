@@ -87,7 +87,7 @@ private val tabs = listOf(
 fun AppRoot() {
     val app = LocalApp.current
     val appearance by app.appearance.state.collectAsStateWithLifecycle()
-    ChekTheme(theme = appearance.theme, mode = appearance.colorMode) {
+    ChekTheme(theme = appearance.theme, mode = appearance.colorMode, phoneColors = appearance.phoneColors) {
         val nav = rememberNavController()
         val router = remember(nav) { AppRouter(nav) }
         CompositionLocalProvider(LocalRouter provides router) {
@@ -97,7 +97,7 @@ fun AppRoot() {
                 val pendingSites by app.siteUpdates.pending.collectAsStateWithLifecycle()
                 val siteTotal = pendingSites.values.sum()
                 val accounts by app.servers.accounts.collectAsStateWithLifecycle()
-                val layoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+                val layoutType = NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfo())
                 // On a tablet's rail each shared library gets its own entry, like the iPad sidebar.
                 val listsLibraries = layoutType != NavigationSuiteType.NavigationBar &&
                     layoutType != NavigationSuiteType.ShortNavigationBarCompact &&

@@ -2,7 +2,13 @@ package page.chek.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -118,10 +124,17 @@ enum class AppTheme(val light: Color, val dark: Color) {
 /** Light, dark, or whatever the system uses. */
 enum class ColorMode { System, Light, Dark }
 
+/**
+ * Chek's theme on Material 3 Expressive: the expressive motion scheme
+ * (springs), rounder shapes, and Chek's colors, or the phone's own
+ * wallpaper colors when someone asks for them in Settings.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChekTheme(
     theme: AppTheme = AppTheme.Chek,
     mode: ColorMode = ColorMode.System,
+    phoneColors: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = when (mode) {
@@ -129,7 +142,15 @@ fun ChekTheme(
         ColorMode.Light -> false
         ColorMode.Dark -> true
     }
-    val scheme = if (dark) darkScheme(theme.dark) else lightScheme(theme.light)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scheme = when {
+        // Dynamic color needs Android 12; older phones keep Chek's colors.
+        phoneColors && android.os.Build.VERSION.SDK_INT >= 31 ->
+            if (dark) androidx.compose.material3.dynamicDarkColorScheme(context)
+            else androidx.compose.material3.dynamicLightColorScheme(context)
+        dark -> darkScheme(theme.dark)
+        else -> lightScheme(theme.light)
+    }
     val base = Typography()
     val typography = base.copy(
         displaySmall = base.displaySmall.copy(fontFamily = Bricolage, fontWeight = FontWeight.Bold),
@@ -154,9 +175,24 @@ fun ChekTheme(
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalChekColors provides extra) {
-        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            motionScheme = MotionScheme.expressive(),
+            shapes = ChekShapes,
+            typography = typography,
+            content = content,
+        )
     }
 }
+
+/** Material 3 Expressive's rounder corners. */
+val ChekShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp),
+)
 
 /** The style of a large screen title: Bricolage, like chek.page. */
 val TitleStyle: TextStyle
