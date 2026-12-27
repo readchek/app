@@ -213,6 +213,9 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                         background = theme.background,
                         onTap = { controlsShown = !controlsShown },
                         onFailure = { lateFailure = it },
+                        foreground = theme.foreground,
+                        end = end,
+                        onOpenNext = { end?.next?.let(openNeighbor) },
                     )
                 }
             }
