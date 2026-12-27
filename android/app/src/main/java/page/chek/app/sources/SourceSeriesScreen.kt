@@ -235,12 +235,17 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
     /** The series in runs of a page, for Go to Chapters. See [chapterRanges]. */
     val ranges: List<IntRange> get() = chapterRanges(total, chapterCount)
 
+    /** Counts jumps, so the list can scroll to the run each one shows. */
+    var jumps by mutableStateOf(0)
+        private set
+
     /** Shows the run of chapters [range] covers in reading order, in the order shown. */
     suspend fun jump(range: IntRange) {
         val total = total ?: return
         generation++
         nextOffset = rangeOffset(range, total, order)
         page(replace = true, refresh = false)
+        jumps++
     }
 
     /** Adds the page before the loaded ones, after a jump into the middle. */
@@ -423,7 +428,10 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
     }
 
     val haptics = LocalHapticFeedback.current
-    LazyColumn(Modifier.readableWidth().fillMaxSize()) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // A jump shows its run from the chapters header, wherever the list was scrolled.
+    LaunchedEffect(model.jumps) { if (model.jumps > 0) listState.animateScrollToItem(1) }
+    LazyColumn(Modifier.readableWidth().fillMaxSize(), state = listState) {
         item(key = "header") {
             SeriesHeader(
                 series = series,
