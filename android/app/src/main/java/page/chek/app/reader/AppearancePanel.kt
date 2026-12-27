@@ -62,7 +62,8 @@ fun AppearanceSheet(
     onTurnsWithVolumeButtons: (Boolean) -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // A light scrim, as iOS leaves the page clear: changes show on it as they are made.
+    ModalBottomSheet(onDismissRequest = onDismiss, scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.12f)) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
