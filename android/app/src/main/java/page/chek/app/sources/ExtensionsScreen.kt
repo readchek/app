@@ -711,8 +711,9 @@ private fun InstalledRow(
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
-                                text = { Text("Remove") },
-                                leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                                // Destructive, so it reads in the error color as iOS's destructive role does.
+                                text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = { menu = false; onRemove() },
                             )
                         }

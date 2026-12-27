@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowDropUp
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -154,8 +155,10 @@ private fun Header(comments: ChapterComments, onChoose: (CommentOrder) -> Unit) 
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     comments.orders.forEach { order ->
                         DropdownMenuItem(
-                            text = {
-                                Text(order.title, fontWeight = if (order == current) FontWeight.SemiBold else null)
+                            text = { Text(order.title) },
+                            // A check marks the order shown, as the chapter list's order menu does.
+                            trailingIcon = {
+                                if (order == current) Icon(Icons.Outlined.CheckCircle, contentDescription = "Selected")
                             },
                             onClick = { open = false; onChoose(order) },
                         )
@@ -331,11 +334,10 @@ private fun styled(runs: List<CommentRun>, revealed: Set<Int>, onReveal: (Int) -
     return buildAnnotatedString {
         runs.forEachIndexed { index, run ->
             if (run.spoiler == true && index !in revealed) {
-                append(" ")
+                // The cover pads itself; the text around it already has its own spaces.
                 withLink(LinkAnnotation.Clickable("spoiler-$index") { onReveal(index) }) {
-                    withStyle(SpanStyle(color = secondary, background = cover)) { append(" Spoiler ") }
+                    withStyle(SpanStyle(color = secondary, background = cover)) { append("\u00A0Spoiler\u00A0") }
                 }
-                append(" ")
                 return@forEachIndexed
             }
             val style = SpanStyle(

@@ -131,7 +131,8 @@ fun UpdatesScreen() {
                                 if (isChecking) "Checking for new chapters…" else "No new chapters. Pull down to check now.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp),
+                                // Lined up with the section headers and the rows' text below.
+                                modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 8.dp),
                             )
                         }
                     }
