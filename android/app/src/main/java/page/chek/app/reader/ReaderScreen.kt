@@ -9,6 +9,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -228,10 +230,12 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     onAppearance = { sheet = ReaderSheet.Appearance },
                 )
             }
+            // As on iOS, the slider waits for a place: before one there's
+            // nothing to slide through, only Close is of any use.
             AnimatedVisibility(
-                visible = controlsShown,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                visible = controlsShown && session.location != null,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 ReaderBottomBar(

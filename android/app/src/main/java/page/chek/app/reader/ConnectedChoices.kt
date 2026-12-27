@@ -13,6 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * One choice of several as a connected button group, Material 3
@@ -41,9 +45,18 @@ fun <T> ConnectedChoices(
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
+                // Four choices share a phone's width, so the padding is
+                // tighter than a lone button's and a long word shrinks a
+                // little rather than losing its end to an ellipsis.
+                contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
             ) {
-                Text(label(option), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    label(option),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 14.sp, stepSize = 0.5.sp),
+                )
             }
         }
     }
