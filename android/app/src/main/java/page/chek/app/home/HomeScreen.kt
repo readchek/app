@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -37,6 +38,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.runtime.rememberUpdatedState
+import page.chek.app.ui.components.LoadingState
+import page.chek.app.ui.components.ShapedIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -109,7 +123,7 @@ private sealed interface HomeItem {
 }
 
 /** What you're reading first, then what's new, from the device and every server. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeScreen() {
     val app = LocalApp.current
@@ -170,11 +184,7 @@ fun HomeScreen() {
                 },
                 modifier = inner,
             )
-            !hasShelves && servers.phase == HomeServers.Phase.Loading -> Column(
-                inner.fillMaxSize(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) { CircularProgressIndicator() }
+            !hasShelves && servers.phase == HomeServers.Phase.Loading -> LoadingState(inner)
             !hasShelves && accounts.isEmpty() -> EmptyState(
                 title = "All Caught Up",
                 message = "You've finished every book in your library. Add more from your files.",
@@ -191,8 +201,16 @@ fun HomeScreen() {
                 onAction = { router.select(AppTab.Shared) },
                 modifier = inner,
             )
-            else -> PullToRefreshBox(
-                isRefreshing = servers.phase == HomeServers.Phase.Refreshing,
+            else -> {
+                val refreshing = servers.phase == HomeServers.Phase.Refreshing
+                val pull = rememberPullToRefreshState()
+                PullToRefreshBox(
+                isRefreshing = refreshing,
+                state = pull,
+                // Expressive's morphing indicator, the same one every loading screen shows.
+                indicator = {
+                    PullToRefreshDefaults.LoadingIndicator(pull, refreshing, Modifier.align(Alignment.TopCenter))
+                },
                 onRefresh = {
                     scope.launch { app.homeServers.loadSites() }
                     scope.launch { app.homeServers.load(refreshing = true) }
@@ -243,6 +261,7 @@ fun HomeScreen() {
                         item(key = "site/${shelf.accountId}/${shelf.sourceId}") { SiteShelfRow(shelf, router) }
                     }
                 }
+            }
             }
         }
     }
@@ -307,24 +326,55 @@ private fun Shelf(
                 )
             }
         }
-        val width: Dp = if (featured) Metrics.featuredCoverWidth else Metrics.shelfCoverWidth
-        // A LazyRow keeps its first visible item in place, so a book added at the front would
-        // land off screen. A shelf whose front changes starts over at its start.
-        val rowState = key(items.firstOrNull()?.key) { rememberLazyListState() }
-        LazyRow(
-            state = rowState,
-            contentPadding = PaddingValues(horizontal = Metrics.margin),
-            horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
-        ) {
-            items(items, key = { it.key }) { item ->
-                HomeCell(item, app, router, featured, Modifier.width(width))
+        // A carousel keeps its first item in place, so a book added at the front would land
+        // off screen. A shelf whose front changes starts over at its start.
+        val latest by rememberUpdatedState(items)
+        val state = key(items.firstOrNull()?.key) { rememberCarouselState { latest.size } }
+        if (featured) {
+            // What you're reading leads with big covers that shrink toward the edge, as Pixel apps show their highlights.
+            HorizontalMultiBrowseCarousel(
+                state = state,
+                preferredItemWidth = Metrics.featuredCoverWidth,
+                itemSpacing = Metrics.coverSpacing,
+                contentPadding = PaddingValues(horizontal = Metrics.margin),
+                modifier = Modifier.fillMaxWidth(),
+            ) { index ->
+                val item = latest.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel
+                val info = carouselItemDrawInfo
+                // Captions fade as their cover narrows, so a sliver never shows half a title.
+                val shown = if (info.maxSize > 0f) ((info.size - info.minSize) / (info.maxSize - info.minSize)).coerceIn(0f, 1f) else 1f
+                HomeCell(
+                    item, app, router, featured = true,
+                    modifier = Modifier,
+                    coverModifier = Modifier.maskClip(MaterialTheme.shapes.medium),
+                    captionAlpha = shown,
+                )
+            }
+        } else {
+            HorizontalUncontainedCarousel(
+                state = state,
+                itemWidth = Metrics.shelfCoverWidth,
+                itemSpacing = Metrics.coverSpacing,
+                contentPadding = PaddingValues(horizontal = Metrics.margin),
+                modifier = Modifier.fillMaxWidth(),
+            ) { index ->
+                val item = latest.getOrNull(index) ?: return@HorizontalUncontainedCarousel
+                HomeCell(item, app, router, featured = false, modifier = Modifier, coverModifier = Modifier.maskClip(MaterialTheme.shapes.small))
             }
         }
     }
 }
 
 @Composable
-private fun HomeCell(item: HomeItem, app: AppContainer, router: AppRouter, featured: Boolean, modifier: Modifier) {
+private fun HomeCell(
+    item: HomeItem,
+    app: AppContainer,
+    router: AppRouter,
+    featured: Boolean,
+    modifier: Modifier,
+    coverModifier: Modifier = Modifier,
+    captionAlpha: Float = 1f,
+) {
     val detail = statusDetail(item.status, item.subtitle, featured)
     when (item) {
         is HomeItem.Local -> PublicationCell(
@@ -332,8 +382,9 @@ private fun HomeCell(item: HomeItem, app: AppContainer, router: AppRouter, featu
             detail = detail,
             onClick = { router.open(app.library.readingItem(item.book)) },
             modifier = modifier,
+            captionAlpha = captionAlpha,
         ) {
-            Cover(item.book.coverFile(app.library.root), item.title)
+            Cover(item.book.coverFile(app.library.root), item.title, coverModifier)
         }
         is HomeItem.Remote -> {
             val scope = rememberCoroutineScope()
@@ -346,8 +397,9 @@ private fun HomeCell(item: HomeItem, app: AppContainer, router: AppRouter, featu
                 // Through the shared opener, so a kept download opens offline.
                 onClick = { scope.launch { app.openServerPublication(router, item.accountId, pub) } },
                 modifier = modifier,
+                captionAlpha = captionAlpha,
             ) {
-                Cover(if (pub.hasCover && client != null) client.coverUrl(pub.id) else null, item.title, client = client)
+                Cover(if (pub.hasCover && client != null) client.coverUrl(pub.id) else null, item.title, coverModifier, client = client)
             }
         }
     }
@@ -358,6 +410,7 @@ private fun HomeCell(item: HomeItem, app: AppContainer, router: AppRouter, featu
  * that always works, so adding them leads; a shared library and the
  * sample library follow.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier) {
     val app = LocalApp.current
@@ -369,8 +422,8 @@ private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier)
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Outlined.AutoStories, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Welcome to Chek", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        ShapedIcon(Icons.Outlined.AutoStories, Modifier.padding(bottom = 8.dp))
+        Text("Welcome to Chek", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(
             "Add books and comics from your files, or add a library someone shares with you. You can also open the sample library to look around.",
             style = MaterialTheme.typography.bodyMedium,
@@ -378,9 +431,20 @@ private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier)
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 400.dp),
         )
-        FilledTonalButton(onClick = onAddBooks, modifier = Modifier.padding(top = 8.dp)) { Text("Add Books") }
-        TextButton(onClick = { router.push(Routes.AddServer) }) { Text("Add a Shared Library") }
+        // Your own books always work, so they get the filled button; the rest follow quieter.
+        Button(
+            onClick = onAddBooks,
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = ButtonDefaults.MediumContentPadding,
+            modifier = Modifier.padding(top = 16.dp).heightIn(min = ButtonDefaults.MediumContainerHeight).widthIn(min = 220.dp),
+        ) { Text("Add Books", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)) }
+        OutlinedButton(
+            onClick = { router.push(Routes.AddServer) },
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.widthIn(min = 220.dp),
+        ) { Text("Add a Shared Library") }
         TextButton(
+            shapes = ButtonDefaults.shapes(),
             enabled = opening == SampleOpening.Idle,
             onClick = {
                 opening = SampleOpening.Opening
@@ -398,7 +462,7 @@ private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier)
             },
         ) {
             if (opening == SampleOpening.Opening) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                LoadingIndicator(Modifier.size(24.dp))
             } else {
                 Text("Open the Sample Library")
             }
@@ -429,19 +493,22 @@ private fun SiteShelfRow(shelf: SiteShelf, router: AppRouter) {
                 modifier = Modifier.size(20.dp),
             )
         }
-        LazyRow(
+        val latest by rememberUpdatedState(shelf.series)
+        HorizontalUncontainedCarousel(
+            state = rememberCarouselState { latest.size },
+            itemWidth = Metrics.shelfCoverWidth,
+            itemSpacing = Metrics.coverSpacing,
             contentPadding = PaddingValues(horizontal = Metrics.margin),
-            horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
-        ) {
-            items(shelf.series, key = { it.id }) { series ->
-                SeriesCell(
-                    series,
-                    client,
-                    Modifier.width(Metrics.shelfCoverWidth).clickable {
-                        router.push(Routes.SourceSeries(shelf.accountId, shelf.sourceId, series.id, series.title))
-                    },
-                )
-            }
+            modifier = Modifier.fillMaxWidth(),
+        ) { index ->
+            val series = latest.getOrNull(index) ?: return@HorizontalUncontainedCarousel
+            SeriesCell(
+                series,
+                client,
+                Modifier.clickable {
+                    router.push(Routes.SourceSeries(shelf.accountId, shelf.sourceId, series.id, series.title))
+                },
+            )
         }
     }
 }

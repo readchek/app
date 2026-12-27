@@ -1,6 +1,12 @@
 package page.chek.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -30,6 +36,7 @@ fun Placeholder(title: String) = EmptyState(title = title, message = null)
  * The quiet empty or error state every screen uses: an icon, a title, a
  * line of help and at most one action. Never a card.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EmptyState(
     title: String,
@@ -44,9 +51,7 @@ fun EmptyState(
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (icon != null) {
-            Icon(icon, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        if (icon != null) ShapedIcon(icon, Modifier.padding(bottom = 8.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         if (message != null) {
             Text(
@@ -59,8 +64,25 @@ fun EmptyState(
             )
         }
         if (actionLabel != null && onAction != null) {
-            FilledTonalButton(onClick = onAction, modifier = Modifier.padding(top = 8.dp)) { Text(actionLabel) }
+            FilledTonalButton(onClick = onAction, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 8.dp)) { Text(actionLabel) }
         }
+    }
+}
+
+/**
+ * An icon set in one of Material 3 Expressive's soft shapes, tinted with
+ * the brand's primary container: how Pixel apps head an empty screen.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ShapedIcon(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 96.dp) {
+    Box(
+        modifier
+            .size(size)
+            .background(MaterialTheme.colorScheme.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(size * 0.42f), tint = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -120,6 +121,7 @@ fun PublicationCell(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    captionAlpha: Float = 1f,
     cover: @Composable () -> Unit,
 ) {
     Column(
@@ -128,6 +130,6 @@ fun PublicationCell(
         verticalArrangement = Arrangement.spacedBy(Metrics.captionSpacing),
     ) {
         cover()
-        CoverCaption(title, detail)
+        CoverCaption(title, detail, Modifier.alpha(captionAlpha))
     }
 }
