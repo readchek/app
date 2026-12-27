@@ -204,7 +204,7 @@ private fun CommentsButton(count: Int?, chrome: ReaderChrome, onClick: () -> Uni
             contentColor = chrome.foreground,
         ),
         contentPadding = if (hasCount) PaddingValues(start = 12.dp, end = 14.dp) else PaddingValues(horizontal = 12.dp),
-        modifier = Modifier.heightIn(min = 40.dp).semantics(mergeDescendants = true) { contentDescription = commentsLabel(count) },
+        modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).semantics(mergeDescendants = true) { contentDescription = commentsLabel(count) },
     ) {
         Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(20.dp))
         if (hasCount) {
