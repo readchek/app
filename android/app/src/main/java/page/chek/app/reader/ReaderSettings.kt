@@ -21,15 +21,7 @@ data class ReaderSettings(
     val margins: Margins = Margins.Regular,
     val readingMode: ReadingMode = ReadingMode.Automatic,
     val spreads: Spreads = Spreads.Automatic,
-    val pageTurn: PageTurn = PageTurn.Slide,
 ) {
-    /** How a paged comic or PDF turns its pages, as iOS offers. */
-    @Serializable
-    enum class PageTurn(val label: String) {
-        // The default first.
-        Slide("Slide"), Curl("Curl");
-    }
-
     /** Whether comic pages show two at a time, as a printed book's spread. */
     @Serializable
     enum class Spreads(val label: String, val footnote: String) {

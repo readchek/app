@@ -130,11 +130,8 @@ fun AppearanceSheet(
                 Section("Read As", footnote = settings.readingMode.footnote) {
                     Choices(ReaderSettings.ReadingMode.entries, settings.readingMode, { it.label }) { mode -> onChange { it.copy(readingMode = mode) } }
                 }
-                // A webtoon scrolls, so there's no page turn to choose.
+                // A webtoon scrolls, so there are no spreads to choose.
                 if (settings.readingMode != ReaderSettings.ReadingMode.Webtoon) {
-                    Section("Page Turn") {
-                        Choices(ReaderSettings.PageTurn.entries, settings.pageTurn, { it.label }) { turn -> onChange { it.copy(pageTurn = turn) } }
-                    }
                     Section("Pages", footnote = settings.spreads.footnote) {
                         Choices(ReaderSettings.Spreads.entries, settings.spreads, { it.label }) { spreads -> onChange { it.copy(spreads = spreads) } }
                     }

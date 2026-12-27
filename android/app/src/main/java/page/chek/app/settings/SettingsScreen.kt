@@ -256,6 +256,7 @@ fun SettingsScreen() {
     readingDefaults?.let { kind ->
         val all by app.readerSettings.all.collectAsStateWithLifecycle()
         AppearanceSheet(
+            title = "Reading",
             settings = all[DEFAULTS_KEY] ?: app.readerSettings.settings(DEFAULTS_KEY),
             isBook = kind == ReadingDefaults.Books,
             onChange = { change -> app.readerSettings.update(DEFAULTS_KEY, change) },

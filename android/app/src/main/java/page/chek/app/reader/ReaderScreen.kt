@@ -234,7 +234,6 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                         foreground = theme.foreground,
                         end = end,
                         onOpenNext = { end?.next?.let(openNeighbor) },
-                        turn = settings.pageTurn,
                     )
                 }
             }

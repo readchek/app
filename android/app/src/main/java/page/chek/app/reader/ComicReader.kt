@@ -111,7 +111,7 @@ fun ComicReader(
                 // A new layout is a new pager, opened where the reader was.
                 key(spreads) {
                     val at = session.location?.let { it.position - 1 } ?: startIndex
-                    ComicPager(session, comic, at.coerceIn(0, count - 1), spreads, settings.isRightToLeft(comic.rightToLeft), end, foreground, report, onTap, onOpenNext, comments, settings.pageTurn, background)
+                    ComicPager(session, comic, at.coerceIn(0, count - 1), spreads, settings.isRightToLeft(comic.rightToLeft), end, foreground, report, onTap, onOpenNext, comments, background)
                 }
             }
         }
@@ -131,7 +131,6 @@ private fun ComicPager(
     onTap: () -> Unit,
     onOpenNext: () -> Unit,
     comments: ChapterEndComments?,
-    turn: ReaderSettings.PageTurn,
     background: Color,
 ) {
     val app = LocalApp.current
@@ -181,8 +180,8 @@ private fun ComicPager(
     }
     DisposableEffect(pager) {
         session.navigator = object : ReaderNavigator {
-            override fun next() { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(pager.pageCount - 1), animationSpec = turnSpring(turn)) } }
-            override fun previous() { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0), animationSpec = turnSpring(turn)) } }
+            override fun next() { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(pager.pageCount - 1)) } }
+            override fun previous() { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } }
             override fun goToProgression(progression: Double) = goToPage((progression * (count - 1)).toInt())
             override fun goTo(locator: Locator) { ReaderSession.pageIndex(locator, count)?.let(::goToPage) }
             override fun goToPage(index: Int) { scope.launch { pager.scrollToPage(screenOf(index.coerceIn(0, count - 1))) } }
@@ -200,10 +199,9 @@ private fun ComicPager(
         userScrollEnabled = !zoomed,
         beyondViewportPageCount = 1,
         key = { it },
-        flingBehavior = pageTurnFling(pager, turn),
         modifier = Modifier.fillMaxSize().nestedScroll(leaving),
     ) { index ->
-        Box(Modifier.fillMaxSize().pageTurn(pager, index, turn, rightToLeft, pageBack(background))) {
+        Box(Modifier.fillMaxSize()) {
         if (index >= screens.size) {
             ChapterEndPage(end!!, foreground, onOpenNext = { openNext() }, comments = comments, modifier = Modifier.pointerInput(Unit) { detectTapGestures { onTap() } })
         } else {
