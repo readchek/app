@@ -13,13 +13,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.AlertDialog
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -139,6 +152,7 @@ fun continueLabel(title: String?, isNew: Boolean): String {
     return if (text.length <= 14) "Continue $text" else "Continue Reading"
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SeriesHeader(
     accountId: String,
@@ -169,43 +183,69 @@ private fun SeriesHeader(
                 Text(countLabel(count, areComics), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (next != null) {
-                Button(onClick = { onOpen(next.first) }, modifier = Modifier.weight(1f)) {
-                    Text(continueLabel(next.first.title, next.second == ReadingStatus.New), maxLines = 1)
+                Button(
+                    onClick = { onOpen(next.first) },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MinHeight + 8.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(ButtonDefaults.IconSize))
+                    Text(
+                        continueLabel(next.first.title, next.second == ReadingStatus.New),
+                        Modifier.padding(start = ButtonDefaults.IconSpacing),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            Box(Modifier.weight(1f)) {
-                OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxSize()) {
-                    Icon(Icons.Outlined.FileDownload, null)
-                    Text("Download", Modifier.padding(start = 8.dp), maxLines = 1)
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (pending.isEmpty()) {
-                        DropdownMenuItem(text = { Text("Nothing Left to Download") }, onClick = {}, enabled = false)
-                    } else {
-                        DropdownMenuItem(
-                            text = { Text("Next ${minOf(pending.size, 5)} Unread") },
-                            onClick = { menu = false; pending.take(5).forEach { app.downloads.download(accountId, it) } },
-                        )
+            // A split button: the main half downloads the next few unread,
+            // the arrow opens every other choice.
+            SplitButtonLayout(
+                leadingButton = {
+                    SplitButtonDefaults.TonalLeadingButton(
+                        onClick = { pending.take(5).forEach { app.downloads.download(accountId, it) } },
+                        enabled = pending.isNotEmpty(),
+                        modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight + 8.dp),
+                    ) {
+                        Icon(Icons.Outlined.FileDownload, null, Modifier.size(SplitButtonDefaults.LeadingIconSize))
+                        Text("Download", Modifier.padding(start = ButtonDefaults.IconSpacing), maxLines = 1)
                     }
-                    DropdownMenuItem(
-                        text = { Text("All Unread") },
-                        enabled = pending.size > 5,
-                        onClick = {
-                            menu = false
-                            if (pending.size > 10) confirmingAll = true
-                            else pending.forEach { app.downloads.download(accountId, it) }
-                        },
-                    )
-                    if (kept.isNotEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text(if (kept.size == 1) "Remove 1 Download" else "Remove ${kept.size} Downloads", color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                            onClick = { menu = false; scope.launch { kept.forEach { app.downloads.remove(accountId, it) } } },
-                        )
+                },
+                trailingButton = {
+                    Box {
+                        SplitButtonDefaults.TonalTrailingButton(
+                            checked = menu,
+                            onCheckedChange = { menu = it },
+                            modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight + 8.dp),
+                        ) {
+                            val rotation by animateFloatAsState(if (menu) 180f else 0f, label = "arrow")
+                            Icon(
+                                Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = "More Download Options",
+                                modifier = Modifier.size(SplitButtonDefaults.TrailingIconSize).graphicsLayer { rotationZ = rotation },
+                            )
+                        }
+                        DownloadMenu(menu, { menu = false }, pending, kept, accountId, onAll = { confirmingAll = true })
                     }
-                }
+                },
+            )
+        }
+        // Downloads in this series as one wavy bar: how many of the ones
+        // asked for are on the device.
+        val downloading = ids.count { downloads[DownloadStore.key(accountId, it)] == DownloadState.Downloading }
+        AnimatedVisibility(downloading > 0) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val fraction by animateFloatAsState(
+                    kept.size.toFloat() / (kept.size + downloading).coerceAtLeast(1),
+                    label = "downloaded",
+                )
+                LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                Text(
+                    "Downloading $downloading of ${kept.size + downloading}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -219,5 +259,45 @@ private fun SeriesHeader(
             },
             dismissButton = { TextButton(onClick = { confirmingAll = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Every download choice for a series, under the split button's arrow. */
+@Composable
+private fun DownloadMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    pending: List<ChekApi.PublicationSummary>,
+    kept: List<Long>,
+    accountId: String,
+    onAll: () -> Unit,
+) {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (pending.isEmpty()) {
+            DropdownMenuItem(text = { Text("Nothing Left to Download") }, onClick = {}, enabled = false)
+        } else {
+            DropdownMenuItem(
+                text = { Text("Next ${minOf(pending.size, 5)} Unread") },
+                onClick = { onDismiss(); pending.take(5).forEach { app.downloads.download(accountId, it) } },
+            )
+        }
+        DropdownMenuItem(
+            text = { Text("All Unread") },
+            enabled = pending.size > 5,
+            onClick = {
+                onDismiss()
+                if (pending.size > 10) onAll()
+                else pending.forEach { app.downloads.download(accountId, it) }
+            },
+        )
+        if (kept.isNotEmpty()) {
+            DropdownMenuItem(
+                text = { Text(if (kept.size == 1) "Remove 1 Download" else "Remove ${kept.size} Downloads", color = MaterialTheme.colorScheme.error) },
+                leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                onClick = { onDismiss(); scope.launch { kept.forEach { app.downloads.remove(accountId, it) } } },
+            )
+        }
     }
 }
