@@ -168,7 +168,11 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     },
                     // As on iOS, a file on this device that can't be read can be deleted from Chek.
                     onDelete = (item.ref as? PublicationRef.Local)
-                        ?.takeIf { item.content is ReadingContent.LocalFile && failure !is ReaderFailure.Server }
+                        ?.takeIf {
+                            // Not for a page that stopped drawing after it opened, which trying again can fix.
+                            item.content is ReadingContent.LocalFile && (failure is ReaderFailure.Damaged ||
+                                failure is ReaderFailure.Unsupported || (failure is ReaderFailure.Other && lateFailure == null))
+                        }
                         ?.let { ref ->
                             {
                                 app.library.book(ref.bookId)?.let { app.library.remove(listOf(it)) }
