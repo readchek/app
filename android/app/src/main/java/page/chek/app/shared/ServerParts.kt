@@ -16,6 +16,15 @@ import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import page.chek.app.library.CoverCaption
 import page.chek.app.library.Metrics
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Downloading
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Box
+import page.chek.app.data.api.PublicationKind
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -189,7 +198,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: @Compo
 }
 
 /** A row of covers that scrolls sideways. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PublicationShelf(
     title: String,
@@ -217,7 +226,22 @@ fun PublicationShelf(
             items(items, key = { it.id }) { pub ->
                 val status = ReadingStatus.of(positions[PublicationRef.Server(accountId, pub.id).storageKey])
                     .orServer(serverProgress[pub.id] ?: known[DownloadStore.key(accountId, pub.id)])
-                Column(Modifier.width(Metrics.shelfCoverWidth).clickable { onOpen(pub) }) {
+                val haptics = LocalHapticFeedback.current
+                val scope = rememberCoroutineScope()
+                val downloads by app.downloads.states.collectAsStateWithLifecycle()
+                var menu by remember { mutableStateOf(false) }
+                // As on iOS, a comic's cover offers its download on a long press.
+                val downloadable = pub.available && pub.kind == PublicationKind.Comic && client != null
+                Box {
+                Column(
+                    Modifier.width(Metrics.shelfCoverWidth).combinedClickable(
+                        onClick = { onOpen(pub) },
+                        onLongClick = if (downloadable) ({
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menu = true
+                        }) else null,
+                    ),
+                ) {
                     Cover(client?.coverUrl(pub.id), pub.title, client = client)
                     if (status is ReadingStatus.InProgress) {
                         LinearProgressIndicator(
@@ -227,6 +251,27 @@ fun PublicationShelf(
                     }
                     // The same caption every shelf and grid uses.
                     CoverCaption(pub.title, pub.series.title, Modifier.padding(top = 6.dp))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    when (downloads[DownloadStore.key(accountId, pub.id)] ?: DownloadState.None) {
+                        DownloadState.Downloaded -> DropdownMenuItem(
+                            text = { Text("Remove Download") },
+                            leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                            onClick = { menu = false; scope.launch { app.downloads.remove(accountId, pub.id) } },
+                        )
+                        DownloadState.Downloading -> DropdownMenuItem(
+                            text = { Text("Downloading…") },
+                            leadingIcon = { Icon(Icons.Outlined.Downloading, null) },
+                            enabled = false,
+                            onClick = {},
+                        )
+                        else -> DropdownMenuItem(
+                            text = { Text("Download") },
+                            leadingIcon = { Icon(Icons.Outlined.Download, null) },
+                            onClick = { menu = false; app.downloads.download(accountId, pub) },
+                        )
+                    }
+                }
                 }
             }
         }

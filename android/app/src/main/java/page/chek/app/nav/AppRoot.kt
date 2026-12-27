@@ -34,8 +34,10 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -133,7 +135,16 @@ fun AppRoot() {
                                             launchSingleTop = true
                                         }
                                     },
-                                    icon = { Icon(if (selected) Icons.Filled.Dns else Icons.Outlined.Dns, contentDescription = null) },
+                                    // The same marks the Shared list uses, so a library looks the same in both places.
+                                    icon = {
+                                        Icon(
+                                            when {
+                                                account.isDemo -> if (selected) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome
+                                                else -> if (selected) Icons.Filled.AccountBalance else Icons.Outlined.AccountBalance
+                                            },
+                                            contentDescription = null,
+                                        )
+                                    },
                                     label = { Text(account.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }
