@@ -385,6 +385,8 @@ fun ShelfProgress(status: ReadingStatus, reserves: Boolean = false) {
     LinearProgressIndicator(
         progress = { status.fraction.toFloat() },
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(ShelfProgressHeight),
+        // No stop dot: under a cover it reads as a stray mark, not the end of the book.
+        drawStopIndicator = {},
     )
 }
 
@@ -401,7 +403,9 @@ private fun HomeCell(
     captionAlpha: Float = 1f,
     reservesProgress: Boolean = false,
 ) {
-    val detail = statusDetail(item.status, item.subtitle, featured)
+    // A site chapter's cell is its series, so which chapter you're on is the one thing
+    // worth saying, as on iOS; its bar shows how far.
+    val detail = if (item is HomeItem.Site) item.subtitle else statusDetail(item.status, item.subtitle, featured)
     when (item) {
         is HomeItem.Local -> PublicationCell(
             title = item.title,

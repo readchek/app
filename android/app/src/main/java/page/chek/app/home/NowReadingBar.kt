@@ -38,6 +38,9 @@ import page.chek.app.reader.ReadingStatus
 import page.chek.app.reader.progress
 import page.chek.app.shared.openServerPublication
 import page.chek.app.ui.components.Cover
+import page.chek.app.reader.SourceChapterRef
+import page.chek.app.sources.readingItem
+import page.chek.app.data.api.sourceImageUrl
 
 /** What you read most recently and haven't finished, so it resumes from anywhere in the app. */
 private sealed interface NowReading {
@@ -50,6 +53,10 @@ private sealed interface NowReading {
 
     data class Remote(val accountId: String, val publication: ChekApi.PublicationSummary, override val fraction: Double) : NowReading {
         override val title get() = publication.title
+    }
+
+    data class Site(val chapter: SourceChapterRef, override val fraction: Double) : NowReading {
+        override val title get() = chapter.seriesTitle
     }
 }
 
@@ -82,6 +89,9 @@ fun NowReadingBar(modifier: Modifier = Modifier) {
                     // Signed out, it would open to an alert.
                     if (app.servers.isSignedIn(account)) NowReading.Remote(account, pub, position.progression) else null
                 }
+                key.startsWith("source/") -> position.chapter
+                    ?.takeIf { app.servers.isSignedIn(it.serverId) }
+                    ?.let { NowReading.Site(it, position.progression) }
                 else -> null
             }
         }
@@ -91,6 +101,7 @@ fun NowReadingBar(modifier: Modifier = Modifier) {
         when (current) {
             is NowReading.Local -> router.open(app.library.readingItem(current.book))
             is NowReading.Remote -> scope.launch { app.openServerPublication(router, current.accountId, current.publication) }
+            is NowReading.Site -> router.open(app.readingItem(current.chapter))
         }
         Unit
     }
@@ -119,12 +130,24 @@ fun NowReadingBar(modifier: Modifier = Modifier) {
                         val client = remember(current.accountId) { app.servers.client(current.accountId) }
                         Cover(client?.coverUrl(current.publication.id), current.title, Modifier.width(28.dp), client = client)
                     }
+                    is NowReading.Site -> {
+                        val client = remember(current.chapter.serverId) { app.servers.client(current.chapter.serverId) }
+                        Cover(current.chapter.seriesCoverPath?.let { client?.sourceImageUrl(it) }, current.title, Modifier.width(28.dp), client = client)
+                    }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(current.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (current.fraction >= 0.01) {
+                    // Which chapter, for a site's series; how far shows on the line above.
+                    val detail = when {
+                        current is NowReading.Site -> current.chapter.chapterTitle
+                        current.fraction >= 0.01 -> "${(current.fraction * 100).toInt()}%"
+                        else -> null
+                    }
+                    if (detail != null) {
                         Text(
-                            "${(current.fraction * 100).toInt()}%",
+                            detail,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
