@@ -22,7 +22,13 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -58,7 +64,7 @@ import page.chek.app.nav.Routes
 import page.chek.app.ui.components.ChekLargeTopBar
 
 /** The libraries shared with you. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SharedScreen() {
     val app = LocalApp.current
@@ -66,17 +72,25 @@ fun SharedScreen() {
     val accounts by app.servers.accounts.collectAsStateWithLifecycle()
     val order by app.libraryOrder.order.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ServerEdit?>(null) }
+    val listState = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             Column {
-                ChekLargeTopBar("Shared", scrollBehavior) {
-                    IconButton(onClick = { router.push(Routes.AddServer) }) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Add Shared Library")
-                    }
-                }
+                ChekLargeTopBar("Shared", scrollBehavior)
                 DemoBanner()
+            }
+        },
+        floatingActionButton = {
+            // The empty state offers the same action in its own words.
+            if (accounts.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = { router.push(Routes.AddServer) },
+                    expanded = listState.isScrollingUp(),
+                    icon = { Icon(Icons.Outlined.Add, null) },
+                    text = { Text("Add Shared Library") },
+                )
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -84,11 +98,17 @@ fun SharedScreen() {
         if (accounts.isEmpty()) {
             SharedEmptyState(Modifier.padding(padding))
         } else {
-            LazyColumn(contentPadding = padding, modifier = Modifier.readableWidth().fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 96.dp),
+                modifier = Modifier.readableWidth().fillMaxSize(),
+            ) {
                 val sorted = app.libraryOrder.sorted(accounts, order)
                 itemsIndexed(sorted, key = { _, it -> it.id }) { index, account ->
                     ServerRow(
-                        account,
+                        index = index,
+                        count = sorted.size,
+                        account = account,
                         signedIn = app.servers.isSignedIn(account.id),
                         onEdit = { editing = it },
                         modifier = Modifier.animateItem(),
@@ -113,10 +133,13 @@ fun ServerRow(
     onMove: ((Int) -> Unit)? = null,
     canMoveUp: Boolean = false,
     canMoveDown: Boolean = false,
+    index: Int = 0,
+    count: Int = 1,
 ) {
     val router = LocalRouter.current
     var menu by remember { mutableStateOf(false) }
-    Box(modifier) {
+    GroupedItem(index, count, modifier) {
+      Box {
         ListItem(
             modifier = Modifier.combinedClickable(
                 onClick = { router.push(Routes.Server(account.id)) },
@@ -144,7 +167,7 @@ fun ServerRow(
             trailingContent = {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
             },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+            colors = groupedListItemColors(),
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (onMove != null) {
@@ -165,6 +188,7 @@ fun ServerRow(
             }
             ServerMenuItems(account, signedIn, onEdit = onEdit, onDone = { menu = false })
         }
+      }
     }
 }
 
@@ -172,6 +196,7 @@ private fun hostOf(account: ServerAccount): String =
     runCatching { java.net.URI(account.baseUrl).host }.getOrNull() ?: account.baseUrl
 
 /** What shared libraries are, with the two ways to get one. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SharedEmptyState(modifier: Modifier = Modifier) {
     val router = LocalRouter.current
@@ -181,7 +206,7 @@ private fun SharedEmptyState(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Outlined.Group, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        ShapedIcon(Icons.Outlined.Group, Modifier.padding(bottom = 8.dp))
         Text("No Shared Libraries", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(
             "Add a library someone shares with you to read its books and comics here, or open the sample library to look around.",
@@ -190,11 +215,16 @@ private fun SharedEmptyState(modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 400.dp),
         )
-        FilledTonalButton(onClick = { router.push(Routes.AddServer) }, modifier = Modifier.padding(top = 8.dp)) {
-            Text("Add Shared Library")
+        Button(
+            onClick = { router.push(Routes.AddServer) },
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.padding(top = 8.dp),
+        ) {
+            Icon(Icons.Outlined.Add, null, Modifier.size(ButtonDefaults.IconSize))
+            Text("Add Shared Library", Modifier.padding(start = ButtonDefaults.IconSpacing))
         }
-        TextButton(onClick = sample.open, enabled = !sample.isOpening) {
-            if (sample.isOpening) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        TextButton(onClick = sample.open, enabled = !sample.isOpening, shapes = ButtonDefaults.shapes()) {
+            if (sample.isOpening) LoadingIndicator(Modifier.size(24.dp))
             else Text("Try the Sample Library")
         }
     }
