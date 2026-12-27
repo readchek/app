@@ -31,9 +31,28 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material3.AppBarWithSearch
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import page.chek.app.shared.GroupedItem
+import page.chek.app.shared.ShapedIcon
+import page.chek.app.shared.groupedListItemColors
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -78,12 +97,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.remember
 import page.chek.app.shared.SectionHeader
 import page.chek.app.shared.openServerPublication
-import page.chek.app.ui.components.ChekLargeTopBar
 import page.chek.app.ui.components.EmptyState
 import page.chek.app.ui.components.LoadState
 
 /** Looks through the library on this device and every shared library at once. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SearchScreen() {
     val app = LocalApp.current
@@ -91,16 +109,20 @@ fun SearchScreen() {
     val recents = app.recentSearches
     val recentItems by recents.items.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val searchBarState = rememberSearchBarState()
+    // The bar slides away as results scroll up and comes back on the way down, as in Pixel apps.
+    val scrollBehavior = SearchBarDefaults.enterAlwaysSearchBarScrollBehavior()
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             Column {
-                ChekLargeTopBar("Search", scrollBehavior)
-                DemoBanner()
-                SearchBar(
+                AppBarWithSearch(
+                    state = searchBarState,
                     inputField = {
+                        // Never expands into a full-screen bar: recents and
+                        // results show in the screen itself, so opening one
+                        // never leaves a search dialog over the reader.
                         SearchBarDefaults.InputField(
                             query = model.query,
                             onQueryChange = model::update,
@@ -110,17 +132,18 @@ fun SearchScreen() {
                             },
                             expanded = false,
                             onExpandedChange = {},
-                            placeholder = { Text(searchPrompt(model)) },
+                            placeholder = { Text(searchPrompt(model), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             leadingIcon = { Icon(Icons.Outlined.Search, null) },
                             trailingIcon = if (model.query.isNotEmpty()) ({
                                 IconButton(onClick = { model.update("") }) { Icon(Icons.Outlined.Clear, "Clear") }
                             }) else null,
                         )
                     },
-                    expanded = false,
-                    onExpandedChange = {},
-                    modifier = Modifier.readableWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp).fillMaxWidth(),
-                ) {}
+                    actions = { ScopeButton(model) },
+                    scrollBehavior = scrollBehavior,
+                    colors = SearchBarDefaults.appBarWithSearchColors(appBarContainerColor = MaterialTheme.colorScheme.background),
+                )
+                DemoBanner()
             }
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -138,32 +161,45 @@ fun SearchScreen() {
 @Composable
 private fun RecentSearchesList(items: List<String>, contentPadding: PaddingValues, onSearch: (String) -> Unit, onRemove: (String) -> Unit, onClear: () -> Unit) {
     if (items.isEmpty()) {
-        EmptyState(
-            title = "Search",
-            message = "Find books, comics, and authors in your library and your shared libraries.",
-            icon = Icons.Outlined.Search,
-        )
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            ShapedIcon(Icons.Outlined.Search, Modifier.padding(bottom = 8.dp))
+            Text("Search", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Find books, comics, and authors in your library and your shared libraries.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 400.dp),
+            )
+        }
         return
     }
     LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = contentPadding) {
         item("header") {
             SectionHeader("Recent") { TextButton(onClick = onClear) { Text("Clear") } }
         }
-        items(items, key = { it }) { query ->
-            ListItem(
-                modifier = Modifier.clickable { onSearch(query) },
-                leadingContent = { Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                headlineContent = { Text(query) },
-                trailingContent = {
-                    IconButton(onClick = { onRemove(query) }) { Icon(Icons.Outlined.Close, "Remove") }
-                },
-                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-            )
+        itemsIndexed(items, key = { _, it -> it }) { index, query ->
+            GroupedItem(index, items.size, Modifier.animateItem()) {
+                ListItem(
+                    modifier = Modifier.clickable { onSearch(query) },
+                    leadingContent = { Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    headlineContent = { Text(query) },
+                    trailingContent = {
+                        IconButton(onClick = { onRemove(query) }) { Icon(Icons.Outlined.Close, "Remove") }
+                    },
+                    colors = groupedListItemColors(),
+                )
+            }
         }
     }
 }
 
 /** A shelf for each library that found something, added as each answers. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened: () -> Unit) {
     val app = LocalApp.current
@@ -191,17 +227,29 @@ private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened:
 
     LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = contentPadding) {
         item("filters") {
+            // One choice of three, as a connected button group.
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
             ) {
-                ScopeChip(model)
-                KindFilter.entries.forEach { kind ->
-                    FilterChip(
-                        selected = model.filter == kind,
-                        onClick = { model.filter = kind },
-                        label = { Text(kind.label) },
-                    )
+                val kinds = KindFilter.entries
+                kinds.forEachIndexed { index, kind ->
+                    ToggleButton(
+                        checked = model.filter == kind,
+                        onCheckedChange = { model.filter = kind },
+                        shapes = when (index) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            kinds.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        modifier = Modifier.weight(if (kind == KindFilter.All) 1.6f else 1f).semantics { role = Role.RadioButton },
+                    ) {
+                        if (model.filter == kind) {
+                            Icon(Icons.Outlined.Check, null, Modifier.size(ToggleButtonDefaults.IconSize))
+                            Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                        }
+                        Text(kind.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -248,7 +296,7 @@ private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened:
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    LoadingIndicator(Modifier.size(32.dp))
                     Text(
                         "Searching ${listNames(searchingNames)}…",
                         style = MaterialTheme.typography.bodyMedium,
@@ -316,9 +364,9 @@ private fun searchPrompt(model: SearchModel): String {
     }
 }
 
-/** Where to search, as a chip that opens the places to choose from. */
+/** Where to search, as the search bar's action that opens the places to choose from. */
 @Composable
-private fun ScopeChip(model: SearchModel) {
+private fun ScopeButton(model: SearchModel) {
     val app = LocalApp.current
     val accounts by app.servers.accounts.collectAsStateWithLifecycle()
     val signedIn = accounts.filter { app.servers.isSignedIn(it.id) }
@@ -331,20 +379,20 @@ private fun ScopeChip(model: SearchModel) {
         is SearchScope.Site -> model.sites.firstOrNull { it.accountId == scope.accountId && it.source.id == scope.sourceId }?.source?.name ?: "Site"
     }
     Box {
-        FilterChip(
-            selected = model.scope != SearchScope.Everywhere,
-            onClick = { open = true },
-            label = { Text(label) },
-            trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp)) },
-        )
+        IconToggleButton(checked = model.scope != SearchScope.Everywhere, onCheckedChange = { open = true }) {
+            Icon(Icons.Outlined.FilterList, contentDescription = "Search In: $label")
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val choose: (SearchScope) -> Unit = { model.scope = it; open = false }
-            DropdownMenuItem(text = { Text("Everywhere") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, onClick = { choose(SearchScope.Everywhere) })
-            DropdownMenuItem(text = { Text("Library") }, leadingIcon = { Icon(Icons.Outlined.LibraryBooks, null) }, onClick = { choose(SearchScope.Library) })
+            // The current choice carries a check, as Android menus mark one.
+            val check: (SearchScope) -> (@Composable () -> Unit)? = { s -> if (model.scope == s) ({ Icon(Icons.Outlined.Check, null) }) else null }
+            DropdownMenuItem(text = { Text("Everywhere") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, trailingIcon = check(SearchScope.Everywhere), onClick = { choose(SearchScope.Everywhere) })
+            DropdownMenuItem(text = { Text("Library") }, leadingIcon = { Icon(Icons.Outlined.LibraryBooks, null) }, trailingIcon = check(SearchScope.Library), onClick = { choose(SearchScope.Library) })
             signedIn.forEach { account ->
                 DropdownMenuItem(
                     text = { Text(account.name) },
                     leadingIcon = { Icon(Icons.Outlined.AccountBalance, null) },
+                    trailingIcon = check(SearchScope.Server(account.id)),
                     onClick = { choose(SearchScope.Server(account.id)) },
                 )
             }
@@ -355,6 +403,7 @@ private fun ScopeChip(model: SearchModel) {
                         Text(if (signedIn.size > 1) "${site.source.name} · ${accounts.firstOrNull { it.id == site.accountId }?.name.orEmpty()}" else site.source.name)
                     },
                     leadingIcon = { Icon(Icons.Outlined.Public, null) },
+                    trailingIcon = check(SearchScope.Site(site.accountId, site.source.id)),
                     onClick = { choose(SearchScope.Site(site.accountId, site.source.id)) },
                 )
             }
