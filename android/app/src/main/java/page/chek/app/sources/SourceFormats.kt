@@ -20,6 +20,12 @@ class SourceFormats(context: Context) {
     /** Whether every chapter the site serves is pages. False when unknown. */
     fun readsOnlyPages(source: String, server: String): Boolean = formats(source, server) == setOf("images")
 
+    /**
+     * Whether the site's chapters can be kept for reading offline, which is
+     * done page by page. Books are kept once opened instead. True when unknown.
+     */
+    fun canDownload(source: String, server: String): Boolean = formats(source, server)?.contains("images") ?: true
+
     /** How a chapter from the site opens: as a comic unless it may be a file. */
     fun kind(source: String, server: String): PublicationKind {
         val formats = formats(source, server) ?: return PublicationKind.Comic

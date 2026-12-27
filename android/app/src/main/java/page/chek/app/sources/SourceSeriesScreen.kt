@@ -55,6 +55,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -438,6 +439,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
                     ChapterRow(
                         chapter = chapter,
                         download = downloads[app.chapterDownloads.key(model.account, model.source, chapter.id)] ?: DownloadState.None,
+                        canDownload = app.sourceFormats.canDownload(model.source, model.account),
                         onDownload = { app.chapterDownloads.download(ref) },
                         onRemoveDownload = { app.chapterDownloads.remove(ref) },
                         status = app.status(model.account, model.source, chapter),
@@ -609,7 +611,7 @@ private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Chapters", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Box {
+        if (app.sourceFormats.canDownload(model.source, model.account)) Box {
             if (finding == DownloadPhase.Finding) {
                 LoadingIndicator(Modifier.padding(8.dp).size(32.dp))
             } else {
@@ -700,6 +702,7 @@ private val dayFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).wi
 private fun ChapterRow(
     chapter: SourceChapter,
     download: DownloadState,
+    canDownload: Boolean,
     onDownload: () -> Unit,
     onRemoveDownload: () -> Unit,
     status: ReadingStatus,
@@ -754,24 +757,28 @@ private fun ChapterRow(
                             progress = { download.fraction },
                             modifier = Modifier.size(24.dp),
                         )
-                        DownloadState.Downloaded -> Icon(Icons.Outlined.DownloadDone, "Downloaded", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        is DownloadState.Failed -> Icon(Icons.Outlined.ErrorOutline, "Couldn't Download", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                        DownloadState.Downloaded -> Icon(Icons.Outlined.DownloadDone, "Downloaded", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        is DownloadState.Failed -> Icon(Icons.Outlined.ErrorOutline, "Couldn't Download", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
                         DownloadState.None -> {}
                     }
-                    if (finished) Icon(Icons.Outlined.CheckCircle, "Finished", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // One size for every status glyph, so a row's icons line up.
+                    if (finished) Icon(Icons.Outlined.CheckCircle, "Finished", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            // Downloading first, set apart, then reading state, in iOS's order.
+            // A book site's chapters are kept once opened, so they offer no download.
+            if (canDownload || download != DownloadState.None) when (download) {
+                DownloadState.Downloaded -> DropdownMenuItem(text = { Text("Remove Download") }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; onRemoveDownload() })
+                is DownloadState.Downloading -> DropdownMenuItem(text = { Text("Cancel Download") }, leadingIcon = { Icon(Icons.Outlined.Close, null) }, onClick = { menu = false; onRemoveDownload() })
+                else -> DropdownMenuItem(text = { Text("Download") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, onClick = { menu = false; onDownload() })
+            }
+            if (canDownload || download != DownloadState.None) HorizontalDivider()
             if (finished) {
                 DropdownMenuItem(text = { Text("Mark as Unread") }, leadingIcon = { Icon(Icons.Outlined.RadioButtonUnchecked, null) }, onClick = { menu = false; onMarkUnread() })
             } else {
                 DropdownMenuItem(text = { Text("Mark as Finished") }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) }, onClick = { menu = false; onMarkFinished() })
-            }
-            when (download) {
-                DownloadState.Downloaded -> DropdownMenuItem(text = { Text("Remove Download") }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; onRemoveDownload() })
-                is DownloadState.Downloading -> DropdownMenuItem(text = { Text("Cancel Download") }, leadingIcon = { Icon(Icons.Outlined.Close, null) }, onClick = { menu = false; onRemoveDownload() })
-                else -> DropdownMenuItem(text = { Text("Download") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, onClick = { menu = false; onDownload() })
             }
             if (onMarkPrevious != null) {
                 DropdownMenuItem(text = { Text("Mark Previous as Finished") }, leadingIcon = { Icon(Icons.Outlined.DoneAll, null) }, onClick = { menu = false; onMarkPrevious() })
