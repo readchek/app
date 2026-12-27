@@ -143,7 +143,7 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
     var start by mutableStateOf(0)
         private set
     /** Whether what's showing came from [SeriesCache] and the site hasn't answered yet. */
-    private var isCached = false
+    private var isCached by mutableStateOf(false)
 
     suspend fun load(refresh: Boolean = false) = coroutineScope {
         if (series !is LoadState.Loaded && chapters.isEmpty()) showCached()
@@ -241,8 +241,8 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
         }
     }
 
-    /** The series in runs of a page, for Go to Chapters. See [chapterRanges]. */
-    val ranges: List<IntRange> get() = chapterRanges(total, chapterCount)
+    /** The series in runs of a page, for Go to Chapters. See [chapterRanges]. Not while only the cache has answered, as on iOS offline, since a jump needs the site. */
+    val ranges: List<IntRange> get() = if (isCached) emptyList() else chapterRanges(total, chapterCount)
 
     /** Counts jumps, so the list can scroll to the run each one shows. */
     var jumps by mutableStateOf(0)
