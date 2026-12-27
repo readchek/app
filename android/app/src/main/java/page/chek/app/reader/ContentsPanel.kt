@@ -22,9 +22,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -61,16 +58,12 @@ fun ContentsSheet(
         )
         session.rights?.let { RightsSection(it) }
         if (chapters.isNotEmpty()) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-                listOf(false, true).forEachIndexed { index, chaptersTab ->
-                    SegmentedButton(
-                        selected = showsChapters == chaptersTab,
-                        onClick = { showsChapters = chaptersTab },
-                        shape = SegmentedButtonDefaults.itemShape(index, 2),
-                        label = { Text(if (chaptersTab) "Chapters" else "This Chapter") },
-                    )
-                }
-            }
+            ConnectedChoices(
+                options = listOf(false, true),
+                selected = showsChapters,
+                label = { if (it) "Chapters" else "This Chapter" },
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            ) { showsChapters = it }
         }
         if (showsChapters) {
             ChaptersList(session, chapters, onOpenChapter)

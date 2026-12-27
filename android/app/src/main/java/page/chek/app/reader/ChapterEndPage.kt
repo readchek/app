@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.reader
 
 import androidx.compose.foundation.layout.Arrangement
@@ -6,6 +8,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,12 +59,17 @@ fun ChapterEndPage(
         Text(end.label, style = MaterialTheme.typography.bodyMedium, color = color.copy(alpha = 0.6f))
         end.next?.let { next ->
             Text(next.title, style = MaterialTheme.typography.titleLarge, color = color, textAlign = TextAlign.Center)
-            TextButton(onClick = onOpenNext) { Text("Read On") }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onOpenNext, shapes = ButtonDefaults.shapes()) { Text("Read On") }
         }
         // The end of a chapter is where readers look for what others said.
         // As on iOS, only when there's something to read.
         comments?.takeIf { (it.count ?: 0) > 0 }?.let {
-            TextButton(onClick = it.open) { Text(commentsLabel(it.count)) }
+            TextButton(onClick = it.open, shapes = ButtonDefaults.shapes()) {
+                Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text(commentsLabel(it.count))
+            }
         }
     }
 }

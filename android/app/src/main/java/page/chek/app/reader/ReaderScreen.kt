@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.reader
 
 import android.app.Activity
@@ -14,7 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
@@ -178,8 +180,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     )
                 }
             }
-            else -> CircularProgressIndicator(
-                strokeWidth = 2.dp,
+            else -> LoadingIndicator(
                 color = theme.foreground.copy(alpha = 0.4f),
                 modifier = Modifier.align(Alignment.Center),
             )

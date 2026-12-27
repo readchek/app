@@ -4,7 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -12,22 +13,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /** Text settings for books; reading direction and layout for comics. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppearanceSheet(
     settings: ReaderSettings,
@@ -47,14 +48,27 @@ fun AppearanceSheet(
             if (isBook) {
                 Section("Text Size") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = { onChange { it.copy(fontScale = step(it.fontScale, -1)) } }, modifier = Modifier.weight(1f)) {
-                            Text("A", fontSize = 14.sp)
+                        val sizes = ReaderSettings.sizes
+                        FilledTonalIconButton(
+                            onClick = { onChange { it.copy(fontScale = step(it.fontScale, -1)) } },
+                            shapes = IconButtonDefaults.shapes(),
+                            enabled = settings.fontScale > sizes.first() + 0.001,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        ) {
+                            Text("A", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                         Text(
                             "${(settings.fontScale * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(64.dp),
                         )
-                        OutlinedButton(onClick = { onChange { it.copy(fontScale = step(it.fontScale, 1)) } }, modifier = Modifier.weight(1f)) {
+                        FilledTonalIconButton(
+                            onClick = { onChange { it.copy(fontScale = step(it.fontScale, 1)) } },
+                            shapes = IconButtonDefaults.shapes(),
+                            enabled = settings.fontScale < sizes.last() - 0.001,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        ) {
                             Text("A", fontSize = 22.sp, fontWeight = FontWeight.Medium)
                         }
                     }
@@ -104,7 +118,7 @@ private fun step(scale: Double, by: Int): Double {
 @Composable
 private fun Section(title: String, footnote: String? = null, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         content()
         if (footnote != null) {
             Text(footnote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -112,17 +126,7 @@ private fun Section(title: String, footnote: String? = null, content: @Composabl
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> Choices(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = option == selected,
-                onClick = { onSelect(option) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                label = { Text(label(option), maxLines = 1) },
-            )
-        }
-    }
+    ConnectedChoices(options, selected, label, onSelect = onSelect)
 }

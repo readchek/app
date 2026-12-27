@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.reader
 
 import androidx.compose.foundation.layout.Arrangement
@@ -5,7 +7,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +66,18 @@ fun ReaderFailureView(
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Box(
+            Modifier.size(88.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (signedOutOf != null) Icons.Outlined.Lock else Icons.Outlined.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(36.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Text(if (signedOutOf != null) "Signed Out of $signedOutOf" else failure.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(
             // Trying again can't help a server that signed you out; signing in can.
@@ -59,11 +87,13 @@ fun ReaderFailureView(
             textAlign = TextAlign.Center,
         )
         if (signedOutOf != null) {
-            TextButton(onClick = onSignIn) { Text("Sign In") }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onSignIn, shapes = ButtonDefaults.shapes()) { Text("Sign In") }
         } else if (onRetry != null && failure is ReaderFailure.Server) {
-            TextButton(onClick = onRetry) { Text("Try Again") }
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text("Try Again") }
         }
-        TextButton(onClick = onClose) {
+        TextButton(onClick = onClose, shapes = ButtonDefaults.shapes()) {
             Text(if (kind == PublicationKind.Comic) "Close Comic" else "Close Book")
         }
     }

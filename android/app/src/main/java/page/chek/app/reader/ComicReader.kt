@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.reader
 
 import androidx.compose.foundation.background
@@ -25,7 +27,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -355,7 +357,7 @@ private fun PageImage(
             modifier = if (scale == ContentScale.FillWidth) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
         )
         if (state is AsyncImagePainter.State.Loading) {
-            CircularProgressIndicator(strokeWidth = 2.dp, color = Color.Gray.copy(alpha = 0.5f))
+            LoadingIndicator(color = Color.Gray.copy(alpha = 0.5f))
         }
     }
 }
