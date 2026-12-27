@@ -62,6 +62,7 @@ import page.chek.app.nav.AppRouter
 import page.chek.app.nav.LocalRouter
 import page.chek.app.nav.Routes
 import page.chek.app.ui.components.ChekLargeTopBar
+import page.chek.app.ui.components.ShapedIcon
 
 /** The libraries shared with you. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -225,7 +226,7 @@ private fun SharedEmptyState(modifier: Modifier = Modifier) {
         }
         TextButton(onClick = sample.open, enabled = !sample.isOpening, shapes = ButtonDefaults.shapes()) {
             if (sample.isOpening) LoadingIndicator(Modifier.size(24.dp))
-            else Text("Try the Sample Library")
+            else Text("Open Sample Library")
         }
     }
     sample.Dialog()

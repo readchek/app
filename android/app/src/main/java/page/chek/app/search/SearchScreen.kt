@@ -50,7 +50,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import page.chek.app.shared.GroupedItem
-import page.chek.app.shared.ShapedIcon
+import page.chek.app.ui.components.ShapedIcon
 import page.chek.app.shared.groupedListItemColors
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon

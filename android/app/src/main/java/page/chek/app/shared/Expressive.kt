@@ -90,20 +90,6 @@ fun ExpressiveRefreshBox(
     )
 }
 
-/** An empty state's icon set in a soft cookie shape, as Pixel apps do. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun ShapedIcon(icon: ImageVector, modifier: Modifier = Modifier) {
-    Box(modifier.size(96.dp), contentAlignment = Alignment.Center) {
-        Surface(
-            shape = MaterialShapes.Cookie9Sided.toShape(),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(96.dp),
-        ) {}
-        Icon(icon, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-    }
-}
-
 /** Whether a list is at rest or moving toward its top, so a FAB can shrink while you scroll down. */
 @Composable
 fun androidx.compose.foundation.lazy.LazyListState.isScrollingUp(): Boolean {

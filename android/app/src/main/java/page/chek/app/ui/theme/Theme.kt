@@ -62,8 +62,10 @@ private fun lightScheme(accent: Color): ColorScheme = lightColorScheme(
     onPrimaryContainer = Color(0xFF0B1F8A),
     secondary = accent,
     onSecondary = Brand.Paper,
-    secondaryContainer = Brand.Mist,
-    onSecondaryContainer = Brand.Ink,
+    // Tonal buttons and the navigation bar's selected pill: tinted enough to read against
+    // the bar's surfaceContainer, where plain mist all but vanished.
+    secondaryContainer = Color(0xFFDCE1F8),
+    onSecondaryContainer = Color(0xFF14183A),
     tertiary = Color(0xFF6B6F00),
     tertiaryContainer = Brand.Butter,
     onTertiaryContainer = Brand.Ink,
@@ -92,8 +94,8 @@ private fun darkScheme(accent: Color): ColorScheme = darkColorScheme(
     onPrimaryContainer = Color(0xFFDDE3FF),
     secondary = accent,
     onSecondary = Brand.Paper,
-    secondaryContainer = Color(0xFF20232F),
-    onSecondaryContainer = Color(0xFFECEDF3),
+    secondaryContainer = Color(0xFF2C3352),
+    onSecondaryContainer = Color(0xFFDDE3FF),
     tertiary = Color(0xFFE4E99A),
     tertiaryContainer = Color(0xFFE4E99A),
     onTertiaryContainer = Brand.Ink,

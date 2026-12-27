@@ -22,9 +22,9 @@ import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import page.chek.app.data.api.ChekClient
 
-/** Covers are 2:3, like a paperback, with a small corner radius. */
+/** Covers are 2:3, like a paperback, rounded like the theme's small shape so every shelf and grid matches. */
 const val CoverAspect = 2f / 3f
-val CoverShape = RoundedCornerShape(6.dp)
+val CoverShape = RoundedCornerShape(10.dp)
 
 /**
  * A cover from a URL, a file or anything Coil loads, with the title drawn

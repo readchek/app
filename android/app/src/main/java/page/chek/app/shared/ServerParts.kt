@@ -10,6 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import page.chek.app.library.CoverCaption
+import page.chek.app.library.Metrics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -23,8 +29,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -201,44 +205,28 @@ fun PublicationShelf(
     val known by app.serverProgress.fractions.collectAsStateWithLifecycle()
     Column {
         SectionHeader(title, trailing = trailing)
-        // An uncontained carousel: covers keep their size and the row snaps
-        // and flings like Pixel apps' shelves.
-        val carousel = rememberCarouselState { items.size }
-        HorizontalUncontainedCarousel(
-            state = carousel,
-            itemWidth = 112.dp,
-            itemSpacing = 12.dp,
-            contentPadding = PaddingValues(horizontal = 16.dp),
-        ) { index ->
-            items.getOrNull(index)?.let { pub ->
+        // A row that snaps cover by cover. An uncontained carousel clipped each item to
+        // its mask, which cut the first letter off captions.
+        val rowState = rememberLazyListState()
+        LazyRow(
+            state = rowState,
+            flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
+            horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
+            contentPadding = PaddingValues(horizontal = Metrics.margin),
+        ) {
+            items(items, key = { it.id }) { pub ->
                 val status = ReadingStatus.of(positions[PublicationRef.Server(accountId, pub.id).storageKey])
                     .orServer(serverProgress[pub.id] ?: known[DownloadStore.key(accountId, pub.id)])
-                Column(Modifier.width(112.dp).clickable { onOpen(pub) }) {
-                    Cover(
-                        client?.coverUrl(pub.id), pub.title, client = client,
-                        modifier = Modifier.maskClip(MaterialTheme.shapes.medium),
-                    )
+                Column(Modifier.width(Metrics.shelfCoverWidth).clickable { onOpen(pub) }) {
+                    Cover(client?.coverUrl(pub.id), pub.title, client = client)
                     if (status is ReadingStatus.InProgress) {
                         LinearProgressIndicator(
                             progress = { status.fraction.toFloat() },
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                         )
                     }
-                    Text(
-                        pub.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    // A one-shot's series is named after the book; saying it twice reads as a glitch.
-                    if (!pub.series.title.equals(pub.title, ignoreCase = true)) Text(
-                        pub.series.title,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // The same caption every shelf and grid uses.
+                    CoverCaption(pub.title, pub.series.title, Modifier.padding(top = 6.dp))
                 }
             }
         }

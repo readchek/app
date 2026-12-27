@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -41,7 +43,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,6 +52,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.rememberUpdatedState
 import page.chek.app.ui.components.LoadingState
 import page.chek.app.ui.components.ShapedIcon
+import page.chek.app.ui.components.CoverShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -346,20 +348,27 @@ private fun Shelf(
                 HomeCell(
                     item, app, router, featured = true,
                     modifier = Modifier,
-                    coverModifier = Modifier.maskClip(MaterialTheme.shapes.medium),
+                    coverModifier = Modifier.maskClip(CoverShape),
                     captionAlpha = shown,
                 )
             }
         } else {
-            HorizontalUncontainedCarousel(
-                state = state,
-                itemWidth = Metrics.shelfCoverWidth,
-                itemSpacing = Metrics.coverSpacing,
+            // A plain row that snaps cover by cover. The uncontained carousel clipped each item
+            // to its mask, which cut the first letter off captions.
+            val rowState = key(items.firstOrNull()?.key) { rememberLazyListState() }
+            LazyRow(
+                state = rowState,
+                flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
+                horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
                 contentPadding = PaddingValues(horizontal = Metrics.margin),
                 modifier = Modifier.fillMaxWidth(),
-            ) { index ->
-                val item = latest.getOrNull(index) ?: return@HorizontalUncontainedCarousel
-                HomeCell(item, app, router, featured = false, modifier = Modifier, coverModifier = Modifier.maskClip(MaterialTheme.shapes.small))
+            ) {
+                items(items, key = { it.key }) { item ->
+                    HomeCell(
+                        item, app, router, featured = false,
+                        modifier = Modifier.width(Metrics.shelfCoverWidth),
+                    )
+                }
             }
         }
     }
@@ -442,7 +451,7 @@ private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier)
             onClick = { router.push(Routes.AddServer) },
             shapes = ButtonDefaults.shapes(),
             modifier = Modifier.widthIn(min = 220.dp),
-        ) { Text("Add a Shared Library") }
+        ) { Text("Add Shared Library") }
         TextButton(
             shapes = ButtonDefaults.shapes(),
             enabled = opening == SampleOpening.Idle,
@@ -454,7 +463,7 @@ private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier)
                         router.push(Routes.Server(account.id))
                     } catch (e: Exception) {
                         val error = e.asChekError()
-                        router.openingFailure = "Couldn't Open the Sample Library" to error.recovery
+                        router.openingFailure = "Couldn't Open Sample Library" to error.recovery
                     } finally {
                         opening = SampleOpening.Idle
                     }
@@ -464,7 +473,7 @@ private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier)
             if (opening == SampleOpening.Opening) {
                 LoadingIndicator(Modifier.size(24.dp))
             } else {
-                Text("Open the Sample Library")
+                Text("Open Sample Library")
             }
         }
     }
@@ -493,22 +502,23 @@ private fun SiteShelfRow(shelf: SiteShelf, router: AppRouter) {
                 modifier = Modifier.size(20.dp),
             )
         }
-        val latest by rememberUpdatedState(shelf.series)
-        HorizontalUncontainedCarousel(
-            state = rememberCarouselState { latest.size },
-            itemWidth = Metrics.shelfCoverWidth,
-            itemSpacing = Metrics.coverSpacing,
+        val rowState = rememberLazyListState()
+        LazyRow(
+            state = rowState,
+            flingBehavior = rememberSnapFlingBehavior(rowState, SnapPosition.Start),
+            horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
             contentPadding = PaddingValues(horizontal = Metrics.margin),
             modifier = Modifier.fillMaxWidth(),
-        ) { index ->
-            val series = latest.getOrNull(index) ?: return@HorizontalUncontainedCarousel
-            SeriesCell(
-                series,
-                client,
-                Modifier.clickable {
-                    router.push(Routes.SourceSeries(shelf.accountId, shelf.sourceId, series.id, series.title))
-                },
-            )
+        ) {
+            items(shelf.series, key = { it.id }) { series ->
+                SeriesCell(
+                    series,
+                    client,
+                    Modifier.width(Metrics.shelfCoverWidth).clickable {
+                        router.push(Routes.SourceSeries(shelf.accountId, shelf.sourceId, series.id, series.title))
+                    },
+                )
+            }
         }
     }
 }

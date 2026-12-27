@@ -25,10 +25,10 @@ import kotlin.math.roundToInt
 
 /** Spacing shared by every screen, so edges and gaps line up. */
 object Metrics {
-    val margin = 20.dp
+    val margin = 16.dp
     val coverSpacing = 12.dp
     val gridRowSpacing = 20.dp
-    val sectionSpacing = 28.dp
+    val sectionSpacing = 24.dp
     val captionSpacing = 6.dp
     val featuredCoverWidth = 150.dp
     val shelfCoverWidth = 108.dp
