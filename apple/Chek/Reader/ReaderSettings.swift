@@ -57,9 +57,6 @@ final class ReaderSettings {
     var margins: Margins {
         didSet { store(margins.rawValue, for: .margins); update() }
     }
-    var pageTransition: ReaderPreferences.PageTransition {
-        didSet { store(pageTransition.rawValue, for: .pageTransition); update() }
-    }
 
     /// Everything above, as the reader takes it. Stored rather than computed
     /// so views that apply it observe one property.
@@ -94,7 +91,6 @@ final class ReaderSettings {
         fontScale = scale > 0 ? scale : 1
         lineSpacing = defaults.string(forKey: Key.lineSpacing.rawValue).flatMap(LineSpacing.init(rawValue:)) ?? .original
         margins = defaults.string(forKey: Key.margins.rawValue).flatMap(Margins.init(rawValue:)) ?? .regular
-        pageTransition = defaults.string(forKey: Key.pageTransition.rawValue).flatMap(ReaderPreferences.PageTransition.init(rawValue:)) ?? .slide
         // Directions chosen before reading modes still say how their
         // series read.
         let directions = defaults.dictionary(forKey: Key.readingDirections.rawValue) as? [String: String] ?? [:]
@@ -205,7 +201,8 @@ final class ReaderSettings {
             font: font,
             lineHeight: lineSpacing.lineHeight,
             marginScale: margins.scale,
-            pageTransition: pageTransition
+            // Chek Reader defaults to curl, but Chek always slides.
+            pageTransition: .slide
         )
     }
 
@@ -220,7 +217,6 @@ final class ReaderSettings {
         case fontScale = "reader.fontScale"
         case lineSpacing = "reader.lineSpacing"
         case margins = "reader.margins"
-        case pageTransition = "reader.pageTransition"
         case readingDirections = "reader.readingDirections"
         case readingModes = "reader.readingModes"
         case showsComments = "reader.showsComments"

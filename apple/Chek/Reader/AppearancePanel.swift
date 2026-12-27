@@ -78,18 +78,6 @@ struct ReaderAppearanceForm: View {
                     }
                 }
             }
-            // A webtoon scrolls, so there's no page turn to choose.
-            if modeKey.map({ settings.readingMode(for: $0) }) != .webtoon {
-                Section("Page Turn") {
-                    Picker("Page Turn", selection: $settings.pageTransition) {
-                        // The default first.
-                        Text("Slide").tag(ReaderPreferences.PageTransition.slide)
-                        Text("Curl").tag(ReaderPreferences.PageTransition.curl)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
-            }
             if showsTextSettings {
                 Section("Text") {
                     Picker("Font", selection: $settings.font) {
