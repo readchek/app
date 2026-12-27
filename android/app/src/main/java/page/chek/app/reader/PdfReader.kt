@@ -150,36 +150,36 @@ fun PdfReader(
         modifier = Modifier.fillMaxSize().background(background),
     ) { index ->
         Box(Modifier.fillMaxSize().pageTurn(pager, index, turn, reversed = false, paper = pageBack(background))) {
-        if (index >= count) {
-            ChapterEndPage(
-                end!!, if (foreground == Color.Unspecified) Color.Gray else foreground,
-                onOpenNext = { openNext() },
-                modifier = Modifier.pointerInput(Unit) { detectTapGestures { onTap() } },
-            )
-        } else {
-        ZoomablePage(
-            onTap = { zone ->
-                when (zone) {
-                    TapZone.Center -> onTap()
-                    TapZone.Start -> session.navigator?.previous()
-                    TapZone.End -> session.navigator?.next()
+            if (index >= count) {
+                ChapterEndPage(
+                    end!!, if (foreground == Color.Unspecified) Color.Gray else foreground,
+                    onOpenNext = { openNext() },
+                    modifier = Modifier.pointerInput(Unit) { detectTapGestures { onTap() } },
+                )
+            } else {
+                ZoomablePage(
+                    onTap = { zone ->
+                        when (zone) {
+                            TapZone.Center -> onTap()
+                            TapZone.Start -> session.navigator?.previous()
+                            TapZone.End -> session.navigator?.next()
+                        }
+                    },
+                    onZoomedChange = { zoomed = it },
+                ) {
+                    val bitmap by produceState<Bitmap?>(null, index, width) {
+                        value = runCatching { document.render(index, width) }.getOrNull()
+                    }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val shown = bitmap
+                        if (shown != null) {
+                            Image(shown.asImageBitmap(), contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        } else {
+                            LoadingIndicator(color = Color.Gray.copy(alpha = 0.5f))
+                        }
+                    }
                 }
-            },
-            onZoomedChange = { zoomed = it },
-        ) {
-            val bitmap by produceState<Bitmap?>(null, index, width) {
-                value = runCatching { document.render(index, width) }.getOrNull()
             }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val shown = bitmap
-                if (shown != null) {
-                    Image(shown.asImageBitmap(), contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                } else {
-                    LoadingIndicator(color = Color.Gray.copy(alpha = 0.5f))
-                }
-            }
-        }
-        }
         }
     }
 }
