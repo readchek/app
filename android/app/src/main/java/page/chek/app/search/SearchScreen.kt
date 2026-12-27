@@ -47,6 +47,7 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import page.chek.app.shared.GroupedItem
@@ -242,13 +243,11 @@ private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened:
                             kinds.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         },
-                        modifier = Modifier.weight(if (kind == KindFilter.All) 1.6f else 1f).semantics { role = Role.RadioButton },
+                        // The filled shape already marks the choice; a check mark only squeezed
+                        // "Books and Comics" into an ellipsis on a phone.
+                        modifier = Modifier.weight(1f).semantics { role = Role.RadioButton; contentDescription = kind.label },
                     ) {
-                        if (model.filter == kind) {
-                            Icon(Icons.Outlined.Check, null, Modifier.size(ToggleButtonDefaults.IconSize))
-                            Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
-                        }
-                        Text(kind.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(kind.shortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

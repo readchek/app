@@ -21,8 +21,8 @@ import page.chek.app.data.servers.withSession
 import page.chek.app.ui.components.LoadState
 
 /** Which kinds of publication a search shows. */
-enum class KindFilter(val label: String) {
-    All("Books and Comics"), Books("Books"), Comics("Comics");
+enum class KindFilter(val label: String, val shortLabel: String = label) {
+    All("Books and Comics", "All"), Books("Books"), Comics("Comics");
 
     fun matches(kind: PublicationKind) = when (this) {
         All -> true

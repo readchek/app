@@ -18,6 +18,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import coil3.network.NetworkHeaders
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material3.Icon
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import page.chek.app.data.api.ChekClient
@@ -69,7 +74,17 @@ fun Cover(
 }
 
 @Composable
-private fun CoverTitle(title: String) {
+private fun CoverTitle(title: String) = BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    // A list row's thumbnail is too narrow for words, which broke a letter per line; a book mark reads better there.
+    if (maxWidth < 72.dp) {
+        Icon(
+            Icons.AutoMirrored.Outlined.MenuBook,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(minOf(maxWidth * 0.5f, 24.dp)),
+        )
+        return@BoxWithConstraints
+    }
     Box(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) {
         Text(
             title,

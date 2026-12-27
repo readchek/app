@@ -1,5 +1,8 @@
 package page.chek.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -41,18 +44,27 @@ fun ChekLargeTopBar(
     )
 }
 
-/** A pushed screen's top bar, with a back button. */
+/**
+ * A pushed screen's top bar, with a back button. A screen whose header
+ * already shows the title passes [titleVisible] false until that header
+ * scrolls away, so the name never shows twice.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChekTopBar(
     title: String,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     showBack: Boolean = true,
+    titleVisible: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val router = LocalRouter.current
     TopAppBar(
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = {
+            AnimatedVisibility(titleVisible, enter = fadeIn(), exit = fadeOut()) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
         navigationIcon = { if (showBack) BackButton { router.back() } },
         actions = actions,
         scrollBehavior = scrollBehavior,

@@ -52,6 +52,18 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.rememberUpdatedState
 import page.chek.app.ui.components.LoadingState
 import page.chek.app.ui.components.ShapedIcon
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Downloading
+import page.chek.app.data.api.PublicationKind
+import page.chek.app.shared.DownloadState
+import page.chek.app.shared.DownloadStore
+import page.chek.app.shared.downloads
+import androidx.compose.foundation.layout.Box
 import page.chek.app.ui.components.CoverShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -399,16 +411,46 @@ private fun HomeCell(
             val scope = rememberCoroutineScope()
             val client: ChekClient? = remember(item.accountId) { app.servers.client(item.accountId) }
             val pub = item.publication
-            PublicationCell(
-                title = item.title,
-                detail = detail,
-                enabled = pub.available,
-                // Through the shared opener, so a kept download opens offline.
-                onClick = { scope.launch { app.openServerPublication(router, item.accountId, pub) } },
-                modifier = modifier,
-                captionAlpha = captionAlpha,
-            ) {
-                Cover(if (pub.hasCover && client != null) client.coverUrl(pub.id) else null, item.title, coverModifier, client = client)
+            val downloads by app.downloads.states.collectAsStateWithLifecycle()
+            val haptics = LocalHapticFeedback.current
+            var menu by remember { mutableStateOf(false) }
+            // As on iOS, a server comic's cover offers its download on a long press.
+            val downloadable = pub.available && pub.kind == PublicationKind.Comic
+            Box(modifier) {
+                PublicationCell(
+                    title = item.title,
+                    detail = detail,
+                    enabled = pub.available,
+                    // Through the shared opener, so a kept download opens offline.
+                    onClick = { scope.launch { app.openServerPublication(router, item.accountId, pub) } },
+                    onLongClick = if (downloadable) ({
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menu = true
+                    }) else null,
+                    captionAlpha = captionAlpha,
+                ) {
+                    Cover(if (pub.hasCover && client != null) client.coverUrl(pub.id) else null, item.title, coverModifier, client = client)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    when (downloads[DownloadStore.key(item.accountId, pub.id)] ?: DownloadState.None) {
+                        DownloadState.Downloaded -> DropdownMenuItem(
+                            text = { Text("Remove Download") },
+                            leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                            onClick = { menu = false; scope.launch { app.downloads.remove(item.accountId, pub.id) } },
+                        )
+                        DownloadState.Downloading -> DropdownMenuItem(
+                            text = { Text("Downloading…") },
+                            leadingIcon = { Icon(Icons.Outlined.Downloading, null) },
+                            enabled = false,
+                            onClick = {},
+                        )
+                        else -> DropdownMenuItem(
+                            text = { Text("Download") },
+                            leadingIcon = { Icon(Icons.Outlined.Download, null) },
+                            onClick = { menu = false; app.downloads.download(item.accountId, pub) },
+                        )
+                    }
+                }
             }
         }
     }

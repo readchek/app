@@ -65,6 +65,8 @@ import page.chek.app.reader.ReadingStatus
 import page.chek.app.reader.progress
 import page.chek.app.ui.components.ChekTopBar
 import page.chek.app.ui.components.Cover
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
 
 /** A series on a server: its cover, a button to read on, then every volume or chapter in order. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,16 +90,19 @@ fun SeriesScreen(route: Routes.Series) {
         ReadingStatus.of(positions[PublicationRef.Server(route.accountId, pub.id).storageKey])
             .orServer(serverFractions[DownloadStore.key(route.accountId, pub.id)])
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val listState = rememberLazyListState()
+    // The header names the series, so the bar only does once it scrolls away.
+    val headerGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = { ChekTopBar(route.title, scrollBehavior) },
+        topBar = { ChekTopBar(route.title, scrollBehavior, titleVisible = headerGone || list.items.isEmpty()) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(Modifier.padding(padding.withoutBottom()).fillMaxSize()) {
             PagedOverlay(list, route.accountId, emptyTitle = "Empty Series", emptyMessage = "This series is empty.") {
                 ExpressiveRefreshBox(isRefreshing = false, onRefresh = { list.reload() }) {
-                    LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = padding.bottomOnly(24.dp)) {
+                    LazyColumn(Modifier.readableWidth().fillMaxSize(), state = listState, contentPadding = padding.bottomOnly(24.dp)) {
                         list.items.firstOrNull()?.let { first ->
                             item("header") {
                                 val items = list.items
