@@ -90,7 +90,8 @@ private fun lightScheme(accent: Color): ColorScheme = lightColorScheme(
 private fun darkScheme(accent: Color): ColorScheme = darkColorScheme(
     primary = accent,
     onPrimary = Brand.Paper,
-    primaryContainer = Color(0xFF1A2E9C),
+    // Deep rather than vivid, so floating buttons and empty-state shapes sit calmly on the night background.
+    primaryContainer = Color(0xFF223079),
     onPrimaryContainer = Color(0xFFDDE3FF),
     secondary = accent,
     onSecondary = Brand.Paper,
