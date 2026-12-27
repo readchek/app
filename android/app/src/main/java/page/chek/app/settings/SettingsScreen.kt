@@ -441,19 +441,19 @@ private fun LazyListScope.followingSection() {
                 !activity.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
             ) openSystemSettings()
         }
+        // One switch, as Android apps have it: on asks for the permission,
+        // and off (which only Android can do) opens its settings.
+        val toggle = {
+            if (!on && FollowNotifications.needsPermission(context)) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            else openSystemSettings()
+        }
         SettingsGroup {
             SettingsRow(
                 "New Chapter Notifications",
                 icon = if (on) Icons.Outlined.NotificationsActive else Icons.Outlined.Notifications,
-                trailing = { ValueText(if (on) "On" else "Off") },
+                onClick = toggle,
+                trailing = { SettingsSwitch(checked = on, onCheckedChange = { toggle() }) },
             )
-            if (!on && FollowNotifications.needsPermission(context)) {
-                SettingsRow("Turn On Notifications", accent = true, onClick = {
-                    ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                })
-            } else {
-                SettingsRow("Notification Settings", accent = true, onClick = openSystemSettings)
-            }
         }
     }
     footer("Chek checks for new chapters in series you follow a few times a day and notifies you.")

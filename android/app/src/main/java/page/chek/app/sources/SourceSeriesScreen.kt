@@ -2,6 +2,17 @@
 
 package page.chek.app.sources
 
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import page.chek.app.shared.readableWidth
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
@@ -374,7 +385,8 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
         router.open(app.readingItem(chapterRef(model.account, model.source, series, chapter)))
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    val haptics = LocalHapticFeedback.current
+    LazyColumn(Modifier.readableWidth().fillMaxSize()) {
         item(key = "header") {
             SeriesHeader(
                 series = series,
@@ -386,6 +398,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
                 canFollow = follow != null || model.total != null,
                 onRead = { next?.let { open(it.first) } },
                 onFollow = {
+                    haptics.performHapticFeedback(if (follow == null) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                     if (follow != null) app.follows.unfollow(follow.key)
                     else if (app.follows.follow(series, model.total ?: 0, model.account, model.source) &&
                         FollowNotifications.needsPermission(app.context)
@@ -604,11 +617,12 @@ private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
             }
             val kept = model.chapters.filter { downloads[app.chapterDownloads.key(model.account, model.source, it.id)] == DownloadState.Downloaded }
             DropdownMenu(expanded = downloadMenu, onDismissRequest = { downloadMenu = false }) {
-                DropdownMenuItem(text = { Text("Download Next 5 Unread") }, onClick = { downloadMenu = false; find(5) })
-                DropdownMenuItem(text = { Text("Download All Unread") }, onClick = { downloadMenu = false; find(null) })
+                DropdownMenuItem(text = { Text("Download Next 5 Unread") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, onClick = { downloadMenu = false; find(5) })
+                DropdownMenuItem(text = { Text("Download All Unread") }, leadingIcon = { Icon(Icons.Outlined.DownloadForOffline, null) }, onClick = { downloadMenu = false; find(null) })
                 if (kept.isNotEmpty()) {
                     DropdownMenuItem(
                         text = { Text(if (kept.size == 1) "Remove 1 Download" else "Remove ${kept.size} Downloads", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
                         onClick = {
                             downloadMenu = false
                             kept.forEach { app.chapterDownloads.remove(chapterRef(model.account, model.source, series, it)) }
@@ -698,6 +712,7 @@ private fun ChapterRow(
     onMarkPrevious: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     val finished = status == ReadingStatus.Finished
     val group = chapter.releaseGroup?.takeIf { it.lowercase() !in authors }
     val supporting = listOfNotNull(
@@ -709,17 +724,29 @@ private fun ChapterRow(
     ).joinToString(" · ")
     Box {
         ListItem(
-            modifier = Modifier.combinedClickable(onClick = onOpen, onLongClick = { menu = true }),
+            modifier = Modifier.combinedClickable(
+                onClick = onOpen,
+                onLongClickLabel = "More",
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
+            ),
             headlineContent = {
-                Text(
-                    chapter.displayTitle,
-                    color = if (finished) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // The new dot sits beside the title, so new and seen rows keep one edge.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isNew) {
+                        Box(
+                            Modifier.padding(end = 8.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                                .semantics { contentDescription = "New" },
+                        )
+                    }
+                    Text(
+                        chapter.displayTitle,
+                        color = if (finished) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             },
             supportingContent = if (supporting.isNotEmpty()) ({ Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) }) else null,
-            leadingContent = if (isNew) ({ Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) }) else null,
             trailingContent = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     when (download) {
@@ -737,23 +764,24 @@ private fun ChapterRow(
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (finished) {
-                DropdownMenuItem(text = { Text("Mark as Unread") }, onClick = { menu = false; onMarkUnread() })
+                DropdownMenuItem(text = { Text("Mark as Unread") }, leadingIcon = { Icon(Icons.Outlined.RadioButtonUnchecked, null) }, onClick = { menu = false; onMarkUnread() })
             } else {
-                DropdownMenuItem(text = { Text("Mark as Finished") }, onClick = { menu = false; onMarkFinished() })
+                DropdownMenuItem(text = { Text("Mark as Finished") }, leadingIcon = { Icon(Icons.Outlined.CheckCircle, null) }, onClick = { menu = false; onMarkFinished() })
             }
             when (download) {
-                DownloadState.Downloaded -> DropdownMenuItem(text = { Text("Remove Download") }, onClick = { menu = false; onRemoveDownload() })
-                is DownloadState.Downloading -> DropdownMenuItem(text = { Text("Cancel Download") }, onClick = { menu = false; onRemoveDownload() })
-                else -> DropdownMenuItem(text = { Text("Download") }, onClick = { menu = false; onDownload() })
+                DownloadState.Downloaded -> DropdownMenuItem(text = { Text("Remove Download") }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; onRemoveDownload() })
+                is DownloadState.Downloading -> DropdownMenuItem(text = { Text("Cancel Download") }, leadingIcon = { Icon(Icons.Outlined.Close, null) }, onClick = { menu = false; onRemoveDownload() })
+                else -> DropdownMenuItem(text = { Text("Download") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, onClick = { menu = false; onDownload() })
             }
             if (onMarkPrevious != null) {
-                DropdownMenuItem(text = { Text("Mark Previous as Finished") }, onClick = { menu = false; onMarkPrevious() })
+                DropdownMenuItem(text = { Text("Mark Previous as Finished") }, leadingIcon = { Icon(Icons.Outlined.DoneAll, null) }, onClick = { menu = false; onMarkPrevious() })
             }
             val releases = chapter.releases.orEmpty()
             if (releases.size > 1) {
                 releases.forEach { release ->
                     DropdownMenuItem(
                         text = { Text("Read from ${release.releaseGroup ?: "Unknown Group"}") },
+                        leadingIcon = { Icon(Icons.Outlined.Groups, null) },
                         onClick = { menu = false; onPick(release) },
                     )
                 }

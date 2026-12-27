@@ -2,6 +2,12 @@
 
 package page.chek.app.sources
 
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import page.chek.app.data.api.ChekError
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -169,8 +175,13 @@ fun SourceScreen(route: Routes.Source) {
                 PagePhase.Loading -> LoadingState()
                 // Offline, what's downloaded is still there to read.
                 is PagePhase.Failed -> Column {
-                    if (downloaded.isNotEmpty()) DownloadedShelf(downloaded, client, openSeries)
-                    ErrorState(phase.error, onRetry = { scope.launch { list.reload() } })
+                    if (downloaded.isNotEmpty()) DownloadedShelf(downloaded, client, openSeries, inset = 16.dp)
+                    // The server refuses a site its administrator turned off.
+                    if ((phase.error as? ChekError.Server)?.status == 403) {
+                        EmptyState(title = "Site Turned Off", message = "The library's administrator turned this site off.", icon = Icons.Outlined.Lock)
+                    } else {
+                        ErrorState(phase.error, onRetry = { scope.launch { list.reload() } })
+                    }
                 }
                 else -> if (list.items.isEmpty()) {
                     if (list.query.isNotEmpty()) {
@@ -186,7 +197,7 @@ fun SourceScreen(route: Routes.Source) {
                     ) {
                         SeriesGrid(
                             list, client,
-                            header = if (downloaded.isNotEmpty() && list.query.isEmpty()) ({ DownloadedShelf(downloaded, client, openSeries) }) else null,
+                            header = if (downloaded.isNotEmpty() && list.query.isEmpty()) ({ DownloadedShelf(downloaded, client, openSeries, inset = 0.dp) }) else null,
                             onOpen = openSeries,
                         )
                     }
@@ -217,7 +228,7 @@ private fun SeriesGrid(
             if (index >= list.items.size - 6) {
                 LaunchedEffect(list.items.size) { list.loadMore() }
             }
-            SeriesCell(item, client, Modifier.clickable { onOpen(item) })
+            SeriesCell(item, client, Modifier.clip(MaterialTheme.shapes.small).clickable { onOpen(item) })
         }
         if (list.phase == PagePhase.LoadingMore) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -239,23 +250,29 @@ internal fun SeriesCell(item: SourceSeriesItem, client: ChekClient?, modifier: M
         Text(item.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         // Marked beside the title rather than on the cover, so nothing covers the art.
         if (item.isMature) {
-            Text("18+", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            Text(
+                "18+",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { contentDescription = "For adults" },
+            )
         }
     }
 }
 
 /** The series with downloaded chapters, as a shelf above the site's own listing. */
 @Composable
-private fun DownloadedShelf(series: List<SourceSeriesItem>, client: ChekClient?, onOpen: (SourceSeriesItem) -> Unit) {
+private fun DownloadedShelf(series: List<SourceSeriesItem>, client: ChekClient?, onOpen: (SourceSeriesItem) -> Unit, inset: androidx.compose.ui.unit.Dp) {
+    // [inset] is 0 inside the grid, whose own padding already lines it up with the covers.
     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Downloaded", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp))
+        Text("Downloaded", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = inset))
         androidx.compose.foundation.lazy.LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = inset),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(series.size, key = { series[it].id }) { index ->
                 val item = series[index]
-                SeriesCell(item, client, Modifier.width(104.dp).clickable { onOpen(item) })
+                SeriesCell(item, client, Modifier.width(104.dp).clip(MaterialTheme.shapes.small).clickable { onOpen(item) })
             }
         }
     }

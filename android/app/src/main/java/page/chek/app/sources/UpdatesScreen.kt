@@ -2,6 +2,14 @@
 
 package page.chek.app.sources
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import page.chek.app.library.Metrics
+import page.chek.app.shared.readableWidth
+
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -116,7 +124,7 @@ fun UpdatesScreen() {
                 isRefreshing = isChecking,
                 onRefresh = { scope.launch { app.follows.checkForNewChapters(force = true) } },
             ) {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.readableWidth().fillMaxSize()) {
                     if (entries.isEmpty()) {
                         item {
                             Text(
@@ -175,12 +183,14 @@ private fun FollowedRow(follow: FollowedSeries, modifier: Modifier = Modifier) {
     val router = LocalRouter.current
     val client = remember(follow.serverId) { app.servers.client(follow.serverId) }
     var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     Box {
         ListItem(
             colors = groupedItemColors(),
             modifier = modifier.combinedClickable(
                 onClick = { router.push(Routes.SourceSeries(follow.serverId, follow.source, follow.seriesId, follow.title)) },
-                onLongClick = { menu = true },
+                onLongClickLabel = "More",
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
             ),
             leadingContent = {
                 Cover(follow.coverPath?.let { client?.sourceImageUrl(it) }, follow.title, Modifier.width(44.dp), client)
@@ -199,7 +209,11 @@ private fun FollowedRow(follow: FollowedSeries, modifier: Modifier = Modifier) {
             },
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Unfollow") }, onClick = { menu = false; app.follows.unfollow(follow.key) })
+            DropdownMenuItem(
+                text = { Text("Unfollow") },
+                leadingIcon = { Icon(Icons.Outlined.RemoveCircleOutline, null) },
+                onClick = { menu = false; app.follows.unfollow(follow.key) },
+            )
         }
     }
 }
@@ -234,39 +248,52 @@ fun FollowingShelf(modifier: Modifier = Modifier) {
         }
     }
     if (follows.isEmpty()) return
-    Column(modifier) {
+    val haptics = LocalHapticFeedback.current
+    // Laid out like Home's other shelves: the same margins, cover width and title arrow.
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable { router.push(Routes.Updates) }.padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().clickable { router.push(Routes.Updates) }.padding(horizontal = Metrics.margin, vertical = 4.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            Text("Following", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Following", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(follows.sortedByDescending { it.followedAt }, key = { it.key }) { follow ->
+        // Series with something new come first, then the newest followed.
+        val sorted = follows.sortedWith(compareByDescending<FollowedSeries> { it.unseen.size }.thenByDescending { it.followedAt })
+        LazyRow(contentPadding = PaddingValues(horizontal = Metrics.margin), horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing)) {
+            items(sorted, key = { it.key }) { follow ->
                 val client = remember(follow.serverId) { app.servers.client(follow.serverId) }
                 var menu by remember { mutableStateOf(false) }
+                val unseen = follow.unseen.size
                 Box {
                     Column(
-                        Modifier.width(104.dp).combinedClickable(
+                        Modifier.width(Metrics.shelfCoverWidth).clip(MaterialTheme.shapes.small).combinedClickable(
                             onClick = { router.push(Routes.SourceSeries(follow.serverId, follow.source, follow.seriesId, follow.title)) },
-                            onLongClick = { menu = true },
+                            onLongClickLabel = "More",
+                            onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
                         ),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(Metrics.captionSpacing),
                     ) {
                         Cover(follow.coverPath?.let { client?.sourceImageUrl(it) }, follow.title, Modifier.fillMaxWidth(), client)
                         Text(follow.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val unseen = follow.unseen.size
-                        if (unseen > 0) {
-                            Text(
-                                if (unseen == 1) "1 new" else "$unseen new",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                        Text(
+                            when {
+                                unseen == 1 -> "1 new chapter"
+                                unseen > 1 -> "$unseen new chapters"
+                                follow.chapterCount == 1 -> "1 chapter"
+                                else -> "${follow.chapterCount} chapters"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (unseen > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Unfollow") }, onClick = { menu = false; app.follows.unfollow(follow.key) })
+                        DropdownMenuItem(
+                            text = { Text("Unfollow") },
+                            leadingIcon = { Icon(Icons.Outlined.RemoveCircleOutline, null) },
+                            onClick = { menu = false; app.follows.unfollow(follow.key) },
+                        )
                     }
                 }
             }
