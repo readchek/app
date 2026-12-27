@@ -358,8 +358,10 @@ private fun styled(runs: List<CommentRun>, revealed: Set<Int>, onReveal: (Int) -
         runs.forEachIndexed { index, run ->
             if (run.spoiler == true && index !in revealed) {
                 // The cover pads itself; the text around it already has its own spaces.
-                withLink(LinkAnnotation.Clickable("spoiler-$index") { onReveal(index) }) {
-                    withStyle(SpanStyle(color = secondary, background = cover)) { append("\u00A0Spoiler\u00A0") }
+                // Styled through the link itself, so it isn't underlined like a web link.
+                val coverStyle = SpanStyle(color = secondary, background = cover, textDecoration = TextDecoration.None)
+                withLink(LinkAnnotation.Clickable("spoiler-$index", TextLinkStyles(coverStyle)) { onReveal(index) }) {
+                    append("\u00A0Spoiler\u00A0")
                 }
                 return@forEachIndexed
             }
