@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.sources
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,7 +35,11 @@ import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ButtonShapes
+import androidx.compose.material3.FilledTonalToggleButton
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,12 +48,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -334,7 +340,7 @@ fun SourceSeriesScreen(route: Routes.SourceSeries) {
                 state is LoadState.Failed && model.chapters.isEmpty() ->
                     ErrorState(state.error, onRetry = { scope.launch { model.load() } })
                 state is LoadState.Loading && model.chapters.isEmpty() -> LoadingState()
-                else -> PullToRefreshBox(
+                else -> RefreshBox(
                     isRefreshing = refreshing,
                     onRefresh = { scope.launch { refreshing = true; model.load(refresh = true); refreshing = false } },
                 ) {
@@ -394,7 +400,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
             item(key = "chapters-header") { ChaptersHeader(model, series) }
         }
         when (val phase = model.phase) {
-            PagePhase.Loading -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+            PagePhase.Loading -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
             is PagePhase.Failed -> item {
                 Box(Modifier.fillMaxWidth().height(320.dp)) {
                     ErrorState(phase.error, onRetry = { scope.launch { model.loadChapters() } })
@@ -438,7 +444,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
                     )
                 }
                 if (model.phase == PagePhase.LoadingMore) {
-                    item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                    item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
                 }
             }
         }
@@ -485,7 +491,7 @@ private fun SeriesHeader(
                 modifier = Modifier.width(120.dp),
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(series.title, style = MaterialTheme.typography.titleLarge)
+                Text(series.title, style = MaterialTheme.typography.headlineSmall)
                 val authors = series.contributors.map { it.name }.distinct()
                 if (authors.isNotEmpty()) {
                     Text(authors.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -496,22 +502,29 @@ private fun SeriesHeader(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onRead, enabled = next != null, modifier = Modifier.weight(1f)) {
-                Text(readLabel(next))
+        // Reading and following as one connected button group, as Pixel apps pair a main action with a toggle.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = onRead,
+                enabled = next != null,
+                shapes = ButtonShapes(ButtonGroupDefaults.connectedLeadingButtonShape, ButtonGroupDefaults.connectedLeadingButtonPressShape),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) {
+                Text(readLabel(next), maxLines = 1)
             }
-            if (isFollowing) {
-                FilledTonalButton(onClick = onFollow) {
-                    Icon(Icons.Outlined.Bookmark, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Following")
-                }
-            } else {
-                OutlinedButton(onClick = onFollow, enabled = canFollow) {
-                    Icon(Icons.Outlined.BookmarkBorder, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Follow")
-                }
+            FilledTonalToggleButton(
+                checked = isFollowing,
+                onCheckedChange = { onFollow() },
+                enabled = canFollow,
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Icon(if (isFollowing) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (isFollowing) "Following" else "Follow")
             }
         }
         series.summary?.takeIf { it.isNotBlank() }?.let { summary ->
@@ -585,7 +598,7 @@ private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
         Text("Chapters", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         Box {
             if (finding == DownloadPhase.Finding) {
-                CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+                LoadingIndicator(Modifier.padding(8.dp).size(32.dp))
             } else {
                 IconButton(onClick = { downloadMenu = true }) { Icon(Icons.Outlined.Download, "Downloads") }
             }
@@ -710,10 +723,9 @@ private fun ChapterRow(
             trailingContent = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     when (download) {
-                        is DownloadState.Downloading -> CircularProgressIndicator(
+                        is DownloadState.Downloading -> CircularWavyProgressIndicator(
                             progress = { download.fraction },
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(24.dp),
                         )
                         DownloadState.Downloaded -> Icon(Icons.Outlined.DownloadDone, "Downloaded", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         is DownloadState.Failed -> Icon(Icons.Outlined.ErrorOutline, "Couldn't Download", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)

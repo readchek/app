@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.sources
 
 import androidx.compose.foundation.clickable
@@ -18,16 +20,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -135,7 +139,8 @@ fun SourceScreen(route: Routes.Source) {
         topBar = { ChekTopBar(route.name, scrollBehavior) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            OutlinedTextField(
+            // A filled pill like Material 3's search bar, without its full-screen takeover.
+            TextField(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text("Search ${route.name}") },
@@ -144,7 +149,13 @@ fun SourceScreen(route: Routes.Source) {
                     if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Clear, "Clear") }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(28.dp),
+                shape = CircleShape,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submitted = query.trim() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -169,7 +180,7 @@ fun SourceScreen(route: Routes.Source) {
                     }
                 } else {
                     var refreshing by remember { mutableStateOf(false) }
-                    PullToRefreshBox(
+                    RefreshBox(
                         isRefreshing = refreshing,
                         onRefresh = { scope.launch { refreshing = true; list.reload(); refreshing = false } },
                     ) {
@@ -210,7 +221,7 @@ private fun SeriesGrid(
         }
         if (list.phase == PagePhase.LoadingMore) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
             }
         }
     }
@@ -237,7 +248,7 @@ internal fun SeriesCell(item: SourceSeriesItem, client: ChekClient?, modifier: M
 @Composable
 private fun DownloadedShelf(series: List<SourceSeriesItem>, client: ChekClient?, onOpen: (SourceSeriesItem) -> Unit) {
     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Downloaded", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
+        Text("Downloaded", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp))
         androidx.compose.foundation.lazy.LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.sources
 
 import androidx.compose.foundation.clickable
@@ -20,7 +22,13 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import page.chek.app.settings.groupedRow
+import page.chek.app.settings.groupedItemColors
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -37,7 +46,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -274,7 +282,7 @@ fun ExtensionsScreen(route: Routes.Extensions) {
                 } else {
                     ErrorState(state.error, onRetry = { scope.launch { model.load() } })
                 }
-                is LoadState.Loaded -> PullToRefreshBox(
+                is LoadState.Loaded -> RefreshBox(
                     isRefreshing = model.isRefreshing,
                     onRefresh = { scope.launch { model.refresh() } },
                 ) {
@@ -320,13 +328,16 @@ private fun ExtensionsList(
     val pending = app.siteUpdates.pending.collectAsState().value[model.account] ?: 0
     var automatic by remember { mutableStateOf(app.siteUpdates.isAutomatic(model.account)) }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         if (isChecking) {
             item {
-                ListItem(
-                    headlineContent = { Text("Checking for new sites and updates…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    leadingContent = { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) },
-                )
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp).groupedRow(0, 1)) {
+                    ListItem(
+                        headlineContent = { Text("Checking for new sites and updates…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        leadingContent = { LoadingIndicator(Modifier.size(32.dp)) },
+                        colors = groupedItemColors(),
+                    )
+                }
             }
         }
         if (content.installed.isEmpty() && toAdd.isEmpty()) {
@@ -343,9 +354,12 @@ private fun ExtensionsList(
         val yours = content.installed.filter { it.id in offered }
         if (yours.isNotEmpty()) {
             header("Your Sites")
-            items(yours, key = { "installed/" + it.id }) { site ->
+            val showUpdateAll = pending > 0 && !automatic
+            val count = yours.size + if (showUpdateAll) 1 else 0
+            itemsIndexed(yours, key = { _, it -> "installed/" + it.id }) { index, site ->
                 val listing = content.available.firstOrNull { it.id == site.id }
                 InstalledRow(
+                    modifier = Modifier.groupedRow(index, count),
                     site = site,
                     listing = listing,
                     isChanging = site.id in model.changing,
@@ -355,12 +369,17 @@ private fun ExtensionsList(
                     onRemove = { scope.launch { model.uninstall(site.id) } },
                 )
             }
-            if (pending > 0 && !automatic) {
-                item {
+            if (showUpdateAll) {
+                item(key = "update-all") {
                     ListItem(
+                        modifier = Modifier.groupedRow(count - 1, count),
+                        colors = groupedItemColors(),
                         headlineContent = { Text(if (pending == 1) "1 update available" else "$pending updates available") },
                         trailingContent = {
-                            OutlinedButton(onClick = { scope.launch { app.siteUpdates.updateAll(model.account); model.load() } }) { Text("Update All") }
+                            FilledTonalButton(
+                                onClick = { scope.launch { app.siteUpdates.updateAll(model.account); model.load() } },
+                                shapes = ButtonDefaults.shapes(),
+                            ) { Text("Update All") }
                         },
                     )
                 }
@@ -369,15 +388,21 @@ private fun ExtensionsList(
         }
         if (toAdd.isNotEmpty() && !model.isDemo) {
             header("Add Sites")
-            items(toAdd, key = { "available/" + it.listingId }) { item ->
+            itemsIndexed(toAdd, key = { _, it -> "available/" + it.listingId }) { index, item ->
                 ListItem(
+                    modifier = Modifier.groupedRow(index, toAdd.size),
+                    colors = groupedItemColors(),
                     headlineContent = { Text(item.name) },
                     supportingContent = { Text(details(item, null), maxLines = 2) },
                     trailingContent = {
                         if (item.id in model.changing) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            LoadingIndicator(Modifier.size(32.dp))
                         } else {
-                            OutlinedButton(onClick = { scope.launch { model.install(item) } }, enabled = item.isSupported) { Text("Add") }
+                            FilledTonalButton(
+                                onClick = { scope.launch { model.install(item) } },
+                                enabled = item.isSupported,
+                                shapes = ButtonDefaults.shapes(),
+                            ) { Text("Add") }
                         }
                     },
                 )
@@ -385,14 +410,15 @@ private fun ExtensionsList(
         }
         if (orphans.isNotEmpty()) {
             header("No Longer Offered")
-            items(orphans, key = { "orphan/" + it.id }) { site ->
+            itemsIndexed(orphans, key = { _, it -> "orphan/" + it.id }) { index, site ->
                 ListItem(
-                    modifier = Modifier.clickable { router.push(Routes.Source(model.account, site.id, site.name)) },
+                    colors = groupedItemColors(),
+                    modifier = Modifier.groupedRow(index, orphans.size).clickable { router.push(Routes.Source(model.account, site.id, site.name)) },
                     headlineContent = { Text(site.name) },
                     supportingContent = { Text("Version ${site.version} · ${if (site.usable) "No Longer Updated" else "Turned Off"}") },
                     trailingContent = {
                         if (site.id in model.changing) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            LoadingIndicator(Modifier.size(32.dp))
                         } else if (!model.isDemo) {
                             TextButton(onClick = { scope.launch { model.uninstall(site.id) } }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                         }
@@ -405,7 +431,8 @@ private fun ExtensionsList(
             header("Updates")
             item {
                 ListItem(
-                    modifier = Modifier.clickable {
+                    colors = groupedItemColors(),
+                    modifier = Modifier.groupedRow(0, 1).clickable {
                         automatic = !automatic
                         scope.launch { app.siteUpdates.setAutomatic(model.account, automatic); model.load() }
                     },
@@ -427,13 +454,15 @@ private fun ExtensionsList(
 
 private fun LazyListScope.repositories(content: ExtensionsContent, model: ExtensionsModel, onAdd: () -> Unit) {
     header("Repositories")
-    items(content.repositories, key = { "repo/" + it.id }) { repository ->
-        RepositoryRow(repository, model, canManage = content.canManage(repository))
+    val count = content.repositories.size + if (content.canAddRepositories) 1 else 0
+    itemsIndexed(content.repositories, key = { _, it -> "repo/" + it.id }) { index, repository ->
+        RepositoryRow(repository, model, canManage = content.canManage(repository), modifier = Modifier.groupedRow(index, count))
     }
     if (content.canAddRepositories) {
         item {
             ListItem(
-                modifier = Modifier.clickable(onClick = onAdd),
+                colors = groupedItemColors(),
+                modifier = Modifier.groupedRow(count - 1, count).clickable(onClick = onAdd),
                 headlineContent = { Text("Add Repository", color = MaterialTheme.colorScheme.primary) },
                 leadingContent = { Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary) },
             )
@@ -448,6 +477,8 @@ private fun LazyListScope.repositories(content: ExtensionsContent, model: Extens
         item {
             val scope = rememberCoroutineScope()
             ListItem(
+                colors = groupedItemColors(),
+                modifier = Modifier.padding(top = 16.dp).groupedRow(0, 1),
                 headlineContent = { Text("Anyone Can Add Repositories") },
                 supportingContent = { Text("Lets everyone with access to this library add repositories that only they can see.") },
                 trailingContent = {
@@ -459,12 +490,14 @@ private fun LazyListScope.repositories(content: ExtensionsContent, model: Extens
 }
 
 @Composable
-private fun RepositoryRow(repository: ExtensionRepository, model: ExtensionsModel, canManage: Boolean) {
+private fun RepositoryRow(repository: ExtensionRepository, model: ExtensionsModel, canManage: Boolean, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var confirming by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf(false) }
     val sites = if (repository.extensionCount == 1) "1 site" else "${repository.extensionCount} sites"
     ListItem(
+        modifier = modifier,
+        colors = groupedItemColors(),
         headlineContent = {
             Row {
                 Text(repositoryName(repository))
@@ -482,7 +515,7 @@ private fun RepositoryRow(repository: ExtensionRepository, model: ExtensionsMode
         },
         trailingContent = {
             if (repository.id in model.removingRepositories) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                LoadingIndicator(Modifier.size(32.dp))
             } else if (canManage) {
                 Row {
                     IconButton(onClick = { signingIn = true }) { Icon(Icons.Outlined.Key, "Sign-In Details") }
@@ -543,7 +576,7 @@ private fun AddRepositoryDialog(model: ExtensionsModel, onDismiss: () -> Unit) {
         },
         confirmButton = {
             if (adding) {
-                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                LoadingIndicator(Modifier.size(36.dp))
             } else {
                 TextButton(enabled = address.isNotBlank() && signIn.isComplete, onClick = {
                     phase = AddPhase.Adding
@@ -592,7 +625,7 @@ private fun RepositorySignInDialog(repository: ExtensionRepository, model: Exten
         },
         confirmButton = {
             if (saving) {
-                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                LoadingIndicator(Modifier.size(36.dp))
             } else {
                 // Choosing None for a public repository changes nothing.
                 TextButton(enabled = signIn.isComplete && (signIn.kind != RepositorySignIn.Kind.None || hasCredentials), onClick = {
@@ -633,19 +666,21 @@ private fun InstalledRow(
     onOpen: () -> Unit,
     onUpdate: () -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
     val canUpdate = listing != null && listing.isSupported && listing.version != site.version
     ListItem(
-        modifier = Modifier.clickable(onClick = onOpen),
+        colors = groupedItemColors(),
+        modifier = modifier.clickable(onClick = onOpen),
         headlineContent = { Text(site.name) },
         supportingContent = { Text(listing?.let { details(it, site) } ?: "Version ${site.version}", maxLines = 2) },
         trailingContent = {
             when {
-                isChanging -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                isChanging -> LoadingIndicator(Modifier.size(32.dp))
                 !canChange -> Icon(Icons.Outlined.Check, "Added", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> Row {
-                    if (canUpdate) OutlinedButton(onClick = onUpdate) { Text("Update") }
+                    if (canUpdate) FilledTonalButton(onClick = onUpdate, shapes = ButtonDefaults.shapes()) { Text("Update") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -690,7 +725,7 @@ internal fun LazyListScope.header(title: String) {
             title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp),
+            modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp),
         )
     }
 }
@@ -701,7 +736,7 @@ internal fun LazyListScope.footer(text: String) {
             text,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 4.dp),
         )
     }
 }
