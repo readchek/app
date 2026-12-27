@@ -177,7 +177,8 @@ fun ServerHomeScreen(route: Routes.Server) {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            ChekLargeTopBar(account?.name ?: "", scrollBehavior, showBack = true) {
+            // One library's own screen: its title already says which library this is.
+            ChekLargeTopBar(account?.name ?: "", scrollBehavior, showBack = true, showsSampleLabel = false) {
                 if (account != null) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
@@ -246,7 +247,8 @@ fun ServerHomeScreen(route: Routes.Server) {
                                 PublicationShelf("Downloaded", account.id, client, kept, content.serverProgress, style = ShelfStyle.Shelf, onOpen = open)
                             }
                         }
-                        item("collections") { SectionHeader("Collections", Modifier.startAlignedReadableWidth()) }
+                        // Headed like the shelves above it, as iOS heads Collections and Sites, so the screen reads as one.
+                        item("collections") { ShelfHeader("Collections", Modifier.startAlignedReadableWidth().padding(top = 20.dp, bottom = 8.dp)) }
                         if (content.libraries.isEmpty()) {
                             item("no-collections") {
                                 Text(
@@ -270,7 +272,7 @@ fun ServerHomeScreen(route: Routes.Server) {
                         }
                         // The sample library can't add sites, so the section would lead nowhere.
                         if (!account.isDemo) {
-                            item("sites") { SectionHeader("Sites", Modifier.startAlignedReadableWidth()) }
+                            item("sites") { ShelfHeader("Sites", Modifier.startAlignedReadableWidth().padding(top = 24.dp, bottom = 8.dp)) }
                             item("extensions") { page.chek.app.sources.SourcesSection(account.id, Modifier.startAlignedReadableWidth()) }
                         }
                     }

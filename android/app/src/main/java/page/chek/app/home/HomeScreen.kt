@@ -5,7 +5,6 @@ import page.chek.app.sources.SeriesCell
 import page.chek.app.shared.serverProgress
 import page.chek.app.shared.orServer
 import page.chek.app.shared.libraryOrder
-import page.chek.app.shared.DemoBanner
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -181,7 +180,6 @@ fun HomeScreen() {
                         Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                     }
                 }
-                DemoBanner()
             }
         },
     ) { padding ->

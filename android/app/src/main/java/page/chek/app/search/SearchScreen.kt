@@ -1,5 +1,8 @@
 package page.chek.app.search
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material.icons.outlined.LibraryBooks
@@ -10,9 +13,15 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import page.chek.app.data.api.SourceSeriesItem
 import page.chek.app.sources.SeriesCell
-import page.chek.app.shared.DemoBanner
+import page.chek.app.ui.components.SampleLibraryLabel
+import page.chek.app.ui.components.isSampleLibraryOpen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -111,6 +120,10 @@ fun SearchScreen() {
     val recents = app.recentSearches
     val recentItems by recents.items.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
+    // Where the search field starts, so the sample's label lines up with it on phones and tablets alike.
+    var fieldX by remember { mutableStateOf(0f) }
+    var barX by remember { mutableStateOf(0f) }
+    val density = LocalDensity.current
     val searchBarState = rememberSearchBarState()
     // The bar slides away as results scroll up and comes back on the way down, as in Pixel apps.
     val scrollBehavior = SearchBarDefaults.enterAlwaysSearchBarScrollBehavior()
@@ -123,7 +136,7 @@ fun SearchScreen() {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            Column {
+            Column(Modifier.onGloballyPositioned { barX = it.positionInRoot().x }) {
                 AppBarWithSearch(
                     state = searchBarState,
                     inputField = {
@@ -131,6 +144,7 @@ fun SearchScreen() {
                         // results show in the screen itself, so opening one
                         // never leaves a search dialog over the reader.
                         SearchBarDefaults.InputField(
+                            modifier = Modifier.onGloballyPositioned { fieldX = it.positionInRoot().x },
                             query = model.query,
                             onQueryChange = model::update,
                             onSearch = {
@@ -150,7 +164,11 @@ fun SearchScreen() {
                     scrollBehavior = scrollBehavior,
                     colors = SearchBarDefaults.appBarWithSearchColors(appBarContainerColor = MaterialTheme.colorScheme.background),
                 )
-                DemoBanner()
+                // The search field is this tab's title, so the sample's label sits
+                // under it, lined up with the field's text, as the other tabs' subtitles.
+                AnimatedVisibility(isSampleLibraryOpen(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                    SampleLibraryLabel(Modifier.fillMaxWidth().padding(start = with(density) { (fieldX - barX).coerceAtLeast(0f).toDp() } + 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp))
+                }
             }
         },
         containerColor = MaterialTheme.colorScheme.background,

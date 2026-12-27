@@ -82,7 +82,6 @@ fun SharedScreen() {
         topBar = {
             Column {
                 ChekLargeTopBar("Shared", scrollBehavior)
-                DemoBanner()
             }
         },
         floatingActionButton = {
