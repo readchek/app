@@ -267,7 +267,8 @@ internal fun SeriesCell(item: SourceSeriesItem, client: ChekClient?, modifier: M
 private fun DownloadedShelf(series: List<SourceSeriesItem>, client: ChekClient?, onOpen: (SourceSeriesItem) -> Unit, inset: androidx.compose.ui.unit.Dp) {
     // [inset] is 0 inside the grid, whose own padding already lines it up with the covers.
     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Downloaded", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = inset))
+        // Headed like Home's shelves, so a row of covers reads the same everywhere.
+        Text("Downloaded", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = inset))
         androidx.compose.foundation.lazy.LazyRow(
             contentPadding = PaddingValues(horizontal = inset),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
