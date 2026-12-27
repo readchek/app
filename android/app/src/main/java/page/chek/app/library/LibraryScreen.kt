@@ -1,7 +1,11 @@
 package page.chek.app.library
 
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -156,7 +160,8 @@ fun LibraryScreen() {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection).nestedScroll(fabScroll).bookDrop { library.importBooks(it) },
         topBar = {
             Column {
-                val chosen = selection
+              // The selection bar fades in over the normal one, as Files and Photos switch modes.
+              AnimatedContent(selection, contentKey = { it != null }, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "topBar") { chosen ->
                 if (chosen != null) {
                     val chosenBooks = shown.filter { it.id in chosen }
                     SelectionBar(
@@ -181,6 +186,7 @@ fun LibraryScreen() {
                     }
                     OptionsMenu(options, canSelect = books.isNotEmpty(), onSelect = { selection = emptySet() }) { library.setOptions(it) }
                 }
+              }
                 // Files still being copied in, while the books already here stay usable.
                 if (imports.isNotEmpty() && shown.isNotEmpty()) {
                     LinearWavyProgressIndicator(Modifier.fillMaxWidth())
@@ -526,45 +532,68 @@ fun BookRow(
     )
 }
 
-/** What's known about a book, in a sheet. */
+/** What's known about a book, in a sheet: the cover first, then the facts as one Android 16 grouped list. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BookDetailsSheet(book: Book, position: SavedPosition?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val root = LocalApp.current.library.root
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            ListItem(
-                headlineContent = { Text(book.title, style = MaterialTheme.typography.titleMedium) },
-                supportingContent = book.authors.ifEmpty { null }?.let { { Text(it) } },
-                leadingContent = { Cover(book.coverFile(root), book.title, Modifier.width(56.dp)) },
-                colors = SheetRowColors(),
+        Column(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Cover(book.coverFile(root), book.title, Modifier.width(112.dp).clip(MaterialTheme.shapes.medium))
+            Text(
+                book.title,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 16.dp),
             )
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            book.seriesTitle?.let { series ->
-                val number = book.seriesPosition?.let { p -> if (p % 1.0 == 0.0) " ${p.toLong()}" else " $p" } ?: ""
-                Detail("Series", series + number)
+            book.authors.ifEmpty { null }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
-            Detail("Format", formatName(book.format))
-            Detail("Size", Formatter.formatShortFileSize(context, book.fileSize))
-            Detail("Added", DateFormat.getMediumDateFormat(context).format(Date(book.addedAt)))
-            val status = ReadingStatus.of(position)
-            Detail("Progress", statusDetail(status, null) ?: "Not started")
+            val rows = buildList {
+                book.seriesTitle?.let { series ->
+                    val number = book.seriesPosition?.let { p -> if (p % 1.0 == 0.0) " ${p.toLong()}" else " $p" } ?: ""
+                    add("Series" to series + number)
+                }
+                add("Format" to formatName(book.format))
+                add("Size" to Formatter.formatShortFileSize(context, book.fileSize))
+                add("Added" to DateFormat.getMediumDateFormat(context).format(Date(book.addedAt)))
+                add("Progress" to (statusDetail(ReadingStatus.of(position), null) ?: "Not started"))
+            }
+            Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                rows.forEachIndexed { index, (label, value) ->
+                    Detail(label, value, groupShape(index, rows.size))
+                }
+            }
         }
     }
 }
 
+/** Big corners on the group's outside, small ones between rows, as Android 16's Settings draws a group. */
 @Composable
-private fun Detail(label: String, value: String) {
-    ListItem(
-        headlineContent = { Text(label) },
-        trailingContent = { Text(value, style = MaterialTheme.typography.bodyMedium) },
-        colors = SheetRowColors(),
+private fun groupShape(index: Int, count: Int): RoundedCornerShape {
+    val big = 20.dp
+    val small = 4.dp
+    return RoundedCornerShape(
+        topStart = if (index == 0) big else small,
+        topEnd = if (index == 0) big else small,
+        bottomStart = if (index == count - 1) big else small,
+        bottomEnd = if (index == count - 1) big else small,
     )
 }
 
 @Composable
-private fun SheetRowColors() = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+private fun Detail(label: String, value: String, shape: RoundedCornerShape) {
+    ListItem(
+        headlineContent = { Text(label) },
+        trailingContent = { Text(value, style = MaterialTheme.typography.bodyMedium) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.clip(shape),
+    )
+}
 
 fun formatName(format: String): String = when (format) {
     "epub" -> "EPUB"
