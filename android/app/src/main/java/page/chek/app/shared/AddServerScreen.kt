@@ -11,7 +11,16 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -139,9 +148,7 @@ fun AddServerScreen() {
 
     Scaffold(
         topBar = {
-            ChekTopBar("Add Shared Library") {
-                ConnectAction(phase, "Add", canConnect, ::connect)
-            }
+            ChekTopBar("Add Shared Library")
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
@@ -170,6 +177,7 @@ fun AddServerScreen() {
             CredentialFields(user, { user = it; edited() }, password, { password = it; edited() }, failure?.takeIf { it.isCredential }, passwordFocus, ::connect)
             if (failure != null && failure.isCredential) FormError(failure)
             else Footnote("Your password is sent only to this library.")
+            ConnectButton(phase, "Add", canConnect, ::connect)
         }
     }
     LaunchedEffect(Unit) { runCatching { addressFocus.requestFocus() } }
@@ -215,7 +223,7 @@ fun SignInScreen(route: Routes.SignIn) {
 
     Scaffold(
         topBar = {
-            ChekTopBar(title) { ConnectAction(phase, "Sign In", canSignIn, ::signIn) }
+            ChekTopBar(title)
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
@@ -227,8 +235,15 @@ fun SignInScreen(route: Routes.SignIn) {
             Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).readableWidth(FormWidth).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Library", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(account.name, style = MaterialTheme.typography.bodyLarge)
+            // Which library, as a quiet grouped row above the fields.
+            GroupedItem(0, 1, inset = 0.dp) {
+                ListItem(
+                    overlineContent = { Text("Library") },
+                    headlineContent = { Text(account.name) },
+                    leadingContent = { Icon(Icons.Outlined.AccountBalance, null, tint = MaterialTheme.colorScheme.primary) },
+                    colors = groupedListItemColors(),
+                )
+            }
             CredentialFields(
                 user, { user = it; edited() }, password, { password = it; edited() },
                 failure, passwordFocus, ::signIn, userFocus,
@@ -237,6 +252,7 @@ fun SignInScreen(route: Routes.SignIn) {
                 failure != null -> FormError(failure)
                 route.changeUser -> Footnote("You stay signed in as ${account.userName} until this works. Places and downloads kept on this device for ${account.userName} are then removed. Their reading positions stay on the library.")
             }
+            ConnectButton(phase, "Sign In", canSignIn, ::signIn)
         }
     }
     LaunchedEffect(Unit) {
@@ -275,12 +291,25 @@ private fun CredentialFields(
     )
 }
 
+/**
+ * The form's primary action: a full-width shape-morphing button that shows
+ * the loading indicator in place of its label while connecting.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConnectAction(phase: FormPhase, label: String, enabled: Boolean, onClick: () -> Unit) {
-    if (phase == FormPhase.Connecting) {
-        CircularProgressIndicator(Modifier.padding(horizontal = 16.dp).size(20.dp), strokeWidth = 2.dp)
-    } else {
-        TextButton(onClick = onClick, enabled = enabled) { Text(label) }
+private fun ConnectButton(phase: FormPhase, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val connecting = phase == FormPhase.Connecting
+    Button(
+        onClick = onClick,
+        enabled = enabled || connecting,
+        shapes = ButtonDefaults.shapes(),
+        contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = ButtonDefaults.MediumContainerHeight),
+    ) {
+        AnimatedContent(connecting, label = "connect") { busy ->
+            if (busy) LoadingIndicator(Modifier.size(28.dp), color = MaterialTheme.colorScheme.onPrimary)
+            else Text(label, style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+        }
     }
 }
 

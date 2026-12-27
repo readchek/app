@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -21,7 +20,11 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -174,7 +177,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: @Compo
         Text(
             title,
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
         )
         trailing?.invoke()
@@ -182,6 +185,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: @Compo
 }
 
 /** A row of covers that scrolls sideways. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PublicationShelf(
     title: String,
@@ -197,15 +201,23 @@ fun PublicationShelf(
     val known by app.serverProgress.fractions.collectAsStateWithLifecycle()
     Column {
         SectionHeader(title, trailing = trailing)
-        LazyRow(
+        // An uncontained carousel: covers keep their size and the row snaps
+        // and flings like Pixel apps' shelves.
+        val carousel = rememberCarouselState { items.size }
+        HorizontalUncontainedCarousel(
+            state = carousel,
+            itemWidth = 112.dp,
+            itemSpacing = 12.dp,
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(items, key = { it.id }) { pub ->
+        ) { index ->
+            items.getOrNull(index)?.let { pub ->
                 val status = ReadingStatus.of(positions[PublicationRef.Server(accountId, pub.id).storageKey])
                     .orServer(serverProgress[pub.id] ?: known[DownloadStore.key(accountId, pub.id)])
                 Column(Modifier.width(112.dp).clickable { onOpen(pub) }) {
-                    Cover(client?.coverUrl(pub.id), pub.title, client = client)
+                    Cover(
+                        client?.coverUrl(pub.id), pub.title, client = client,
+                        modifier = Modifier.maskClip(MaterialTheme.shapes.medium),
+                    )
                     if (status is ReadingStatus.InProgress) {
                         LinearProgressIndicator(
                             progress = { status.fraction.toFloat() },
@@ -249,6 +261,7 @@ fun ReadingStatus.label(): String? = when (this) {
  * One publication as a row: a small cover, its title and number, how far
  * you are, and a download control.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PublicationRow(
     accountId: String,
@@ -274,7 +287,7 @@ fun PublicationRow(
         supportingContent = if (detail.isNotEmpty()) ({ Text(detail, maxLines = 1) }) else null,
         trailingContent = {
             when (download) {
-                DownloadState.Downloading -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                DownloadState.Downloading -> CircularWavyProgressIndicator(Modifier.padding(12.dp).size(24.dp))
                 DownloadState.Downloaded -> IconButton(onClick = { scope.launch { app.downloads.remove(accountId, pub.id) } }) {
                     Icon(Icons.Outlined.DownloadForOffline, "Remove Download", tint = MaterialTheme.colorScheme.primary)
                 }
