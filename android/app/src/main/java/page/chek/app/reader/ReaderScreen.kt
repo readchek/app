@@ -2,6 +2,17 @@
 
 package page.chek.app.reader
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -205,6 +216,9 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     )
                 }
             }
+            phase is ReaderPhase.Downloading -> CompositionLocalProvider(LocalContentColor provides theme.foreground) {
+                DownloadingView(phase.fraction, isComic = item.kind == PublicationKind.Comic, modifier = Modifier.align(Alignment.Center))
+            }
             else -> LoadingIndicator(
                 color = theme.foreground.copy(alpha = 0.4f),
                 modifier = Modifier.align(Alignment.Center),
@@ -338,4 +352,37 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** A server's file on its way, as on iOS: how far along, and that it opens once it's here. */
+@Composable
+private fun DownloadingView(fraction: Float?, isComic: Boolean, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Column(
+        modifier = modifier.padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+    ) {
+        if (fraction != null) {
+            val shown by androidx.compose.animation.core.animateFloatAsState(fraction, label = "download")
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(72.dp).semantics(mergeDescendants = true) {
+                    contentDescription = "Downloading"
+                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                },
+            ) {
+                CircularWavyProgressIndicator(progress = { shown }, modifier = Modifier.size(72.dp))
+                Text("${(fraction * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
+            }
+        } else {
+            LoadingIndicator()
+        }
+        Text("Downloading", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (isComic) "This comic opens once it has finished downloading." else "This book opens once it has finished downloading.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalContentColor.current.copy(alpha = 0.7f),
+            textAlign = TextAlign.Center,
+        )
+    }
 }
