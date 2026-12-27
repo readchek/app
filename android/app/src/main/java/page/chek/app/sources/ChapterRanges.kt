@@ -1,7 +1,9 @@
 package page.chek.app.sources
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import page.chek.app.data.api.ChapterOrder
 
@@ -67,7 +70,7 @@ internal fun currentRange(ranges: List<IntRange>, start: Int, total: Int?, order
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GoToChaptersSheet(model: SourceSeriesModel, onDismiss: () -> Unit) {
+internal fun GoToChaptersSheet(model: SourceSeriesModel, listScope: CoroutineScope, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -90,12 +93,15 @@ internal fun GoToChaptersSheet(model: SourceSeriesModel, onDismiss: () -> Unit) 
                         .semantics { selected = isCurrent }
                         .clickable(role = Role.Button) {
                             haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            scope.launch { model.jump(range) }
+                            // In the list's scope: this sheet's own ends as it closes, which would cancel the jump midway.
+                            listScope.launch { model.jump(range) }
                             scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
                         }
                         .padding(horizontal = 8.dp),
                 )
             }
+            // Room under the last run, so it doesn't sit on the sheet's edge.
+            item { Spacer(Modifier.height(16.dp)) }
         }
     }
 }
@@ -103,8 +109,7 @@ internal fun GoToChaptersSheet(model: SourceSeriesModel, onDismiss: () -> Unit) 
 /** At the top of the list after a jump: the page before the one shown. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun EarlierChaptersRow(model: SourceSeriesModel) {
-    val scope = rememberCoroutineScope()
+internal fun EarlierChaptersRow(model: SourceSeriesModel, scope: CoroutineScope) {
     val loading = model.phase == PagePhase.LoadingMore
     ListItem(
         headlineContent = {
