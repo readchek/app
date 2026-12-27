@@ -41,10 +41,12 @@ internal fun HiddenCommentersSheet(onDismiss: () -> Unit) {
             } else {
                 sites.keys.sorted().forEach { site ->
                     SectionHeader(site)
-                    sites.getValue(site).sorted().forEach { name ->
-                        SettingsRow(name, trailing = {
-                            TextButton(onClick = { app.hiddenCommenters.setHidden(false, name, site) }) { Text("Show") }
-                        })
+                    SettingsGroup {
+                        sites.getValue(site).sorted().forEach { name ->
+                            SettingsRow(name, trailing = {
+                                TextButton(onClick = { app.hiddenCommenters.setHidden(false, name, site) }) { Text("Show") }
+                            })
+                        }
                     }
                 }
                 SectionFooter("Their comments stay hidden on this device.")

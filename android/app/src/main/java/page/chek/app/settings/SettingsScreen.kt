@@ -13,6 +13,14 @@ import page.chek.app.shared.forgetPerson
 import page.chek.app.shared.libraryOrder
 import page.chek.app.shared.readableWidth
 import android.content.Intent
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.History
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.text.format.Formatter
@@ -36,9 +44,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -96,28 +101,45 @@ fun SettingsScreen() {
         LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
             section("Appearance")
             item {
-                SettingsRow(
-                    title = "Chibi Manga Look",
-                    icon = Icons.Outlined.Pets,
-                    supporting = "Chibi Manga\u2019s green, for readers who came from it.",
-                    onClick = { app.appearance.update { it.copy(theme = if (it.theme == AppTheme.ChibiManga) AppTheme.Chek else AppTheme.ChibiManga) } },
-                    trailing = {
-                        Switch(
-                            checked = appearance.theme == AppTheme.ChibiManga,
-                            onCheckedChange = { on -> app.appearance.update { it.copy(theme = if (on) AppTheme.ChibiManga else AppTheme.Chek) } },
+                // Dynamic color arrived in Android 12; below it there's nothing to match.
+                val canMatchPhone = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                val matching = canMatchPhone && appearance.phoneColors
+                SettingsGroup {
+                    if (canMatchPhone) {
+                        SettingsRow(
+                            title = "Match Phone Colors",
+                            icon = Icons.Outlined.Palette,
+                            supporting = "Use your wallpaper\u2019s colors instead of Chek\u2019s blue.",
+                            onClick = { app.appearance.update { it.copy(phoneColors = !it.phoneColors) } },
+                            trailing = {
+                                Switch(
+                                    checked = appearance.phoneColors,
+                                    onCheckedChange = { on -> app.appearance.update { it.copy(phoneColors = on) } },
+                                )
+                            },
                         )
-                    },
-                )
-            }
-            item {
-                val modes = listOf(ColorMode.System to "System", ColorMode.Light to "Light", ColorMode.Dark to "Dark")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    modes.forEachIndexed { index, (mode, label) ->
-                        SegmentedButton(
-                            selected = appearance.colorMode == mode,
-                            onClick = { app.appearance.update { it.copy(colorMode = mode) } },
-                            shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                        ) { Text(label) }
+                    }
+                    SettingsRow(
+                        title = "Chibi Manga Look",
+                        icon = Icons.Outlined.Pets,
+                        supporting = "Chibi Manga\u2019s green, for readers who came from it.",
+                        enabled = !matching,
+                        onClick = { app.appearance.update { it.copy(theme = if (it.theme == AppTheme.ChibiManga) AppTheme.Chek else AppTheme.ChibiManga) } },
+                        trailing = {
+                            Switch(
+                                checked = appearance.theme == AppTheme.ChibiManga,
+                                enabled = !matching,
+                                onCheckedChange = { on -> app.appearance.update { it.copy(theme = if (on) AppTheme.ChibiManga else AppTheme.Chek) } },
+                            )
+                        },
+                    )
+                    GroupTile {
+                        ChoiceButtonGroup(
+                            options = listOf(ColorMode.System to "System", ColorMode.Light to "Light", ColorMode.Dark to "Dark"),
+                            selected = appearance.colorMode,
+                            onSelect = { mode -> app.appearance.update { it.copy(colorMode = mode) } },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
                     }
                 }
             }
@@ -125,8 +147,10 @@ fun SettingsScreen() {
             section("Reading")
             item {
                 // What books and comics not opened yet start with; each one keeps its own after.
-                SettingsRow("Books", icon = Icons.Outlined.TextFields, onClick = { readingDefaults = ReadingDefaults.Books })
-                SettingsRow("Comics", icon = Icons.Outlined.AutoStories, onClick = { readingDefaults = ReadingDefaults.Comics })
+                SettingsGroup {
+                    SettingsRow("Books", icon = Icons.Outlined.TextFields, onClick = { readingDefaults = ReadingDefaults.Books })
+                    SettingsRow("Comics", icon = Icons.Outlined.AutoStories, onClick = { readingDefaults = ReadingDefaults.Comics })
+                }
             }
             footer("Changes here apply to books and comics you haven't opened yet. Each one keeps the settings you choose while reading it.")
 
@@ -134,34 +158,35 @@ fun SettingsScreen() {
             item {
                 val hidden by app.hiddenCommenters.all.collectAsStateWithLifecycle()
                 val count = hidden.values.sumOf { it.size }
-                SettingsRow(
+                SettingsGroup { SettingsRow(
                     "Hidden Commenters",
                     icon = Icons.Outlined.VisibilityOff,
                     onClick = { showingHidden = true },
                     // A count only when there's someone to count.
                     trailing = if (count > 0) ({ Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
-                )
+                ) }
             }
             footer("Comments come from each site and are read-only. To report one, use its menu to open it on its site.")
 
             section("Shared Libraries")
-            app.libraryOrder.sorted(accounts, order).forEach { account ->
-                item(key = account.id) {
-                    val signedIn = app.servers.isSignedIn(account.id)
-                    SettingsRow(
-                        title = account.name,
-                        supporting = if (signedIn) "${account.userName} \u00B7 ${hostOf(account)}" else "Signed out \u00B7 ${hostOf(account)}",
-                        onClick = { selectedAccount = account.id },
-                    )
-                }
-            }
             item {
-                SettingsRow("Add Shared Library", icon = Icons.Outlined.Add, accent = true, onClick = { router.push(Routes.AddServer) })
+                SettingsGroup {
+                    app.libraryOrder.sorted(accounts, order).forEach { account ->
+                        val signedIn = app.servers.isSignedIn(account.id)
+                        SettingsRow(
+                            title = account.name,
+                            icon = Icons.Outlined.Dns,
+                            supporting = if (signedIn) "${account.userName} \u00B7 ${hostOf(account)}" else "Signed out \u00B7 ${hostOf(account)}",
+                            onClick = { selectedAccount = account.id },
+                        )
+                    }
+                    SettingsRow("Add Shared Library", icon = Icons.Outlined.Add, accent = true, onClick = { router.push(Routes.AddServer) })
+                }
             }
 
             section("Sample Library")
             val demo = accounts.firstOrNull { it.isDemo }
-            item {
+            item { SettingsGroup {
                 if (demo != null) {
                     SettingsRow("Close Sample Library", accent = true, onClick = { scope.launch { app.forgetPerson(demo.id); app.servers.remove(demo.id) } })
                 } else {
@@ -184,7 +209,7 @@ fun SettingsScreen() {
                         },
                     )
                 }
-            }
+            } }
             footer(
                 if (demo != null) "The sample library stays until you close it."
                 else "Browse free books and comics to see what Chek can do."
@@ -193,14 +218,14 @@ fun SettingsScreen() {
             storageSection()
 
             section("About")
-            item {
-                SettingsRow("Version", trailing = { Text(version, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            item { SettingsGroup {
+                SettingsRow("Version", icon = Icons.Outlined.Info, trailing = { Text(version, color = MaterialTheme.colorScheme.onSurfaceVariant) })
                 SettingsRow("chek.page", icon = Icons.Outlined.Language, onClick = { open("https://chek.page") })
                 SettingsRow("Report a Problem", icon = Icons.Outlined.BugReport, onClick = {
                     context.startActivity(Intent(Intent.ACTION_VIEW, ProblemReport.url(version)))
                 })
                 SettingsRow("Privacy Policy", icon = Icons.Outlined.Lock, onClick = { open("https://chek.page/privacy") })
-            }
+            } }
             footer("Chek replaces Chibi Manga. To report a problem by email instead, write to support@chek.page.")
         }
     }
@@ -253,13 +278,13 @@ private fun LazyListScope.storageSection() {
         LaunchedEffect(Unit) { sizes = measure() }
         val format: (Long?) -> String = { it?.let { b -> Formatter.formatShortFileSize(context, b) } ?: "\u2026" }
         val current = sizes
-        if (current != null && current.total == 0L) {
+        SettingsGroup { if (current != null && current.total == 0L) {
             // One line rather than three zeros over dead buttons.
             SettingsRow("Nothing stored yet.", enabled = false)
         } else {
             SettingsRow("Library", icon = Icons.Outlined.Storage, trailing = { Text(format(current?.library), color = MaterialTheme.colorScheme.onSurfaceVariant) })
-            SettingsRow("Downloads", trailing = { Text(format(current?.downloads), color = MaterialTheme.colorScheme.onSurfaceVariant) })
-            SettingsRow("Recently Read and Covers", trailing = { Text(format(current?.cache), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            SettingsRow("Downloads", icon = Icons.Outlined.Download, trailing = { Text(format(current?.downloads), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            SettingsRow("Recently Read and Covers", icon = Icons.Outlined.History, trailing = { Text(format(current?.cache), color = MaterialTheme.colorScheme.onSurfaceVariant) })
             // Each action only while it has something to act on.
             if ((current?.cache ?: 0) > 0) {
                 SettingsRow("Free Up Space", accent = true, enabled = !clearing, onClick = {
@@ -275,7 +300,7 @@ private fun LazyListScope.storageSection() {
             if ((current?.downloads ?: 0) > 0) {
                 SettingsRow("Remove All Downloads", destructive = true, onClick = { confirmingRemoval = true })
             }
-        }
+        } }
         if (confirmingRemoval) {
             AlertDialog(
                 onDismissRequest = { confirmingRemoval = false },
@@ -315,7 +340,7 @@ internal fun SectionHeader(title: String) {
         title,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp),
     )
 }
 
@@ -325,7 +350,7 @@ internal fun SectionFooter(text: String) {
         text,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 4.dp),
     )
 }
 
@@ -349,10 +374,18 @@ internal fun SettingsRow(
     }
     ListItem(
         headlineContent = { Text(title, color = color) },
-        supportingContent = supporting?.let { { Text(it) } },
-        leadingContent = icon?.let { { Icon(it, contentDescription = null, tint = if (accent) color else MaterialTheme.colorScheme.onSurfaceVariant) } },
+        supportingContent = supporting?.let { { Text(it, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)) } },
+        leadingContent = icon?.let { { Icon(it, contentDescription = null, tint = if (accent || destructive || !enabled) color else MaterialTheme.colorScheme.onSurfaceVariant) } },
         trailingContent = trailing,
-        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-        modifier = if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier,
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.clip(GroupRowShape).then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier),
     )
+}
+
+/** A tile in a [SettingsGroup] for content that isn't a row, such as a button group. */
+@Composable
+internal fun GroupTile(content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.Box(
+        Modifier.fillMaxWidth().clip(GroupRowShape).background(MaterialTheme.colorScheme.surfaceContainer),
+    ) { content() }
 }
