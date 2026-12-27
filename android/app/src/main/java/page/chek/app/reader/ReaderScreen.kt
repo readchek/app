@@ -2,6 +2,17 @@
 
 package page.chek.app.reader
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -9,6 +20,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -41,6 +54,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import page.chek.app.LocalApp
 import page.chek.app.data.api.PublicationKind
 import page.chek.app.nav.LocalRouter
+import page.chek.app.settings.appearance
+import page.chek.app.ui.theme.ChekTheme
+import page.chek.app.ui.theme.ColorMode
 
 private enum class ReaderSheet { None, Contents, Appearance, Comments }
 
@@ -51,6 +67,22 @@ fun ReaderScreen(item: ReadingItem, onClose: () -> Unit) {
     key(item.ref.storageKey) {
         ReaderContent(item, onClose)
     }
+}
+
+/**
+ * Light or dark as the page is, for the bars, sheets and dialogs alike: a
+ * light sheet over a dark page flashes, and the reverse looks unfinished.
+ */
+@Composable
+private fun ReaderColors(dark: Boolean, content: @Composable () -> Unit) {
+    val app = LocalApp.current
+    val appearance by app.appearance.state.collectAsState()
+    ChekTheme(
+        theme = appearance.theme,
+        mode = if (dark) ColorMode.Dark else ColorMode.Light,
+        phoneColors = appearance.phoneColors,
+        content = content,
+    )
 }
 
 @Composable
@@ -64,7 +96,9 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     val neighbors by produceState<ReadingNeighbors?>(null, item) { value = ReadingNeighbors.find(app, item) }
     val allSettings by app.readerSettings.all.collectAsState()
     val settings = remember(allSettings) { app.readerSettings.settings(item.settingsKey) }
-    val theme = ResolvedTheme.of(settings.theme, isSystemInDarkTheme())
+    // As on iOS, comics read on dark unless a background is picked, so the
+    // art's edges and the controls never glare white around a page.
+    val theme = ResolvedTheme.of(settings.theme, isSystemInDarkTheme() || item.kind == PublicationKind.Comic)
     val chrome = ReaderChrome(theme.background, theme.foreground)
 
     var controlsShown by remember { mutableStateOf(false) }
@@ -107,8 +141,10 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     }
     val chapter = (item.content as? ReadingContent.SourceChapter)?.chapter
     val end = neighbors?.let { ChapterEnd(it.next, it.isChapters) }
-        ?.takeIf { it.next != null || it.isChapters }
+        // In a series, as on iOS, the last one says so rather than stopping dead.
+        ?.takeIf { it.next != null || it.isChapters || item.series != null }
 
+    ReaderColors(dark = theme == ResolvedTheme.Dark) {
     Box(Modifier.fillMaxSize().background(theme.background)) {
         val failure = lateFailure ?: (session.phase as? ReaderPhase.Failed)?.failure
         val phase = session.phase
@@ -177,8 +213,14 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                         background = theme.background,
                         onTap = { controlsShown = !controlsShown },
                         onFailure = { lateFailure = it },
+                        foreground = theme.foreground,
+                        end = end,
+                        onOpenNext = { end?.next?.let(openNeighbor) },
                     )
                 }
+            }
+            phase is ReaderPhase.Downloading -> CompositionLocalProvider(LocalContentColor provides theme.foreground) {
+                DownloadingView(phase.fraction, isComic = item.kind == PublicationKind.Comic, modifier = Modifier.align(Alignment.Center))
             }
             else -> LoadingIndicator(
                 color = theme.foreground.copy(alpha = 0.4f),
@@ -205,10 +247,12 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     onAppearance = { sheet = ReaderSheet.Appearance },
                 )
             }
+            // As on iOS, the slider waits for a place: before one there's
+            // nothing to slide through, only Close is of any use.
             AnimatedVisibility(
-                visible = controlsShown,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                visible = controlsShown && session.location != null,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 ReaderBottomBar(
@@ -217,6 +261,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     neighbors = neighbors ?: ReadingNeighbors.None,
                     commentCount = session.commentCount,
                     showsComments = chapter != null,
+                    inSeries = chapter != null || item.series != null,
                     onScrub = { fraction ->
                         val count = session.location?.count ?: 1
                         if (isBook) session.navigator?.goToProgression(fraction)
@@ -264,6 +309,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
             onShow = { controlsShown = false },
         )
     }
+    }
 }
 
 /** Hides the status and navigation bars while reading, and brings them back with the controls. */
@@ -278,6 +324,8 @@ private fun SystemBars(visible: Boolean, lightContent: Boolean) {
         val wasLight = controller.isAppearanceLightStatusBars
         controller.isAppearanceLightStatusBars = !lightContent
         controller.isAppearanceLightNavigationBars = !lightContent
+        // The system's contrast scrim drew a band of another color under the bottom bar.
+        if (android.os.Build.VERSION.SDK_INT >= 29) activity.window.isNavigationBarContrastEnforced = false
         onDispose {
             controller.isAppearanceLightStatusBars = wasLight
             controller.isAppearanceLightNavigationBars = wasLight
@@ -307,4 +355,37 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** A server's file on its way, as on iOS: how far along, and that it opens once it's here. */
+@Composable
+private fun DownloadingView(fraction: Float?, isComic: Boolean, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Column(
+        modifier = modifier.padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
+    ) {
+        if (fraction != null) {
+            val shown by androidx.compose.animation.core.animateFloatAsState(fraction, label = "download")
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(72.dp).semantics(mergeDescendants = true) {
+                    contentDescription = "Downloading"
+                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                },
+            ) {
+                CircularWavyProgressIndicator(progress = { shown }, modifier = Modifier.size(72.dp))
+                Text("${(fraction * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
+            }
+        } else {
+            LoadingIndicator()
+        }
+        Text("Downloading", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (isComic) "This comic opens once it has finished downloading." else "This book opens once it has finished downloading.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalContentColor.current.copy(alpha = 0.7f),
+            textAlign = TextAlign.Center,
+        )
+    }
 }

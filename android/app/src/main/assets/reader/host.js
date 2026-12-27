@@ -28,16 +28,59 @@ class HtmlChapter {
     get positionCount() { return this.readingOrder[0].positions }
 }
 
-function endElement(text, title) {
+const icons = {
+    forward: "M16.17 13H4v-2h12.17l-5.59-5.59L12 4l8 8-8 8-1.41-1.41z",
+    chat: "M4 4h16v12H5.17L4 17.17zm0-2c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm2 10h8v2H6zm0-3h12v2H6zm0-3h12v2H6z",
+}
+
+function icon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    svg.setAttribute("viewBox", "0 0 24 24")
+    svg.setAttribute("aria-hidden", "true")
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path")
+    path.setAttribute("d", name)
+    svg.appendChild(path)
+    return svg
+}
+
+// The page's text color for each theme, as the app's ResolvedTheme.
+const textColors = { light: "#1c1c1e", sepia: "#3b2f22", dark: "#e5e5e7" }
+
+function setPageColors(background, theme) {
+    const style = document.documentElement.style
+    if (background) {
+        document.body.style.background = background
+        style.setProperty("--chek-page", background)
+    }
+    if (theme && textColors[theme]) style.setProperty("--chek-text", textColors[theme])
+}
+
+function endElement(text, title, toward) {
     const end = document.createElement("div")
     end.className = "chek-end"
+    const body = document.createElement("div")
+    body.className = "chek-end-body"
+    end.appendChild(body)
     const small = document.createElement("span")
+    small.className = "chek-end-label"
     small.textContent = text
-    end.appendChild(small)
+    body.appendChild(small)
     if (title) {
         const strong = document.createElement("strong")
         strong.textContent = title
-        end.appendChild(strong)
+        body.appendChild(strong)
+        if (toward === "after") {
+            // Turning on opens it too, but a button says so without a guess.
+            const button = document.createElement("button")
+            button.className = "chek-read-on"
+            button.textContent = "Read On"
+            button.appendChild(icon(icons.forward))
+            button.addEventListener("click", (event) => {
+                event.stopPropagation()
+                send("leave", { toward: "after" })
+            })
+            body.appendChild(button)
+        }
     }
     return end
 }
@@ -60,10 +103,10 @@ async function open(config) {
         }
         send("opened", { toc: book.toc, title: book.metadata.title, rtl: book.metadata.readingProgression === "rtl", positionCount: book.positionCount })
         const ends = {}
-        if (config.after) ends.after = afterEnd = endElement(config.after.label, config.after.title)
+        if (config.after) ends.after = afterEnd = endElement(config.after.label, config.after.title, "after")
         showComments()
-        if (config.before) ends.before = endElement(config.before.label, config.before.title)
-        if (config.background) document.body.style.background = config.background
+        if (config.before) ends.before = endElement(config.before.label, config.before.title, "before")
+        setPageColors(config.background, config.preferences?.theme)
         // Coming back from the next chapter opens at the end; a book finished
         // before starts over, since its last page is no place to pick it up.
         const order = book.readingOrder
@@ -99,6 +142,7 @@ async function open(config) {
 // The chapter's comments, offered on its end page once they're known to be there.
 function showComments() {
     if (!afterEnd) return
+    const body = afterEnd.querySelector(".chek-end-body")
     let button = afterEnd.querySelector(".chek-comments")
     if (!commentsLabel) {
         button?.remove()
@@ -111,9 +155,9 @@ function showComments() {
             event.stopPropagation()
             send("comments")
         })
-        afterEnd.appendChild(button)
+        body.appendChild(button)
     }
-    button.textContent = commentsLabel
+    button.replaceChildren(icon(icons.chat), document.createTextNode(commentsLabel))
 }
 
 window.chek = {
@@ -132,7 +176,7 @@ window.chek = {
     goToProgression: (total) => view?.goToProgression(total),
     chapterAt: (total) => send("chapterAt", { total, title: view?.chapterAt(total)?.title ?? null }),
     setPreferences: (preferences, background) => {
-        if (background) document.body.style.background = background
+        setPageColors(background, preferences?.theme)
         return view?.setPreferences(preferences)
     },
 }

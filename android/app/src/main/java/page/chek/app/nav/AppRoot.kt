@@ -43,6 +43,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -200,13 +202,17 @@ fun AppRoot() {
                   }
                 }
                 // The reader covers the tabs, like a full screen cover on iOS.
+                // The last item stays drawn while it closes, so the page
+                // fades away rather than vanishing before the fade.
+                var lastReading by remember { mutableStateOf<page.chek.app.reader.ReadingItem?>(null) }
+                router.reading?.let { lastReading = it }
                 AnimatedVisibility(
                     visible = router.reading != null,
                     enter = fadeIn() + scaleIn(initialScale = 0.96f),
                     exit = fadeOut() + scaleOut(targetScale = 0.96f),
                 ) {
-                    router.reading?.let { item ->
-                        BackHandler { router.closeReader() }
+                    lastReading?.let { item ->
+                        if (router.reading != null) BackHandler { router.closeReader() }
                         ReaderScreen(item = item, onClose = { router.closeReader() })
                     }
                 }

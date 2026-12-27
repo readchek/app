@@ -42,6 +42,8 @@ sealed interface OpenedContent {
 
 sealed interface ReaderPhase {
     data object Loading : ReaderPhase
+    /** A server's file on its way, 0 to 1, or null while its size isn't known. */
+    data class Downloading(val fraction: Float?) : ReaderPhase
     data class Ready(val content: OpenedContent) : ReaderPhase
     data class Failed(val failure: ReaderFailure) : ReaderPhase
 }
@@ -209,9 +211,30 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         val response = client.execute(client.request(url).get().build())
         response.use {
             client.check(it)
+            val total = it.body.contentLength()
+            // Only a file big enough to keep someone waiting says how far along it is.
+            if (total <= 0 || total > 2_000_000) phase = ReaderPhase.Downloading(null)
             withContext(Dispatchers.IO) {
                 val partial = File(file.path + ".part")
-                partial.outputStream().use { out -> it.body.byteStream().copyTo(out) }
+                partial.outputStream().use { out ->
+                    val input = it.body.byteStream()
+                    val buffer = ByteArray(64 * 1024)
+                    var copied = 0L
+                    var shown = -1
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        copied += read
+                        if (total > 2_000_000) {
+                            val percent = (copied * 100 / total).toInt()
+                            if (percent != shown) {
+                                shown = percent
+                                withContext(Dispatchers.Main) { phase = ReaderPhase.Downloading(percent / 100f) }
+                            }
+                        }
+                    }
+                }
                 partial.renameTo(file)
             }
         }

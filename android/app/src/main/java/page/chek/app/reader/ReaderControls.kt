@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Close
@@ -121,10 +123,17 @@ fun ReaderBottomBar(
     onComments: () -> Unit,
     scrubChapter: String? = null,
     onScrubbing: (Double) -> Unit = {},
+    inSeries: Boolean = true,
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
-    Surface(color = chrome.background, contentColor = chrome.foreground) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
+    // One page has nowhere to slide to.
+    val hasSlider = location == null || !location.scrubsPages || location.count > 1
+    Surface(color = chrome.background, contentColor = chrome.foreground, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            // As wide as the screen allows, and no wider than reads well on a tablet.
+            Modifier.wrapContentWidth().widthIn(max = 600.dp).fillMaxWidth()
+                .navigationBarsPadding().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+        ) {
             Text(
                 label(location, scrub, scrubChapter),
                 style = MaterialTheme.typography.labelMedium,
@@ -134,15 +143,25 @@ fun ReaderBottomBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp),
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                NeighborButton(neighbors.previous, previous = true, isChapters = neighbors.isChapters, onOpen = onOpen)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                // Outside a series there's nothing either side, and two
+                // buttons that never work read as broken.
+                if (inSeries) {
+                    NeighborButton(neighbors.previous, previous = true, isChapters = neighbors.isChapters, onOpen = onOpen)
+                } else {
+                    Spacer(Modifier.width(12.dp))
+                }
                 val count = location?.count ?: 1
                 val value = scrub ?: when {
                     location == null -> 0f
                     !location.scrubsPages || count <= 1 -> location.progression.toFloat()
                     else -> (location.position - 1).toFloat() / (count - 1)
                 }
-                Slider(
+                if (hasSlider) Slider(
                     value = value.coerceIn(0f, 1f),
                     onValueChange = {
                         scrub = it
@@ -155,12 +174,14 @@ fun ReaderBottomBar(
                     enabled = location != null,
                     colors = SliderDefaults.colors(inactiveTrackColor = chrome.foreground.copy(alpha = 0.15f)),
                     modifier = Modifier.weight(1f),
-                )
-                NeighborButton(neighbors.next, previous = false, isChapters = neighbors.isChapters, onOpen = onOpen)
+                ) else Spacer(Modifier.weight(1f))
+                if (inSeries) {
+                    NeighborButton(neighbors.next, previous = false, isChapters = neighbors.isChapters, onOpen = onOpen)
+                }
                 if (showsComments) {
                     CommentsButton(commentCount, chrome, onComments)
                 } else {
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(if (inSeries) 4.dp else 12.dp))
                 }
             }
         }
@@ -183,7 +204,7 @@ private fun CommentsButton(count: Int?, chrome: ReaderChrome, onClick: () -> Uni
             contentColor = chrome.foreground,
         ),
         contentPadding = if (hasCount) PaddingValues(start = 12.dp, end = 14.dp) else PaddingValues(horizontal = 12.dp),
-        modifier = Modifier.heightIn(min = 40.dp).semantics(mergeDescendants = true) { contentDescription = commentsLabel(count) },
+        modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).semantics(mergeDescendants = true) { contentDescription = commentsLabel(count) },
     ) {
         Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(20.dp))
         if (hasCount) {

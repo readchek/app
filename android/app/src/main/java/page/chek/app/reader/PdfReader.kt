@@ -2,6 +2,8 @@
 
 package page.chek.app.reader
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -86,6 +88,9 @@ fun PdfReader(
     background: Color,
     onTap: () -> Unit,
     onFailure: (ReaderFailure) -> Unit,
+    foreground: Color = Color.Unspecified,
+    end: ChapterEnd? = null,
+    onOpenNext: () -> Unit = {},
 ) {
     val pages = remember(pdf) { runCatching { PdfPages(pdf.file) } }
     val document = pages.getOrNull()
@@ -97,27 +102,34 @@ fun PdfReader(
         return
     }
     val count = document.count
-    val pager = rememberPagerState(initialPage = ReaderSession.pageIndex(session.start, count) ?: 0) { count }
+    // As in comics and on iOS, what's next is a page after the last.
+    val hasEnd = end != null
+    val pager = rememberPagerState(initialPage = ReaderSession.pageIndex(session.start, count) ?: 0) { count + if (hasEnd) 1 else 0 }
+    val openNext by rememberUpdatedState(onOpenNext)
     val scope = rememberCoroutineScope()
     var zoomed by remember { mutableStateOf(false) }
     val currentSession by rememberUpdatedState(session)
 
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { index ->
+        snapshotFlow { pager.settledPage }.collect { settled ->
+            val past = settled >= count
+            val index = settled.coerceAtMost(count - 1)
             currentSession.onLocation(
                 ReaderLocation(
                     locator = ReaderSession.pdfLocator(index, count),
-                    progression = (index + 1).toDouble() / count,
+                    progression = if (past) 1.0 else (index + 1).toDouble() / count,
                     position = index + 1,
                     count = count,
-                    atEnd = index == count - 1,
+                    atEnd = past || index == count - 1,
+                    // Past the last page "20 of 20" would say you're still on it.
+                    label = if (past) "Finished" else "${index + 1} of $count",
                 )
             )
         }
     }
     DisposableEffect(pager) {
         session.navigator = object : ReaderNavigator {
-            override fun next() { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(count - 1)) } }
+            override fun next() { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(pager.pageCount - 1)) } }
             override fun previous() { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } }
             override fun goToProgression(progression: Double) = goToPage((progression * (count - 1)).toInt())
             override fun goTo(locator: Locator) { ReaderSession.pageIndex(locator, count)?.let(::goToPage) }
@@ -135,6 +147,14 @@ fun PdfReader(
         beyondViewportPageCount = 1,
         modifier = Modifier.fillMaxSize().background(background),
     ) { index ->
+        if (index >= count) {
+            ChapterEndPage(
+                end!!, if (foreground == Color.Unspecified) Color.Gray else foreground,
+                onOpenNext = { openNext() },
+                modifier = Modifier.pointerInput(Unit) { detectTapGestures { onTap() } },
+            )
+            return@HorizontalPager
+        }
         ZoomablePage(
             onTap = { zone ->
                 when (zone) {

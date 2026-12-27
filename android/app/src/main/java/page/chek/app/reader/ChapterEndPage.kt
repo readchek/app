@@ -13,7 +13,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,24 +57,51 @@ fun ChapterEndPage(
     fill: Boolean = true,
     comments: ChapterEndComments? = null,
 ) {
-    Column(
-        modifier = (if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth().height(320.dp)).padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    // As on iOS: plain type on the page's own color, set to the leading
+    // edge and a little above the middle, where the eye takes the middle to be.
+    Box(
+        modifier = if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth().height(320.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(end.label, style = MaterialTheme.typography.bodyMedium, color = color.copy(alpha = 0.6f))
-        end.next?.let { next ->
-            Text(next.title, style = MaterialTheme.typography.titleLarge, color = color, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = onOpenNext, shapes = ButtonDefaults.shapes()) { Text("Read On") }
-        }
-        // The end of a chapter is where readers look for what others said.
-        // As on iOS, only when there's something to read.
-        comments?.takeIf { (it.count ?: 0) > 0 }?.let {
-            TextButton(onClick = it.open, shapes = ButtonDefaults.shapes()) {
-                Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text(commentsLabel(it.count))
+        Column(
+            modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth().padding(start = 32.dp, end = 32.dp, bottom = if (fill) 80.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(end.label, style = MaterialTheme.typography.bodyMedium, color = color.copy(alpha = 0.6f))
+            end.next?.let { next ->
+                Text(
+                    next.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = color,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(
+                    onClick = onOpenNext,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = color.copy(alpha = 0.1f), contentColor = color),
+                ) {
+                    Text("Read On")
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                }
+            }
+            // The end of a chapter is where readers look for what others said.
+            // As on iOS, only when there's something to read.
+            comments?.takeIf { (it.count ?: 0) > 0 }?.let {
+                Spacer(Modifier.height(4.dp))
+                TextButton(
+                    onClick = it.open,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = color.copy(alpha = 0.7f)),
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(commentsLabel(it.count))
+                }
             }
         }
     }

@@ -147,7 +147,20 @@ private fun ComicPager(
         // A spread counts as its last page read, so the last spread reaches the end.
         snapshotFlow { pager.settledPage }.collect { screen ->
             val pages = screens.getOrNull(screen)
-            if (pages != null) {
+            if (pages != null && pages.size > 1) {
+                // A spread says both its pages, as a printed book's would.
+                val last = pages.last()
+                session.onLocation(
+                    ReaderLocation(
+                        locator = ReaderSession.comicLocator(last, count),
+                        progression = (last + 1).toDouble() / count,
+                        position = last + 1,
+                        count = count,
+                        atEnd = last == count - 1,
+                        label = "${pages.first() + 1}–${last + 1} of $count",
+                    )
+                )
+            } else if (pages != null) {
                 currentReport(pages.last())
             } else if (screen == screens.size && count > 0) {
                 // Past the last page "20 of 20" would say you're still on it; the chapter is finished.
