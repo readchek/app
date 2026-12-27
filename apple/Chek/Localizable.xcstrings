@@ -383,9 +383,6 @@
     "Cover Images" : {
 
     },
-    "Curl" : {
-      "comment" : "A page turn that curls over like paper"
-    },
     "Current chapter" : {
 
     },
@@ -758,9 +755,6 @@
     "Original" : {
       "comment" : "The publication's own font, colors, line spacing or reading direction"
     },
-    "Page Turn" : {
-
-    },
     "Pages scroll down in one column. Applies to this series." : {
 
     },
@@ -1060,9 +1054,6 @@
     },
     "Sites you add appear on Home and in Search on all your devices." : {
 
-    },
-    "Slide" : {
-      "comment" : "A page turn where the next page slides in beside this one"
     },
     "Smaller Text" : {
 
