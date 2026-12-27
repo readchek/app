@@ -186,8 +186,14 @@ fun AppRoot() {
                         composable<Routes.Updates> { UpdatesScreen() }
                     }
                     // What you're reading, one tap away from any tab but Home,
-                    // whose Continue Reading shelf already leads with it.
-                    if (entry?.destination?.hasRoute(Routes.Home::class) != true) {
+                    // whose Continue Reading shelf already leads with it. Forms
+                    // go without it, so the keyboard leaves room for the fields.
+                    val destination = entry?.destination
+                    val hidesNowReading = destination == null ||
+                        destination.hasRoute(Routes.Home::class) ||
+                        destination.hasRoute(Routes.AddServer::class) ||
+                        destination.hasRoute(Routes.SignIn::class)
+                    if (!hidesNowReading) {
                         page.chek.app.home.NowReadingBar()
                     }
                   }
