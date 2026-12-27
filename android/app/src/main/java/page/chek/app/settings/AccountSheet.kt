@@ -11,17 +11,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -79,20 +78,24 @@ internal fun AccountSheet(account: ServerAccount, onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
-            SettingsRow("Address", trailing = { Text(account.baseUrl, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) })
-            SettingsRow("User Name", trailing = { Text(account.userName, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            SettingsGroup {
+                SettingsRow("Address", supporting = account.baseUrl)
+                SettingsRow("User Name", supporting = account.userName)
+            }
 
             if (signedIn) ContentRatingsSection(account)
 
             if (!account.isDemo && signedIn) SiteUpdatesSection(account)
 
             if (account.isDemo) {
-                SettingsRow("Close Sample Library", accent = true, onClick = {
-                    scope.launch { app.forgetPerson(account.id); app.servers.remove(account.id); onDismiss() }
-                })
+                SettingsGroup(Modifier.padding(top = 24.dp)) {
+                    SettingsRow("Close Sample Library", accent = true, onClick = {
+                        scope.launch { app.forgetPerson(account.id); app.servers.remove(account.id); onDismiss() }
+                    })
+                }
             } else {
                 SectionHeader("Account")
-                if (signedIn) {
+                SettingsGroup { if (signedIn) {
                     SettingsRow("Change User", accent = true, onClick = {
                         onDismiss()
                         router.push(Routes.SignIn(account.id, changeUser = true))
@@ -104,7 +107,7 @@ internal fun AccountSheet(account: ServerAccount, onDismiss: () -> Unit) {
                         router.push(Routes.SignIn(account.id))
                     })
                 }
-                SettingsRow("Remove Library", destructive = true, onClick = { confirmingRemoval = true })
+                SettingsRow("Remove Library", destructive = true, onClick = { confirmingRemoval = true }) }
                 SectionFooter("Removing it deletes its downloads from this device. Your reading positions are kept on the library.")
             }
         }
@@ -150,6 +153,7 @@ private enum class RatingPreset(val title: String, val ratings: Set<ContentRatin
  * the choice: Mature is turned on in the web app after confirming your
  * age there, so it is never offered here.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ContentRatingsSection(account: ServerAccount) {
     val app = LocalApp.current
@@ -177,31 +181,32 @@ private fun ContentRatingsSection(account: ServerAccount) {
     }
 
     SectionHeader("Content")
-    when (val p = phase) {
-        RatingsPhase.Loading -> SettingsRow("Show", trailing = { CircularProgressIndicator(Modifier.padding(4.dp), strokeWidth = 2.dp) })
-        is RatingsPhase.Failed -> SettingsRow("Show", trailing = {
-            TextButton(onClick = { scope.launch { load() } }) { Text("Try Again") }
-        })
-        is RatingsPhase.Loaded, is RatingsPhase.Saving -> {
-            val ratings = (p as? RatingsPhase.Loaded)?.ratings ?: (p as RatingsPhase.Saving).ratings
-            val current = RatingPreset.of(ratings)
-            val choices = buildList {
-                add(RatingPreset.Everyone)
-                add(RatingPreset.Teen)
-                // Mature and Custom are listed only while they're what the web app chose.
-                if (current == RatingPreset.Mature || current == RatingPreset.Custom) add(current)
-            }
-            val canChange = !account.isDemo && p is RatingsPhase.Loaded
-            choices.forEach { preset ->
-                val selected = preset == current
-                androidx.compose.foundation.layout.Box(
-                    Modifier.selectable(
-                        selected = selected,
-                        enabled = canChange,
-                        role = Role.RadioButton,
-                        onClick = {
-                            val set = preset.ratings ?: return@selectable
-                            if (preset == current || (preset != RatingPreset.Everyone && preset != RatingPreset.Teen)) return@selectable
+    SettingsGroup {
+        when (val p = phase) {
+            RatingsPhase.Loading -> SettingsRow("Show", trailing = { LoadingIndicator(Modifier.size(32.dp)) })
+            is RatingsPhase.Failed -> SettingsRow("Show", trailing = {
+                TextButton(onClick = { scope.launch { load() } }) { Text("Try Again") }
+            })
+            is RatingsPhase.Loaded, is RatingsPhase.Saving -> {
+                val ratings = (p as? RatingsPhase.Loaded)?.ratings ?: (p as RatingsPhase.Saving).ratings
+                val current = RatingPreset.of(ratings)
+                val choices = buildList {
+                    add(RatingPreset.Everyone)
+                    add(RatingPreset.Teen)
+                    // Mature and Custom are listed only while they're what the web app chose.
+                    if (current == RatingPreset.Mature || current == RatingPreset.Custom) add(current)
+                }
+                val canChange = !account.isDemo && p is RatingsPhase.Loaded
+                GroupTile {
+                    ChoiceButtonGroup(
+                        options = choices.map { it to it.title },
+                        selected = current,
+                        // Only Everyone and Teen can be chosen here; the others are shown, not offered.
+                        enabled = { preset -> preset == current || (canChange && (preset == RatingPreset.Everyone || preset == RatingPreset.Teen)) },
+                        onSelect = select@{ preset ->
+                            if (!canChange) return@select
+                            if (preset != RatingPreset.Everyone && preset != RatingPreset.Teen) return@select
+                            val set = preset.ratings ?: return@select
                             phase = RatingsPhase.Saving(set)
                             failure = null
                             scope.launch {
@@ -214,13 +219,11 @@ private fun ContentRatingsSection(account: ServerAccount) {
                                 }
                             }
                         },
-                    ),
-                ) {
-                    SettingsRow(preset.title, enabled = canChange || selected, trailing = { RadioButton(selected = selected, onClick = null, enabled = canChange) })
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
                 }
             }
         }
-    }
     SettingsRow(
         "Content Settings on the Web",
         icon = Icons.Outlined.Language,
@@ -248,6 +251,7 @@ private fun ContentRatingsSection(account: ServerAccount) {
             }
         },
     )
+    }
     val error = (phase as? RatingsPhase.Failed)?.error ?: failure
     SectionFooter(
         when {
@@ -262,6 +266,7 @@ private fun ContentRatingsSection(account: ServerAccount) {
 }
 
 /** Whether a shared library's sites update by themselves, and the updates waiting when they don't. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SiteUpdatesSection(account: ServerAccount) {
     val app = LocalApp.current
@@ -273,6 +278,7 @@ private fun SiteUpdatesSection(account: ServerAccount) {
     LaunchedEffect(account.id) { app.siteUpdates.check(account.id, force = false) }
 
     SectionHeader("Sites")
+    SettingsGroup {
     SettingsRow(
         "Update Sites Automatically",
         onClick = { automatic = !automatic; scope.launch { app.siteUpdates.setAutomatic(account.id, automatic) } },
@@ -282,13 +288,14 @@ private fun SiteUpdatesSection(account: ServerAccount) {
     )
     when {
         account.id in checking -> SettingsRow("Checking for updates\u2026", trailing = {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            LoadingIndicator(Modifier.size(32.dp))
         })
         waiting > 0 -> SettingsRow(
             if (waiting == 1) "Update 1 Site" else "Update $waiting Sites",
             accent = true,
             onClick = { scope.launch { app.siteUpdates.updateAll(account.id) } },
         )
+    }
     }
     SectionFooter(
         if (automatic) "Chek looks for new versions of this library's sites a few times a day and installs them."

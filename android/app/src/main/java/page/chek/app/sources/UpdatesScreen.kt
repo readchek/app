@@ -1,5 +1,12 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.sources
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import page.chek.app.settings.groupedRow
+import page.chek.app.settings.groupedItemColors
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -26,10 +33,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -105,7 +112,7 @@ fun UpdatesScreen() {
                 )
                 return@Box
             }
-            PullToRefreshBox(
+            RefreshBox(
                 isRefreshing = isChecking,
                 onRefresh = { scope.launch { app.follows.checkForNewChapters(force = true) } },
             ) {
@@ -122,10 +129,11 @@ fun UpdatesScreen() {
                     }
                     days.forEach { (day, dayEntries) ->
                         header(dayTitle(day))
-                        items(dayEntries, key = { it.follow.key + "/" + it.chapter.id }) { entry ->
+                        itemsIndexed(dayEntries, key = { _, it -> it.follow.key + "/" + it.chapter.id }) { index, entry ->
                             val client = remember(entry.follow.serverId) { app.servers.client(entry.follow.serverId) }
                             ListItem(
-                                modifier = Modifier.clickable {
+                                colors = groupedItemColors(),
+                                modifier = Modifier.groupedRow(index, dayEntries.size).clickable {
                                     // Opening it is seeing it.
                                     app.follows.markSeen(entry.follow.key, entry.chapter.id)
                                     val follow = entry.follow
@@ -149,9 +157,11 @@ fun UpdatesScreen() {
                         }
                     }
                     header("Series")
-                    items(follows.sortedByDescending { it.followedAt }, key = { "series/" + it.key }) { follow ->
-                        FollowedRow(follow)
+                    val sorted = follows.sortedByDescending { it.followedAt }
+                    itemsIndexed(sorted, key = { _, it -> "series/" + it.key }) { index, follow ->
+                        FollowedRow(follow, Modifier.groupedRow(index, sorted.size))
                     }
+                    item { Spacer(Modifier.height(24.dp)) }
                 }
             }
         }
@@ -160,14 +170,15 @@ fun UpdatesScreen() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FollowedRow(follow: FollowedSeries) {
+private fun FollowedRow(follow: FollowedSeries, modifier: Modifier = Modifier) {
     val app = LocalApp.current
     val router = LocalRouter.current
     val client = remember(follow.serverId) { app.servers.client(follow.serverId) }
     var menu by remember { mutableStateOf(false) }
     Box {
         ListItem(
-            modifier = Modifier.combinedClickable(
+            colors = groupedItemColors(),
+            modifier = modifier.combinedClickable(
                 onClick = { router.push(Routes.SourceSeries(follow.serverId, follow.source, follow.seriesId, follow.title)) },
                 onLongClick = { menu = true },
             ),
