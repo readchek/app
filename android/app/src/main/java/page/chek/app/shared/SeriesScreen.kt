@@ -24,7 +24,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,7 +83,7 @@ fun SeriesScreen(route: Routes.Series) {
     ) { padding ->
         Box(Modifier.padding(padding.withoutBottom()).fillMaxSize()) {
             PagedOverlay(list, route.accountId, emptyTitle = "Empty Series", emptyMessage = "This series is empty.") {
-                PullToRefreshBox(isRefreshing = false, onRefresh = { list.reload() }) {
+                ExpressiveRefreshBox(isRefreshing = false, onRefresh = { list.reload() }) {
                     LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = padding.bottomOnly(24.dp)) {
                         list.items.firstOrNull()?.let { first ->
                             item("header") {

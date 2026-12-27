@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.MoreVert
@@ -28,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -211,7 +211,7 @@ fun ServerHomeScreen(route: Routes.Server) {
             else -> when (val state = model.state) {
                 LoadState.Loading -> LoadingState(modifier)
                 is LoadState.Failed -> ErrorState(state.error, onRetry = { model.load() }, modifier = modifier)
-                is LoadState.Loaded -> PullToRefreshBox(
+                is LoadState.Loaded -> ExpressiveRefreshBox(
                     isRefreshing = model.isRefreshing,
                     onRefresh = { model.load() },
                     modifier = Modifier.padding(padding.withoutBottom()).fillMaxSize(),
@@ -236,7 +236,7 @@ fun ServerHomeScreen(route: Routes.Server) {
                                 PublicationShelf("Downloaded", account.id, client, kept, content.serverProgress, onOpen = open)
                             }
                         }
-                        item("collections") { SectionHeader("Collections") }
+                        item("collections") { SectionHeader("Collections", Modifier.readableWidth()) }
                         if (content.libraries.isEmpty()) {
                             item("no-collections") {
                                 Text(
@@ -247,24 +247,30 @@ fun ServerHomeScreen(route: Routes.Server) {
                                 )
                             }
                         }
-                        items(content.libraries, key = { "library-${it.id}" }) { library ->
-                            ListItem(
-                                modifier = Modifier.clickable { router.push(Routes.ServerLibrary(account.id, library.id, library.name)) },
-                                leadingContent = { Icon(Icons.Outlined.CollectionsBookmark, null, tint = MaterialTheme.colorScheme.primary) },
-                                headlineContent = { Text(library.name) },
-                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-                            )
+                        itemsIndexed(content.libraries, key = { _, it -> "library-${it.id}" }) { index, library ->
+                            GroupedItem(index, content.libraries.size, Modifier.readableWidth()) {
+                                ListItem(
+                                    modifier = Modifier.clickable { router.push(Routes.ServerLibrary(account.id, library.id, library.name)) },
+                                    leadingContent = { Icon(Icons.Outlined.CollectionsBookmark, null, tint = MaterialTheme.colorScheme.primary) },
+                                    headlineContent = { Text(library.name) },
+                                    trailingContent = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) },
+                                    colors = groupedListItemColors(),
+                                )
+                            }
                         }
                         // The sample library can't add sites, so the section would lead nowhere.
                         if (!account.isDemo) {
-                            item("sites") { SectionHeader("Sites") }
+                            item("sites") { SectionHeader("Sites", Modifier.readableWidth()) }
                             item("extensions") {
-                                ListItem(
-                                    modifier = Modifier.clickable { router.push(Routes.Extensions(account.id)) },
-                                    leadingContent = { Icon(Icons.Outlined.Public, null, tint = MaterialTheme.colorScheme.primary) },
-                                    headlineContent = { Text("Add Sites") },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-                                )
+                                GroupedItem(0, 1, Modifier.readableWidth()) {
+                                    ListItem(
+                                        modifier = Modifier.clickable { router.push(Routes.Extensions(account.id)) },
+                                        leadingContent = { Icon(Icons.Outlined.Public, null, tint = MaterialTheme.colorScheme.primary) },
+                                        headlineContent = { Text("Add Sites") },
+                                        trailingContent = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) },
+                                        colors = groupedListItemColors(),
+                                    )
+                                }
                             }
                         }
                     }
