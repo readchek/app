@@ -63,6 +63,8 @@ import page.chek.app.nav.LocalRouter
 import page.chek.app.nav.Routes
 import page.chek.app.ui.components.ChekLargeTopBar
 import page.chek.app.ui.components.ShapedIcon
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
 /** The libraries shared with you. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -138,13 +140,17 @@ fun ServerRow(
     count: Int = 1,
 ) {
     val router = LocalRouter.current
+    val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     GroupedItem(index, count, modifier) {
       Box {
         ListItem(
             modifier = Modifier.combinedClickable(
                 onClick = { router.push(Routes.Server(account.id)) },
-                onLongClick = { menu = true },
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menu = true
+                },
             ),
             leadingContent = {
                 Icon(
@@ -170,6 +176,9 @@ fun ServerRow(
             },
             colors = groupedListItemColors(),
         )
+        // Anchored at the More button, so the menu opens where it was asked for.
+        Box(Modifier.matchParentSize().padding(end = 16.dp), contentAlignment = Alignment.CenterEnd) {
+        Box {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (onMove != null) {
                 // Your own order, like the iOS app's drag to reorder.
@@ -188,6 +197,8 @@ fun ServerRow(
                 HorizontalDivider()
             }
             ServerMenuItems(account, signedIn, onEdit = onEdit, onDone = { menu = false })
+        }
+        }
         }
       }
     }

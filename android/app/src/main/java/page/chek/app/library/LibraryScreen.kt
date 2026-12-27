@@ -1,5 +1,7 @@
 package page.chek.app.library
 
+import androidx.compose.animation.animateColorAsState
+
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextAlign
@@ -315,9 +317,13 @@ fun LibraryScreen() {
                                     }
                                 }
                             },
+                            selected = selection?.contains(book.id) == true,
                         )
                         }
-                        bookActions(book)
+                        // Anchored at the row's More button, so the menu opens where it was asked for.
+                        Box(Modifier.matchParentSize().padding(end = 16.dp), contentAlignment = Alignment.CenterEnd) {
+                            Box { bookActions(book) }
+                        }
                     }
                 }
             }
@@ -519,7 +525,13 @@ fun BookRow(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    selected: Boolean = false,
 ) {
+    // Chosen rows take a tint, as Files does, so a selection reads at a glance and not only by its check box.
+    val container by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background,
+        label = "row",
+    )
     ListItem(
         headlineContent = { Text(book.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = detail?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
@@ -527,7 +539,7 @@ fun BookRow(
             Cover(book.coverFile(root), book.title, Modifier.width(Metrics.rowCoverWidth).clip(CoverShape))
         },
         trailingContent = trailing,
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
+        colors = ListItemDefaults.colors(containerColor = container),
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
     )
 }
