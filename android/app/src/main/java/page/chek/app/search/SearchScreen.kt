@@ -100,6 +100,7 @@ import page.chek.app.shared.SectionHeader
 import page.chek.app.shared.openServerPublication
 import page.chek.app.ui.components.EmptyState
 import page.chek.app.ui.components.LoadState
+import androidx.activity.compose.BackHandler
 
 /** Looks through the library on this device and every shared library at once. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -113,6 +114,11 @@ fun SearchScreen() {
     val searchBarState = rememberSearchBarState()
     // The bar slides away as results scroll up and comes back on the way down, as in Pixel apps.
     val scrollBehavior = SearchBarDefaults.enterAlwaysSearchBarScrollBehavior()
+    // Back clears a search before it leaves the tab, as Pixel apps close theirs.
+    BackHandler(enabled = model.query.isNotEmpty()) {
+        model.update("")
+        focus.clearFocus()
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
