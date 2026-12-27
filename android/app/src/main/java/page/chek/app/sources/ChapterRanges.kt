@@ -1,7 +1,9 @@
 package page.chek.app.sources
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -96,6 +98,8 @@ internal fun GoToChaptersSheet(model: SourceSeriesModel, onDismiss: () -> Unit) 
                         .padding(horizontal = 8.dp),
                 )
             }
+            // Room under the last run, so it doesn't sit on the sheet's edge.
+            item { Spacer(Modifier.height(16.dp)) }
         }
     }
 }

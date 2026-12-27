@@ -3,6 +3,8 @@
 package page.chek.app.sources
 
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.DownloadForOffline
@@ -144,7 +146,8 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
         if (series !is LoadState.Loaded && chapters.isEmpty()) showCached()
         val details = async { loadSeries() }
         val formats = async { app.learnFormats(account, source) }
-        loadChapters(refresh)
+        // Pulling to refresh after a jump reads the run you're in again, as on iOS, rather than going back to the top.
+        loadChapters(refresh, at = if (refresh) start else 0)
         details.await()
         formats.await()
         saveSnapshot()
@@ -165,7 +168,8 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
 
     private suspend fun saveSnapshot() {
         val loaded = (series as? LoadState.Loaded)?.value ?: return
-        if (isCached) return
+        // A run from the middle would open next time as if it were the top of the list.
+        if (isCached || start > 0) return
         SeriesCache.write(
             app.context, account, source,
             SeriesCache.Snapshot(series = loaded, order = order, chapters = chapters.take(200), total = total, chapterCount = chapterCount),
@@ -183,10 +187,12 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
     // Bumped by every fresh start (refresh, new order, new group), so a page asked for before it is dropped.
     private var generation = 0
 
-    suspend fun loadChapters(refresh: Boolean = false) {
+    suspend fun loadChapters(refresh: Boolean = false, at: Int = 0) {
         generation++
+        if (at == 0) jumpedTo = null
+        readingOrder = null
         if (chapters.isEmpty()) phase = PagePhase.Loading
-        nextOffset = 0
+        nextOffset = at
         page(replace = true, refresh = refresh)
         if (order == ChapterOrder.NewestFirst && firstChapter == null && nextOffset != null) {
             firstChapter = runCatching {
@@ -239,13 +245,35 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
     var jumps by mutableStateOf(0)
         private set
 
-    /** Shows the run of chapters [range] covers in reading order, in the order shown. */
+    /** The run last jumped to, so trying again after a failure asks for the same one. */
+    private var jumpedTo: IntRange? = null
+
+    /**
+     * Shows the run of chapters [range] covers in reading order, in the
+     * order shown. The list empties to a loading row under the header at
+     * once, so the tap answers even while the site is slow.
+     */
     suspend fun jump(range: IntRange) {
         val total = total ?: return
         generation++
-        nextOffset = rangeOffset(range, total, order)
-        page(replace = true, refresh = false)
+        jumpedTo = range
+        chapters = emptyList()
+        phase = PagePhase.Loading
         jumps++
+        nextOffset = rangeOffset(range, total, order)
+        val asked = generation
+        page(replace = true, refresh = false)
+        if (asked == generation && chapters.isNotEmpty()) landings++
+    }
+
+    /** Counts jumps whose run has arrived: the list scrolls again then, since a loading row is too short to scroll the header to the top. */
+    var landings by mutableStateOf(0)
+        private set
+
+    /** Asks again for what failed: the run jumped to, or the first page. */
+    suspend fun retry() {
+        val range = jumpedTo
+        if (range != null && total != null) jump(range) else loadChapters()
     }
 
     /** Adds the page before the loaded ones, after a jump into the middle. */
@@ -275,6 +303,58 @@ class SourceSeriesModel(private val app: AppContainer, val account: String, val 
         prefs(app).edit().putBoolean("newestFirst", new == ChapterOrder.NewestFirst).apply()
         chapters = emptyList()
         loadChapters()
+    }
+
+    /** Every chapter in reading order, read once a screen and kept, for finding where you are. */
+    private var readingOrder: List<SourceChapter>? = null
+
+    /**
+     * The chapter you opened last, or the one after it once it's finished,
+     * or else the first, with its status. When every chapter is loaded
+     * they're enough; otherwise the place you left off can sit outside the
+     * pages shown (after a jump, or newest first in a long series), so the
+     * whole list is read once, 500 at a time.
+     */
+    suspend fun nextToRead(): Pair<SourceChapter, ReadingStatus>? {
+        val positions = app.progress.positions.value
+        val prefix = PublicationRef.Source(account, source, "").storageKey
+        val everyLoaded = start == 0 && phase == PagePhase.Complete
+        val inOrder = if (everyLoaded || positions.keys.none { it.startsWith(prefix) }) {
+            if (order == ChapterOrder.OldestFirst) chapters else chapters.reversed()
+        } else {
+            readingOrder ?: fullReadingOrder()?.also { readingOrder = it }
+                ?: (if (order == ChapterOrder.OldestFirst) chapters else chapters.reversed())
+        }
+        fun position(c: SourceChapter) =
+            c.allReleases.mapNotNull { positions[PublicationRef.Source(account, source, it.id).storageKey] }.maxByOrNull { it.updatedAt }
+        val latest = inOrder.withIndex().mapNotNull { (i, c) -> position(c)?.let { Triple(i, c, it) } }.maxByOrNull { it.third.updatedAt }
+        if (latest != null) {
+            val status = ReadingStatus.of(latest.third)
+            if (status != ReadingStatus.Finished) return latest.second to status
+            val following = inOrder.getOrNull(latest.first + 1)
+            return if (following != null) following to app.status(account, source, following) else latest.second to status
+        }
+        return (firstChapter ?: inOrder.firstOrNull())?.let { it to ReadingStatus.New }
+    }
+
+    private suspend fun fullReadingOrder(): List<SourceChapter>? {
+        val all = mutableListOf<SourceChapter>()
+        var offset: Int? = 0
+        var pages = 0
+        return try {
+            while (pages < 40) {
+                val current = offset ?: break
+                val page = app.servers.withSession(account) { it.sourceChapterPage(source, seriesId, ChapterOrder.OldestFirst, current, 500) }
+                pages++
+                all += page.items
+                val next = page.nextOffset ?: (current + page.items.size).takeIf { it < page.total && page.items.isNotEmpty() }
+                offset = next?.takeIf { it > current }
+            }
+            all.distinctBy { it.id }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            null
+        }
     }
 
     suspend fun prefer(group: String?) {
@@ -419,7 +499,12 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
     val downloads by app.chapterDownloads.states.collectAsState()
     val follow = follows.firstOrNull { it.key == page.chek.app.sources.FollowedSeries.key(model.account, model.source, series.id) }
     val unseen = follow?.unseen.orEmpty().map { it.id }.toSet()
-    val next = remember(positions, model.chapters, model.firstChapter) { nextToRead(app, model) }
+    // Worked out off the list, since it may read every chapter once to find where you are.
+    var next by remember { mutableStateOf<Pair<SourceChapter, ReadingStatus>?>(null) }
+    LaunchedEffect(positions, model.chapters, model.firstChapter, model.phase) {
+        // A page still arriving can't say yet whether everything is loaded.
+        if (model.phase != PagePhase.Loading && model.phase != PagePhase.LoadingMore) next = model.nextToRead()
+    }
     // The answer doesn't change anything here: the check runs either way and notifies only if allowed.
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -430,7 +515,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
     val haptics = LocalHapticFeedback.current
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // A jump shows its run from the chapters header, wherever the list was scrolled.
-    LaunchedEffect(model.jumps) { if (model.jumps > 0) listState.animateScrollToItem(1) }
+    LaunchedEffect(model.jumps, model.landings) { if (model.jumps > 0) listState.animateScrollToItem(1) }
     LazyColumn(Modifier.readableWidth().fillMaxSize(), state = listState) {
         item(key = "header") {
             SeriesHeader(
@@ -461,7 +546,7 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
             PagePhase.Loading -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
             is PagePhase.Failed -> item {
                 Box(Modifier.fillMaxWidth().height(320.dp)) {
-                    ErrorState(phase.error, onRetry = { scope.launch { model.loadChapters() } })
+                    ErrorState(phase.error, onRetry = { scope.launch { model.retry() } })
                 }
             }
             else -> if (model.chapters.isEmpty()) {
@@ -510,25 +595,6 @@ private fun SeriesContent(model: SourceSeriesModel, series: SourceSeries, client
             }
         }
     }
-}
-
-/**
- * The chapter you opened last, or the one after it once it's finished,
- * or else the first. Only what's loaded is known, so the one after may
- * fall back to the last one opened.
- */
-private fun nextToRead(app: AppContainer, model: SourceSeriesModel): Pair<SourceChapter, ReadingStatus>? {
-    val positions = app.progress.positions.value
-    fun position(c: SourceChapter) = c.allReleases.mapNotNull { positions[PublicationRef.Source(model.account, model.source, it.id).storageKey] }.maxByOrNull { it.updatedAt }
-    val latest = model.chapters.mapNotNull { c -> position(c)?.let { c to it } }.maxByOrNull { it.second.updatedAt }
-    if (latest != null) {
-        val status = ReadingStatus.of(latest.second)
-        if (status != ReadingStatus.Finished) return latest.first to status
-        val index = model.chapters.indexOf(latest.first)
-        val following = if (model.order == ChapterOrder.OldestFirst) model.chapters.getOrNull(index + 1) else model.chapters.getOrNull(index - 1)
-        return if (following != null) following to app.status(model.account, model.source, following) else latest.first to status
-    }
-    return model.firstChapter?.let { it to ReadingStatus.New }
 }
 
 @Composable
@@ -653,6 +719,7 @@ private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
     var orderMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
     var goingTo by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -708,10 +775,19 @@ private fun ChaptersHeader(model: SourceSeriesModel, series: SourceSeries) {
             }
             DropdownMenu(expanded = orderMenu, onDismissRequest = { orderMenu = false }) {
                 listOf(ChapterOrder.NewestFirst to "Newest First", ChapterOrder.OldestFirst to "Oldest First").forEach { (order, label) ->
+                    // A leading tick, with room kept on the other row, so both line up with Go to Chapters below.
                     DropdownMenuItem(
                         text = { Text(label) },
-                        trailingIcon = { if (model.order == order) Icon(Icons.Outlined.CheckCircle, null) },
-                        onClick = { orderMenu = false; scope.launch { model.setOrder(order) } },
+                        leadingIcon = {
+                            if (model.order == order) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            else Spacer(Modifier.size(24.dp))
+                        },
+                        modifier = Modifier.semantics { selected = model.order == order },
+                        onClick = {
+                            orderMenu = false
+                            if (model.order != order) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            scope.launch { model.setOrder(order) }
+                        },
                     )
                 }
                 // Long series in runs of a page, as on iOS, under the order they follow.
