@@ -21,7 +21,15 @@ data class ReaderSettings(
     val margins: Margins = Margins.Regular,
     val readingMode: ReadingMode = ReadingMode.Automatic,
     val spreads: Spreads = Spreads.Automatic,
+    val pageTurn: PageTurn = PageTurn.Slide,
 ) {
+    /** How a paged comic or PDF turns its pages, as iOS offers. */
+    @Serializable
+    enum class PageTurn(val label: String) {
+        // The default first.
+        Slide("Slide"), Curl("Curl");
+    }
+
     /** Whether comic pages show two at a time, as a printed book's spread. */
     @Serializable
     enum class Spreads(val label: String, val footnote: String) {
@@ -85,6 +93,7 @@ private data class StoredReaderSettings(
     val version: Int = 1,
     val settings: Map<String, ReaderSettings> = emptyMap(),
     val turnsWithVolumeButtons: Boolean = false,
+    val showsComments: Boolean = true,
 )
 
 /** Owns reader settings, keyed by [ReadingItem.settingsKey]. */
@@ -106,6 +115,17 @@ class ReaderSettingsStore(context: Context) {
         }
     }
 
+    // As on iOS, comments are on or off everywhere, not per series.
+    private val _showsComments = MutableStateFlow(stored.showsComments)
+    val showsComments: StateFlow<Boolean> = _showsComments.asStateFlow()
+
+    fun setShowsComments(on: Boolean) {
+        synchronized(this) {
+            _showsComments.value = on
+            save()
+        }
+    }
+
     fun settings(key: String): ReaderSettings = _all.value[key] ?: _all.value[DEFAULTS] ?: ReaderSettings()
 
     /** Saves for this key, and as the starting point for things not opened yet. */
@@ -120,7 +140,7 @@ class ReaderSettingsStore(context: Context) {
     private fun save() {
         runCatching {
             StoreFiles.writeLater(file) {
-                val stored = StoredReaderSettings(settings = _all.value, turnsWithVolumeButtons = _volumeButtons.value)
+                val stored = StoredReaderSettings(settings = _all.value, turnsWithVolumeButtons = _volumeButtons.value, showsComments = _showsComments.value)
                 ChekJson.encodeToString(StoredReaderSettings.serializer(), stored)
             }
         }

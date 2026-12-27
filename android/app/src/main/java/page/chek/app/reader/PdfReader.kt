@@ -91,6 +91,7 @@ fun PdfReader(
     foreground: Color = Color.Unspecified,
     end: ChapterEnd? = null,
     onOpenNext: () -> Unit = {},
+    turn: ReaderSettings.PageTurn = ReaderSettings.PageTurn.Slide,
 ) {
     val pages = remember(pdf) { runCatching { PdfPages(pdf.file) } }
     val document = pages.getOrNull()
@@ -129,8 +130,8 @@ fun PdfReader(
     }
     DisposableEffect(pager) {
         session.navigator = object : ReaderNavigator {
-            override fun next() { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(pager.pageCount - 1)) } }
-            override fun previous() { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } }
+            override fun next() { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(pager.pageCount - 1), animationSpec = turnSpring(turn)) } }
+            override fun previous() { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0), animationSpec = turnSpring(turn)) } }
             override fun goToProgression(progression: Double) = goToPage((progression * (count - 1)).toInt())
             override fun goTo(locator: Locator) { ReaderSession.pageIndex(locator, count)?.let(::goToPage) }
             override fun goToPage(index: Int) { scope.launch { pager.scrollToPage(index.coerceIn(0, count - 1)) } }
@@ -145,35 +146,38 @@ fun PdfReader(
         state = pager,
         userScrollEnabled = !zoomed,
         beyondViewportPageCount = 1,
+        flingBehavior = pageTurnFling(pager, turn),
         modifier = Modifier.fillMaxSize().background(background),
     ) { index ->
-        if (index >= count) {
-            ChapterEndPage(
-                end!!, if (foreground == Color.Unspecified) Color.Gray else foreground,
-                onOpenNext = { openNext() },
-                modifier = Modifier.pointerInput(Unit) { detectTapGestures { onTap() } },
-            )
-            return@HorizontalPager
-        }
-        ZoomablePage(
-            onTap = { zone ->
-                when (zone) {
-                    TapZone.Center -> onTap()
-                    TapZone.Start -> session.navigator?.previous()
-                    TapZone.End -> session.navigator?.next()
-                }
-            },
-            onZoomedChange = { zoomed = it },
-        ) {
-            val bitmap by produceState<Bitmap?>(null, index, width) {
-                value = runCatching { document.render(index, width) }.getOrNull()
-            }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                val shown = bitmap
-                if (shown != null) {
-                    Image(shown.asImageBitmap(), contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                } else {
-                    LoadingIndicator(color = Color.Gray.copy(alpha = 0.5f))
+        Box(Modifier.fillMaxSize().pageTurn(pager, index, turn, reversed = false, paper = pageBack(background))) {
+            if (index >= count) {
+                ChapterEndPage(
+                    end!!, if (foreground == Color.Unspecified) Color.Gray else foreground,
+                    onOpenNext = { openNext() },
+                    modifier = Modifier.pointerInput(Unit) { detectTapGestures { onTap() } },
+                )
+            } else {
+                ZoomablePage(
+                    onTap = { zone ->
+                        when (zone) {
+                            TapZone.Center -> onTap()
+                            TapZone.Start -> session.navigator?.previous()
+                            TapZone.End -> session.navigator?.next()
+                        }
+                    },
+                    onZoomedChange = { zoomed = it },
+                ) {
+                    val bitmap by produceState<Bitmap?>(null, index, width) {
+                        value = runCatching { document.render(index, width) }.getOrNull()
+                    }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val shown = bitmap
+                        if (shown != null) {
+                            Image(shown.asImageBitmap(), contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        } else {
+                            LoadingIndicator(color = Color.Gray.copy(alpha = 0.5f))
+                        }
+                    }
                 }
             }
         }

@@ -16,6 +16,16 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import page.chek.app.LocalApp
+import page.chek.app.settings.HiddenCommentersSheet
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -60,15 +70,22 @@ fun AppearanceSheet(
     isPaged: Boolean = true,
     turnsWithVolumeButtons: Boolean = false,
     onTurnsWithVolumeButtons: (Boolean) -> Unit = {},
+    /** The sheet's heading: Settings opens it as "Reading", as iOS calls it there. */
+    title: String = "Appearance",
+    /** Whether to offer turning comments off and showing hidden commenters again. */
+    showsCommentSettings: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
+    val app = LocalApp.current
+    var showingHidden by remember { mutableStateOf(false) }
+    if (showingHidden) HiddenCommentersSheet(onDismiss = { showingHidden = false })
     // A light scrim, as iOS leaves the page clear: changes show on it as they are made.
     ModalBottomSheet(onDismissRequest = onDismiss, scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.12f)) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium)
             if (isBook) {
                 Section("Text Size") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -113,7 +130,11 @@ fun AppearanceSheet(
                 Section("Read As", footnote = settings.readingMode.footnote) {
                     Choices(ReaderSettings.ReadingMode.entries, settings.readingMode, { it.label }) { mode -> onChange { it.copy(readingMode = mode) } }
                 }
+                // A webtoon scrolls, so there's no page turn to choose.
                 if (settings.readingMode != ReaderSettings.ReadingMode.Webtoon) {
+                    Section("Page Turn") {
+                        Choices(ReaderSettings.PageTurn.entries, settings.pageTurn, { it.label }) { turn -> onChange { it.copy(pageTurn = turn) } }
+                    }
                     Section("Pages", footnote = settings.spreads.footnote) {
                         Choices(ReaderSettings.Spreads.entries, settings.spreads, { it.label }) { spreads -> onChange { it.copy(spreads = spreads) } }
                     }
@@ -123,18 +144,36 @@ fun AppearanceSheet(
                 }
             }
             if (isPaged) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.large)
-                        .toggleable(turnsWithVolumeButtons, role = Role.Switch) {
-                            haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-                            onTurnsWithVolumeButtons(it)
+                SwitchRow("Turn Pages with Volume Buttons", turnsWithVolumeButtons, onTurnsWithVolumeButtons)
+            }
+            if (showsCommentSettings) {
+                val showsComments by app.readerSettings.showsComments.collectAsState()
+                val hidden by app.hiddenCommenters.all.collectAsState()
+                val hiddenCount = hidden.values.sumOf { it.size }
+                Section("Comments", footnote = "Comments come from each site and are read-only. To report one, use its menu to open it on its site.") {
+                    Column {
+                        SwitchRow("Show Comments", showsComments) { app.readerSettings.setShowsComments(it) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.large)
+                                .clickable(role = Role.Button) { showingHidden = true }
+                                .heightIn(min = 56.dp),
+                        ) {
+                            Text("Hidden Commenters", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            // A count only when there's someone to count.
+                            if (hiddenCount > 0) {
+                                Text("$hiddenCount", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        .heightIn(min = 56.dp),
-                ) {
-                    Text("Turn Pages with Volume Buttons", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Switch(checked = turnsWithVolumeButtons, onCheckedChange = null)
+                    }
                 }
             }
             // Not destructive: nothing is lost but a few choices.
@@ -147,6 +186,25 @@ fun AppearanceSheet(
             ) { Text("Reset Appearance") }
             Spacer(Modifier.navigationBarsPadding().padding(bottom = 8.dp))
         }
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .toggleable(checked, role = Role.Switch) {
+                haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                onChange(it)
+            }
+            .heightIn(min = 56.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

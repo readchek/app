@@ -54,6 +54,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import page.chek.app.LocalApp
 import page.chek.app.data.api.PublicationKind
 import page.chek.app.nav.LocalRouter
+import page.chek.app.library.library
 import page.chek.app.settings.appearance
 import page.chek.app.ui.theme.ChekTheme
 import page.chek.app.ui.theme.ColorMode
@@ -140,6 +141,9 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
         else -> item.kind == PublicationKind.Book || item.kind == PublicationKind.Text
     }
     val chapter = (item.content as? ReadingContent.SourceChapter)?.chapter
+    // Turned off, a chapter reads with no bubble and no link to comments, as on iOS.
+    val showsComments by app.readerSettings.showsComments.collectAsState()
+    val commented = chapter?.takeIf { showsComments }
     val end = neighbors?.let { ChapterEnd(it.next, it.isChapters) }
         // In a series, as on iOS, the last one says so rather than stopping dead.
         ?.takeIf { it.next != null || it.isChapters || item.series != null }
@@ -162,6 +166,20 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                         close()
                         signedOut?.let { router.push(page.chek.app.nav.Routes.SignIn(it.id)) }
                     },
+                    // As on iOS, a file on this device that can't be read can be deleted from Chek.
+                    onDelete = (item.ref as? PublicationRef.Local)
+                        ?.takeIf {
+                            // Not for a page that stopped drawing after it opened, which trying again can fix.
+                            item.content is ReadingContent.LocalFile && (failure is ReaderFailure.Damaged ||
+                                failure is ReaderFailure.Unsupported || (failure is ReaderFailure.Other && lateFailure == null))
+                        }
+                        ?.let { ref ->
+                            {
+                                app.library.book(ref.bookId)?.let { app.library.remove(listOf(it)) }
+                                onClose()
+                            }
+                        },
+                    title = item.title,
                 )
             }
             phase is ReaderPhase.Ready -> {
@@ -189,7 +207,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                                     target?.let { openNeighbor(if (toward == "after") it else it.copy(startsAtEnd = true)) }
                                 },
                                 onFailure = { lateFailure = it },
-                                comments = chapter?.let { ChapterEndComments(session.commentCount) { sheet = ReaderSheet.Comments } },
+                                comments = commented?.let { ChapterEndComments(session.commentCount) { sheet = ReaderSheet.Comments } },
                                 accent = androidx.compose.material3.MaterialTheme.colorScheme.primary,
                                 // Bars hide while reading, but a camera cutout stays, so text keeps clear of it.
                                 modifier = Modifier.windowInsetsPadding(WindowInsets.displayCutout),
@@ -205,7 +223,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                         end = end,
                         onTap = { controlsShown = !controlsShown },
                         onOpenNext = { end?.next?.let(openNeighbor) },
-                        comments = chapter?.let { ChapterEndComments(session.commentCount) { sheet = ReaderSheet.Comments } },
+                        comments = commented?.let { ChapterEndComments(session.commentCount) { sheet = ReaderSheet.Comments } },
                     )
                     is OpenedContent.Pdf -> PdfReader(
                         session = session,
@@ -216,6 +234,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                         foreground = theme.foreground,
                         end = end,
                         onOpenNext = { end?.next?.let(openNeighbor) },
+                        turn = settings.pageTurn,
                     )
                 }
             }
@@ -260,7 +279,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     chrome = chrome,
                     neighbors = neighbors ?: ReadingNeighbors.None,
                     commentCount = session.commentCount,
-                    showsComments = chapter != null,
+                    showsComments = commented != null,
                     inSeries = chapter != null || item.series != null,
                     onScrub = { fraction ->
                         val count = session.location?.count ?: 1
@@ -298,8 +317,10 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
             onDismiss = { sheet = ReaderSheet.None },
             turnsWithVolumeButtons = volumeButtons,
             onTurnsWithVolumeButtons = { app.readerSettings.setTurnsWithVolumeButtons(it) },
+            // Only a site's chapters have comments to turn off.
+            showsCommentSettings = chapter != null,
         )
-        ReaderSheet.Comments -> session.comments?.let { CommentsSheet(it, onDismiss = { sheet = ReaderSheet.None }) }
+        ReaderSheet.Comments -> session.comments?.takeIf { showsComments }?.let { CommentsSheet(it, onDismiss = { sheet = ReaderSheet.None }) }
     }
 
     OtherDevicePrompt(session)
