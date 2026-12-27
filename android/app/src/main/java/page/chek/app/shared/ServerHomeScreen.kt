@@ -59,6 +59,7 @@ import page.chek.app.data.servers.withSession
 import page.chek.app.nav.LocalRouter
 import page.chek.app.nav.Routes
 import page.chek.app.ui.components.ChekLargeTopBar
+import androidx.compose.foundation.layout.widthIn
 import page.chek.app.library.Metrics
 import androidx.compose.foundation.layout.Arrangement
 import page.chek.app.ui.components.EmptyState
@@ -245,7 +246,7 @@ fun ServerHomeScreen(route: Routes.Server) {
                                 PublicationShelf("Downloaded", account.id, client, kept, content.serverProgress, style = ShelfStyle.Shelf, onOpen = open)
                             }
                         }
-                        item("collections") { SectionHeader("Collections", Modifier.readableWidth()) }
+                        item("collections") { SectionHeader("Collections", Modifier.startAlignedReadableWidth()) }
                         if (content.libraries.isEmpty()) {
                             item("no-collections") {
                                 Text(
@@ -257,7 +258,7 @@ fun ServerHomeScreen(route: Routes.Server) {
                             }
                         }
                         itemsIndexed(content.libraries, key = { _, it -> "library-${it.id}" }) { index, library ->
-                            GroupedItem(index, content.libraries.size, Modifier.readableWidth()) {
+                            GroupedItem(index, content.libraries.size, Modifier.startAlignedReadableWidth()) {
                                 ListItem(
                                     modifier = Modifier.clickable { router.push(Routes.ServerLibrary(account.id, library.id, library.name)) },
                                     leadingContent = { Icon(Icons.Outlined.CollectionsBookmark, null, tint = MaterialTheme.colorScheme.primary) },
@@ -269,9 +270,9 @@ fun ServerHomeScreen(route: Routes.Server) {
                         }
                         // The sample library can't add sites, so the section would lead nowhere.
                         if (!account.isDemo) {
-                            item("sites") { SectionHeader("Sites", Modifier.readableWidth()) }
+                            item("sites") { SectionHeader("Sites", Modifier.startAlignedReadableWidth()) }
                             item("extensions") {
-                                GroupedItem(0, 1, Modifier.readableWidth()) {
+                                GroupedItem(0, 1, Modifier.startAlignedReadableWidth()) {
                                     ListItem(
                                         modifier = Modifier.clickable { router.push(Routes.Extensions(account.id)) },
                                         leadingContent = { Icon(Icons.Outlined.Public, null, tint = MaterialTheme.colorScheme.primary) },
@@ -289,3 +290,9 @@ fun ServerHomeScreen(route: Routes.Server) {
     }
     ServerEditDialogs(editing, onDismiss = { editing = null }, onRemoved = { router.back() })
 }
+
+/**
+ * Caps a list's width on a tablet but keeps it at the start, so collections
+ * line up under the shelves above them rather than floating in the middle.
+ */
+private fun Modifier.startAlignedReadableWidth(): Modifier = widthIn(max = ReadableWidth)

@@ -111,7 +111,8 @@ fun AppRoot() {
                         tabs.forEach { item ->
                             val selected = (entry?.destination?.hierarchy?.any { it.hasRoute(item.route) } == true ||
                                 (entry != null && tabOf(entry!!.destination, router) == item.tab)) &&
-                                !(item.tab == AppTab.Shared && openLibrary != null)
+                                // A library open from the rail is its own entry, so no tab shows as chosen beside it.
+                                openLibrary == null
                             item(
                                 selected = selected,
                                 onClick = { router.select(item.tab) },
