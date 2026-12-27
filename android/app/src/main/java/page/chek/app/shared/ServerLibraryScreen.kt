@@ -1,5 +1,11 @@
 package page.chek.app.shared
 
+import page.chek.app.library.CoverCaption
+
+import page.chek.app.library.Metrics
+
+import androidx.compose.foundation.layout.WindowInsets
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,7 +111,9 @@ fun ServerLibraryScreen(route: Routes.ServerLibrary) {
                     },
                     expanded = false,
                     onExpandedChange = {},
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    // The top bar above already keeps clear of the status bar; a second inset left a gap.
+                    windowInsets = WindowInsets(0),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Metrics.margin).padding(bottom = 8.dp),
                 ) {}
             }
         },
@@ -134,32 +142,22 @@ private fun SeriesGrid(accountId: String, client: ChekClient?, series: PagedList
     PagedOverlay(series, accountId, emptyTitle = "No Series", emptyMessage = "There are no series here yet.") {
         ExpressiveRefreshBox(isRefreshing = false, onRefresh = { series.reload() }) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(gridCoverMinWidth(108.dp)),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                // The same grid as the library on this device, so covers are one size across the app.
+                columns = GridCells.Adaptive(gridCoverMinWidth(Metrics.gridMinCover)),
+                contentPadding = PaddingValues(horizontal = Metrics.margin, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
+                verticalArrangement = Arrangement.spacedBy(Metrics.gridRowSpacing),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 itemsIndexed(series.items, key = { _, it -> it.id }) { index, item ->
                     LaunchedEffect(index) { series.loadMore(index) }
                     Column(
-                        Modifier.clip(MaterialTheme.shapes.medium).clickable {
+                        Modifier.clickable {
                             router.push(Routes.Series(accountId, item.id, item.title, item.publicationCount.toInt()))
                         },
                     ) {
                         Cover(item.coverPublicationId?.let { client?.coverUrl(it) }, item.title, client = client)
-                        Text(
-                            item.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                        Text(
-                            countLabel(item.publicationCount.toInt(), areComics = false),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        CoverCaption(item.title, countLabel(item.publicationCount.toInt(), areComics = false), Modifier.padding(top = Metrics.captionSpacing))
                     }
                 }
                 if (series.phase == PagedPhase.LoadingMore) {
