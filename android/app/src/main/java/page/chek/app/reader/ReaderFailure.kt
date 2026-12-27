@@ -26,6 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -60,7 +65,25 @@ fun ReaderFailureView(
     onClose: () -> Unit,
     signedOutOf: String? = null,
     onSignIn: () -> Unit = {},
+    /** Deletes a damaged file on this device from Chek, where trying again can't help and removing it can. */
+    onDelete: (() -> Unit)? = null,
+    title: String = "",
 ) {
+    var confirmingDelete by remember { mutableStateOf(false) }
+    if (confirmingDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmingDelete = false },
+            title = { Text("Delete “$title”?") },
+            text = { Text("Its file and reading position are deleted from this device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmingDelete = false; onDelete() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } },
+        )
+    }
     Column(
         modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
@@ -80,8 +103,12 @@ fun ReaderFailureView(
         Spacer(Modifier.height(8.dp))
         Text(if (signedOutOf != null) "Signed Out of $signedOutOf" else failure.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(
-            // Trying again can't help a server that signed you out; signing in can.
-            if (signedOutOf != null) "Sign in to $signedOutOf to keep reading." else failure.message,
+            when {
+                // Trying again can't help a server that signed you out; signing in can.
+                signedOutOf != null -> "Sign in to $signedOutOf to keep reading."
+                onDelete != null -> "The file may be damaged or of a kind Chek doesn't support. You can delete it from Chek without affecting the original."
+                else -> failure.message
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = LocalContentColor.current.copy(alpha = 0.65f),
             textAlign = TextAlign.Center,
@@ -89,6 +116,13 @@ fun ReaderFailureView(
         if (signedOutOf != null) {
             Spacer(Modifier.height(8.dp))
             Button(onClick = onSignIn, shapes = ButtonDefaults.shapes()) { Text("Sign In") }
+        } else if (onDelete != null) {
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { confirmingDelete = true },
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer),
+            ) { Text("Delete from Chek") }
         } else if (onRetry != null && failure is ReaderFailure.Server) {
             Spacer(Modifier.height(8.dp))
             Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text("Try Again") }
