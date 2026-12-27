@@ -1,6 +1,17 @@
 package page.chek.app.settings
 
 import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import page.chek.app.sources.FollowNotifications
 import androidx.compose.material.icons.outlined.TextFields
 import page.chek.app.reader.readerSettings
 import page.chek.app.reader.AppearanceSheet
@@ -39,6 +50,13 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -76,7 +94,7 @@ import page.chek.app.ui.theme.ColorMode
 import java.io.File
 
 /** App settings: appearance, shared libraries, storage and information about Chek. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen() {
     val app = LocalApp.current
@@ -112,7 +130,7 @@ fun SettingsScreen() {
                             supporting = "Use your wallpaper\u2019s colors instead of Chek\u2019s blue.",
                             onClick = { app.appearance.update { it.copy(phoneColors = !it.phoneColors) } },
                             trailing = {
-                                Switch(
+                                SettingsSwitch(
                                     checked = appearance.phoneColors,
                                     onCheckedChange = { on -> app.appearance.update { it.copy(phoneColors = on) } },
                                 )
@@ -126,7 +144,7 @@ fun SettingsScreen() {
                         enabled = !matching,
                         onClick = { app.appearance.update { it.copy(theme = if (it.theme == AppTheme.ChibiManga) AppTheme.Chek else AppTheme.ChibiManga) } },
                         trailing = {
-                            Switch(
+                            SettingsSwitch(
                                 checked = appearance.theme == AppTheme.ChibiManga,
                                 enabled = !matching,
                                 onCheckedChange = { on -> app.appearance.update { it.copy(theme = if (on) AppTheme.ChibiManga else AppTheme.Chek) } },
@@ -163,10 +181,12 @@ fun SettingsScreen() {
                     icon = Icons.Outlined.VisibilityOff,
                     onClick = { showingHidden = true },
                     // A count only when there's someone to count.
-                    trailing = if (count > 0) ({ Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+                    trailing = if (count > 0) ({ ValueText("$count") }) else null,
                 ) }
             }
             footer("Comments come from each site and are read-only. To report one, use its menu to open it on its site.")
+
+            followingSection()
 
             section("Shared Libraries")
             item {
@@ -188,11 +208,13 @@ fun SettingsScreen() {
             val demo = accounts.firstOrNull { it.isDemo }
             item { SettingsGroup {
                 if (demo != null) {
-                    SettingsRow("Close Sample Library", accent = true, onClick = { scope.launch { app.forgetPerson(demo.id); app.servers.remove(demo.id) } })
+                    SettingsRow("Close Sample Library", icon = Icons.Outlined.Close, accent = true, onClick = { scope.launch { app.forgetPerson(demo.id); app.servers.remove(demo.id) } })
                 } else {
                     SettingsRow(
                         "Try the Sample Library",
+                        icon = Icons.Outlined.AutoAwesome,
                         accent = true,
+                        trailing = if (sampleOpening) ({ LoadingIndicator(Modifier.size(32.dp)) }) else null,
                         enabled = !sampleOpening,
                         onClick = {
                             sampleOpening = true
@@ -219,7 +241,7 @@ fun SettingsScreen() {
 
             section("About")
             item { SettingsGroup {
-                SettingsRow("Version", icon = Icons.Outlined.Info, trailing = { Text(version, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+                SettingsRow("Version", icon = Icons.Outlined.Info, trailing = { ValueText(version) })
                 SettingsRow("chek.page", icon = Icons.Outlined.Language, onClick = { open("https://chek.page") })
                 SettingsRow("Report a Problem", icon = Icons.Outlined.BugReport, onClick = {
                     context.startActivity(Intent(Intent.ACTION_VIEW, ProblemReport.url(version)))
@@ -280,14 +302,14 @@ private fun LazyListScope.storageSection() {
         val current = sizes
         SettingsGroup { if (current != null && current.total == 0L) {
             // One line rather than three zeros over dead buttons.
-            SettingsRow("Nothing stored yet.", enabled = false)
+            SettingsRow("Nothing stored yet.", icon = Icons.Outlined.Storage, enabled = false)
         } else {
-            SettingsRow("Library", icon = Icons.Outlined.Storage, trailing = { Text(format(current?.library), color = MaterialTheme.colorScheme.onSurfaceVariant) })
-            SettingsRow("Downloads", icon = Icons.Outlined.Download, trailing = { Text(format(current?.downloads), color = MaterialTheme.colorScheme.onSurfaceVariant) })
-            SettingsRow("Recently Read and Covers", icon = Icons.Outlined.History, trailing = { Text(format(current?.cache), color = MaterialTheme.colorScheme.onSurfaceVariant) })
+            SettingsRow("Library", icon = Icons.Outlined.Storage, trailing = { ValueText(format(current?.library)) })
+            SettingsRow("Downloads", icon = Icons.Outlined.Download, trailing = { ValueText(format(current?.downloads)) })
+            SettingsRow("Recently Read and Covers", icon = Icons.Outlined.History, trailing = { ValueText(format(current?.cache)) })
             // Each action only while it has something to act on.
             if ((current?.cache ?: 0) > 0) {
-                SettingsRow("Free Up Space", accent = true, enabled = !clearing, onClick = {
+                SettingsRow("Free Up Space", icon = Icons.Outlined.CleaningServices, accent = true, enabled = !clearing, onClick = {
                     clearing = true
                     scope.launch {
                         withContext(Dispatchers.IO) { cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
@@ -298,7 +320,7 @@ private fun LazyListScope.storageSection() {
                 })
             }
             if ((current?.downloads ?: 0) > 0) {
-                SettingsRow("Remove All Downloads", destructive = true, onClick = { confirmingRemoval = true })
+                SettingsRow("Remove All Downloads", icon = Icons.Outlined.DeleteOutline, destructive = true, onClick = { confirmingRemoval = true })
             }
         } }
         if (confirmingRemoval) {
@@ -388,4 +410,71 @@ internal fun GroupTile(content: @Composable () -> Unit) {
     androidx.compose.foundation.layout.Box(
         Modifier.fillMaxWidth().clip(GroupRowShape).background(MaterialTheme.colorScheme.surfaceContainer),
     ) { content() }
+}
+
+/**
+ * Whether new chapters in followed series are announced, which Android
+ * decides, with the way to change it, as iOS's Following section does.
+ */
+private fun LazyListScope.followingSection() {
+    section("Following")
+    item {
+        val context = LocalContext.current
+        val activity = context as? android.app.Activity
+        fun allowed() = !FollowNotifications.needsPermission(context) && NotificationManagerCompat.from(context).areNotificationsEnabled()
+        var on by remember { mutableStateOf(allowed()) }
+        // Back from the system's settings, where it may have changed.
+        LifecycleResumeEffect(Unit) {
+            on = allowed()
+            onPauseOrDispose { }
+        }
+        val openSystemSettings = {
+            context.startActivity(
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            )
+        }
+        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            on = allowed()
+            // Refused for good, so Android shows no prompt any more: its settings are the only way on.
+            if (!granted && activity != null && Build.VERSION.SDK_INT >= 33 &&
+                !activity.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)
+            ) openSystemSettings()
+        }
+        SettingsGroup {
+            SettingsRow(
+                "New Chapter Notifications",
+                icon = if (on) Icons.Outlined.NotificationsActive else Icons.Outlined.Notifications,
+                trailing = { ValueText(if (on) "On" else "Off") },
+            )
+            if (!on && FollowNotifications.needsPermission(context)) {
+                SettingsRow("Turn On Notifications", accent = true, onClick = {
+                    ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                })
+            } else {
+                SettingsRow("Notification Settings", accent = true, onClick = openSystemSettings)
+            }
+        }
+    }
+    footer("Chek checks for new chapters in series you follow a few times a day and notifies you.")
+}
+
+/** A value shown at the end of a row, such as a size or a version, in body type rather than ListItem's small label. */
+@Composable
+internal fun ValueText(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** A settings switch that answers with a light tap, as Android's own Settings switches do. */
+@Composable
+internal fun SettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    val haptics = LocalHapticFeedback.current
+    Switch(
+        checked = checked,
+        enabled = enabled,
+        onCheckedChange = { on ->
+            haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+            onCheckedChange(on)
+        },
+    )
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LoadingIndicator
@@ -89,10 +90,11 @@ internal fun AccountSheet(account: ServerAccount, onDismiss: () -> Unit) {
 
             if (account.isDemo) {
                 SettingsGroup(Modifier.padding(top = 24.dp)) {
-                    SettingsRow("Close Sample Library", accent = true, onClick = {
+                    SettingsRow("Close Sample Library", icon = Icons.Outlined.Close, accent = true, onClick = {
                         scope.launch { app.forgetPerson(account.id); app.servers.remove(account.id); onDismiss() }
                     })
                 }
+                SectionFooter("The sample library stays until you close it.")
             } else {
                 SectionHeader("Account")
                 SettingsGroup { if (signedIn) {
@@ -283,7 +285,7 @@ private fun SiteUpdatesSection(account: ServerAccount) {
         "Update Sites Automatically",
         onClick = { automatic = !automatic; scope.launch { app.siteUpdates.setAutomatic(account.id, automatic) } },
         trailing = {
-            Switch(checked = automatic, onCheckedChange = { on -> automatic = on; scope.launch { app.siteUpdates.setAutomatic(account.id, on) } })
+            SettingsSwitch(checked = automatic, onCheckedChange = { on -> automatic = on; scope.launch { app.siteUpdates.setAutomatic(account.id, on) } })
         },
     )
     when {
