@@ -128,7 +128,8 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     }
     val chapter = (item.content as? ReadingContent.SourceChapter)?.chapter
     val end = neighbors?.let { ChapterEnd(it.next, it.isChapters) }
-        ?.takeIf { it.next != null || it.isChapters }
+        // In a series, as on iOS, the last one says so rather than stopping dead.
+        ?.takeIf { it.next != null || it.isChapters || item.series != null }
 
     ReaderColors(dark = theme == ResolvedTheme.Dark) {
     Box(Modifier.fillMaxSize().background(theme.background)) {
@@ -302,6 +303,8 @@ private fun SystemBars(visible: Boolean, lightContent: Boolean) {
         val wasLight = controller.isAppearanceLightStatusBars
         controller.isAppearanceLightStatusBars = !lightContent
         controller.isAppearanceLightNavigationBars = !lightContent
+        // The system's contrast scrim drew a band of another color under the bottom bar.
+        if (android.os.Build.VERSION.SDK_INT >= 29) activity.window.isNavigationBarContrastEnforced = false
         onDispose {
             controller.isAppearanceLightStatusBars = wasLight
             controller.isAppearanceLightNavigationBars = wasLight

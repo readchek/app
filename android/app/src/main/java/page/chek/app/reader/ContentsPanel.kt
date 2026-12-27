@@ -1,5 +1,8 @@
 package page.chek.app.reader
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -151,39 +154,52 @@ private fun BookContents(session: ReaderSession, onDismiss: () -> Unit) {
 private fun PageGrid(session: ReaderSession, count: Int, pages: List<Any>?, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val current = (session.location?.position ?: 1) - 1
+    // Opens on the page you're on, not the first, in a long book.
+    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = (current - 4).coerceAtLeast(0))
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(88.dp),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 16.dp),
         modifier = Modifier.fillMaxWidth().height(520.dp),
     ) {
         itemsIndexed(List(count) { it }) { index, _ ->
             val shape = MaterialTheme.shapes.small
-            Box(
+            val isCurrent = index == current
+            // The number goes under the page rather than on it, so nothing
+            // sits over the art, and it reads on a white page too.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .padding(6.dp)
-                    .aspectRatio(2f / 3f)
-                    .clip(shape)
-                    .then(if (index == current) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-                    .clickable {
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable(onClickLabel = "Go to page ${index + 1}") {
                         session.navigator?.goToPage(index)
                         onDismiss()
-                    },
-                contentAlignment = Alignment.BottomCenter,
+                    }
+                    .padding(6.dp),
             ) {
-                if (pages != null) {
-                    AsyncImage(
-                        model = pages[index],
-                        imageLoader = app.readerImages,
-                        contentDescription = "Page ${index + 1}",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize(),
-                    )
+                Box(
+                    modifier = Modifier
+                        .aspectRatio(2f / 3f)
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .then(if (isCurrent) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
+                ) {
+                    if (pages != null) {
+                        AsyncImage(
+                            model = pages[index],
+                            imageLoader = app.readerImages,
+                            contentDescription = "Page ${index + 1}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
                 }
                 Text(
                     "${index + 1}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (pages != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(4.dp).align(if (pages != null) Alignment.BottomCenter else Alignment.Center),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else null,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }
