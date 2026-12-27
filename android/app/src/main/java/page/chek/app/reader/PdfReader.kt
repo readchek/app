@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.reader
 
 import android.graphics.Bitmap
@@ -9,7 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -151,7 +153,7 @@ fun PdfReader(
                 if (shown != null) {
                     Image(shown.asImageBitmap(), contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 } else {
-                    CircularProgressIndicator(strokeWidth = 2.dp, color = Color.Gray.copy(alpha = 0.5f))
+                    LoadingIndicator(color = Color.Gray.copy(alpha = 0.5f))
                 }
             }
         }

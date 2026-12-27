@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.reader
 
 import androidx.compose.animation.AnimatedVisibility
@@ -14,9 +16,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -48,30 +51,19 @@ fun ReaderSignInPrompt(session: ReaderSession, onSignIn: (accountId: String) -> 
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 2.dp,
+            // A standard snackbar, held until signed in, above the bottom bar.
+            Snackbar(
+                action = {
+                    TextButton(onClick = { account?.let { onSignIn(it.id) } }, shapes = ButtonDefaults.shapes()) { Text("Sign In") }
+                },
                 modifier = Modifier
                     .navigationBarsPadding()
                     .padding(start = 16.dp, end = 16.dp, bottom = 112.dp)
-                    .widthIn(max = 420.dp)
-                    .fillMaxWidth(),
+                    .widthIn(max = 480.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Signed Out of ${account?.name.orEmpty()}", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Sign in to keep reading.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Button(onClick = { account?.let { onSignIn(it.id) } }) { Text("Sign In") }
+                Column {
+                    Text("Signed Out of ${account?.name.orEmpty()}", style = MaterialTheme.typography.titleSmall)
+                    Text("Sign in to keep reading.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

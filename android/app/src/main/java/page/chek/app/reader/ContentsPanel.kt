@@ -22,9 +22,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -61,16 +58,12 @@ fun ContentsSheet(
         )
         session.rights?.let { RightsSection(it) }
         if (chapters.isNotEmpty()) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-                listOf(false, true).forEachIndexed { index, chaptersTab ->
-                    SegmentedButton(
-                        selected = showsChapters == chaptersTab,
-                        onClick = { showsChapters = chaptersTab },
-                        shape = SegmentedButtonDefaults.itemShape(index, 2),
-                        label = { Text(if (chaptersTab) "Chapters" else "This Chapter") },
-                    )
-                }
-            }
+            ConnectedChoices(
+                options = listOf(false, true),
+                selected = showsChapters,
+                label = { if (it) "Chapters" else "This Chapter" },
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            ) { showsChapters = it }
         }
         if (showsChapters) {
             ChaptersList(session, chapters, onOpenChapter)
@@ -110,8 +103,8 @@ private fun ChaptersList(session: ReaderSession, chapters: List<ReadingItem>, on
                         },
                     )
                 },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable(enabled = !isCurrent) { onOpen(chapter) },
+                colors = currentColors(isCurrent),
+                modifier = Modifier.currentRow().clickable(enabled = !isCurrent) { onOpen(chapter) },
             )
         }
     }
@@ -141,13 +134,14 @@ private fun BookContents(session: ReaderSession, onDismiss: () -> Unit) {
                         color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified,
                     )
                 },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                colors = currentColors(isCurrent),
                 modifier = Modifier
+                    .padding(start = (entry.depth * 16).dp)
+                    .currentRow()
                     .clickable {
                         session.navigator?.goToHref(entry.href)
                         onDismiss()
-                    }
-                    .padding(start = (entry.depth * 16).dp),
+                    },
             )
         }
     }
@@ -163,7 +157,7 @@ private fun PageGrid(session: ReaderSession, count: Int, pages: List<Any>?, onDi
         modifier = Modifier.fillMaxWidth().height(520.dp),
     ) {
         itemsIndexed(List(count) { it }) { index, _ ->
-            val shape = RoundedCornerShape(4.dp)
+            val shape = MaterialTheme.shapes.small
             Box(
                 modifier = Modifier
                     .padding(6.dp)
@@ -195,3 +189,11 @@ private fun PageGrid(session: ReaderSession, count: Int, pages: List<Any>?, onDi
         }
     }
 }
+
+/** Rows sit in a pill, and the open one fills it, like a navigation drawer's active item. */
+private fun Modifier.currentRow() = padding(horizontal = 12.dp).clip(RoundedCornerShape(28.dp))
+
+@Composable
+private fun currentColors(isCurrent: Boolean) = ListItemDefaults.colors(
+    containerColor = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+)

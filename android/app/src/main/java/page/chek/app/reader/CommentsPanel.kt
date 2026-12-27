@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package page.chek.app.reader
 
 import android.text.format.DateUtils
@@ -27,7 +29,7 @@ import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -179,7 +181,7 @@ private fun CommentList(comments: ChapterComments) {
         item(key = "more") {
             when {
                 comments.phase == ChapterComments.Phase.LoadingMore -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    LoadingIndicator(Modifier.size(40.dp))
                 }
                 comments.moreFailed -> TextButton(onClick = { scope.launch { comments.loadMore() } }, modifier = Modifier.padding(horizontal = 12.dp)) {
                     Text("Couldn't load more. Try Again")
@@ -212,7 +214,7 @@ private fun CommentThread(comment: Comment, comments: ChapterComments) {
         if (!isHidden && replies != null) {
             Column(Modifier.padding(start = 42.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (replies) {
-                    ChapterComments.Replies.Loading -> CircularProgressIndicator(Modifier.padding(start = 24.dp).size(20.dp), strokeWidth = 2.dp)
+                    ChapterComments.Replies.Loading -> LoadingIndicator(Modifier.padding(start = 20.dp).size(32.dp))
                     ChapterComments.Replies.Failed -> TextButton(onClick = { scope.launch { comments.loadReplies(comment) } }, modifier = Modifier.padding(start = 12.dp)) {
                         Text("Couldn't load the replies. Try Again")
                     }
@@ -388,14 +390,14 @@ private fun CommentMenu(comment: Comment, comments: ChapterComments) {
 private fun Avatar(comment: Comment, client: ChekClient?) {
     val path = comment.author.avatarUrl
     Box(
-        Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             comment.author.name.take(1).uppercase(),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
         if (path != null && client != null) {
             AsyncImage(

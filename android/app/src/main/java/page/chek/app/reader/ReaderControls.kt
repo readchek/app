@@ -1,3 +1,8 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
+
 package page.chek.app.reader
 
 import androidx.compose.foundation.clickable
@@ -8,7 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -17,8 +24,12 @@ import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Badge
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +44,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,32 +67,45 @@ fun ReaderTopBar(
     onContents: () -> Unit,
     onAppearance: () -> Unit,
 ) {
-    Surface(color = chrome.background, contentColor = chrome.foreground) {
-        Row(
-            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close") }
+    val iconColors = IconButtonDefaults.iconButtonColors(contentColor = chrome.foreground)
+    CenterAlignedTopAppBar(
+        navigationIcon = {
+            IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes(), colors = iconColors) {
+                Icon(Icons.Outlined.Close, contentDescription = "Close")
+            }
+        },
+        title = {
             Column(
-                modifier = Modifier.weight(1f).clickable(onClickLabel = "Contents", onClick = onContents).padding(vertical = 4.dp),
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable(onClickLabel = "Contents", onClick = onContents)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle != null) {
                     Text(
                         subtitle,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = chrome.foreground.copy(alpha = 0.6f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            IconButton(onClick = onAppearance) {
+        },
+        actions = {
+            IconButton(onClick = onAppearance, shapes = IconButtonDefaults.shapes(), colors = iconColors) {
                 Icon(if (isBook) Icons.Outlined.TextFields else Icons.Outlined.Tune, contentDescription = "Appearance")
             }
-        }
-    }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = chrome.background,
+            titleContentColor = chrome.foreground,
+            navigationIconContentColor = chrome.foreground,
+            actionIconContentColor = chrome.foreground,
+        ),
+    )
 }
 
 /** The position slider between the previous and next chapter, and comments at the end. */
@@ -131,17 +158,45 @@ fun ReaderBottomBar(
                 )
                 NeighborButton(neighbors.next, previous = false, isChapters = neighbors.isChapters, onOpen = onOpen)
                 if (showsComments) {
-                    IconButton(onClick = onComments) {
-                        BadgedBox(badge = { if ((commentCount ?: 0) > 0) Badge { Text("$commentCount") } }) {
-                            Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = commentsLabel(commentCount))
-                        }
-                    }
+                    CommentsButton(commentCount, chrome, onComments)
                 } else {
                     Spacer(Modifier.width(4.dp))
                 }
             }
         }
     }
+}
+
+/**
+ * The comments bubble with its count, always in the bar while it shows,
+ * so what others said is one tap away. A quiet tonal pill in the page's
+ * own colors rather than a badge.
+ */
+@Composable
+private fun CommentsButton(count: Int?, chrome: ReaderChrome, onClick: () -> Unit) {
+    val hasCount = (count ?: 0) > 0
+    FilledTonalButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = chrome.foreground.copy(alpha = 0.08f),
+            contentColor = chrome.foreground,
+        ),
+        contentPadding = if (hasCount) PaddingValues(start = 12.dp, end = 14.dp) else PaddingValues(horizontal = 12.dp),
+        modifier = Modifier.heightIn(min = 40.dp).semantics(mergeDescendants = true) { contentDescription = commentsLabel(count) },
+    ) {
+        Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(20.dp))
+        if (hasCount) {
+            Spacer(Modifier.width(6.dp))
+            Text(compactCount(count ?: 0), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+private fun compactCount(count: Int): String = when {
+    count < 1000 -> "$count"
+    count < 10_000 -> "%.1fk".format(count / 1000.0).replace(".0k", "k")
+    else -> "${count / 1000}k"
 }
 
 @Composable
@@ -152,7 +207,15 @@ private fun NeighborButton(item: ReadingItem?, previous: Boolean, isChapters: Bo
         previous -> "Previous in Series"
         else -> "Next in Series"
     }
-    IconButton(onClick = { item?.let(onOpen) }, enabled = item != null) {
+    IconButton(
+        onClick = { item?.let(onOpen) },
+        enabled = item != null,
+        shapes = IconButtonDefaults.shapes(),
+        colors = IconButtonDefaults.iconButtonColors(
+            contentColor = LocalContentColor.current,
+            disabledContentColor = LocalContentColor.current.copy(alpha = 0.3f),
+        ),
+    ) {
         Icon(if (previous) Icons.Outlined.SkipPrevious else Icons.Outlined.SkipNext, contentDescription = description)
     }
 }
