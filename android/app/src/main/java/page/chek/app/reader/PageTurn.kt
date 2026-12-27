@@ -11,14 +11,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -68,76 +71,113 @@ fun pageTurnFling(pager: PagerState, turn: ReaderSettings.PageTurn): TargetedFli
         PagerDefaults.flingBehavior(state = pager)
     }
 
-/** The turn's x positions, measured from the edge the page turns from. */
-private class Geometry(val width: Float, val reversed: Boolean) {
-    fun x(v: Float) = if (reversed) width - v else v
-    fun start(a: Float, b: Float) = min(x(a), x(b))
-    fun end(a: Float, b: Float) = max(x(a), x(b))
+/**
+ * Where the fold is a fraction [turned] of the way through: a line leaning
+ * so the bottom corner leads, as a page lifted by its corner does. It starts
+ * just past the edge the page turns from and ends just past the other.
+ */
+private class Fold(val width: Float, val height: Float, turned: Float, val reversed: Boolean) {
+    private val lean = height * 0.22f
+    private val bottomX = width - turned * (width + lean)
+    private fun x(v: Float) = if (reversed) width - v else v
+
+    /** The fold's ends, top then bottom, on screen. */
+    val top = Offset(x(bottomX + lean), 0f)
+    val bottom = Offset(x(bottomX), height)
+    private val corners = listOf(Offset(x(width), 0f), Offset(x(width), height))
+
+    /** A unit step across the fold, toward the page's free edge. */
+    val across: Offset
+    init {
+        val dx = bottom.x - top.x
+        val dy = bottom.y - top.y
+        val length = kotlin.math.sqrt(dx * dx + dy * dy)
+        var n = Offset(-dy / length, dx / length)
+        // Toward the edge the page turns from. Not toward a corner, which early on can be short of a fold that leans past it.
+        if ((n.x < 0f) != reversed) n = Offset(-n.x, -n.y)
+        across = n
+    }
+
+    /** The fold's angle on screen, in degrees, for mirroring the page over it. */
+    val degrees = Math.toDegrees(kotlin.math.atan2((bottom.y - top.y).toDouble(), (bottom.x - top.x).toDouble())).toFloat()
+
+    /** How far the page reaches past the fold, which is how wide the flap is. */
+    val reach = corners.maxOf { (it - top).dot(across) }
+
+    private fun mirrored(p: Offset): Offset = p - across * (2f * (p - top).dot(across))
+
+    /** The part of the page past the fold, which has lifted off. */
+    val past = Path().apply { moveTo(top.x, top.y); lineTo(corners[0].x, 0f); lineTo(corners[1].x, height); lineTo(bottom.x, bottom.y); close() }
+
+    /** The page short of the fold, still lying flat. */
+    val short = Path().apply { moveTo(top.x, top.y); lineTo(x(0f), 0f); lineTo(x(0f), height); lineTo(bottom.x, bottom.y); close() }
+
+    /** The lifted part laid over, back up. */
+    val flap = Path().apply {
+        val a = mirrored(corners[0])
+        val b = mirrored(corners[1])
+        moveTo(top.x, top.y); lineTo(a.x, a.y); lineTo(b.x, b.y); lineTo(bottom.x, bottom.y); close()
+    }
+
+    fun gradient(vararg stops: Pair<Float, Color>, from: Float, to: Float) = Brush.linearGradient(
+        *stops,
+        start = top + across * from,
+        end = top + across * to,
+    )
 }
+
+private fun Offset.dot(o: Offset) = x * o.x + y * o.y
 
 /** The page being uncovered: only past the fold, with the flap's shadow along it. */
 private fun ContentDrawScope.drawUnderneath(turned: Float, reversed: Boolean) {
-    val g = Geometry(size.width, reversed)
-    val fold = size.width * (1f - turned)
-    clipRect(left = g.start(fold, size.width), right = g.end(fold, size.width)) {
+    val fold = Fold(size.width, size.height, turned, reversed)
+    clipPath(fold.past) {
         this@drawUnderneath.drawContent()
         // Deepest midway, when the flap stands highest off the page.
         val lift = sin(PI * turned).toFloat()
-        val reach = size.width * 0.16f * lift + 1f
+        val reach = size.width * 0.18f * lift + 1f
         drawRect(
-            Brush.horizontalGradient(
-                0f to Color.Black.copy(alpha = 0.42f * lift),
-                0.35f to Color.Black.copy(alpha = 0.16f * lift),
+            fold.gradient(
+                0f to Color.Black.copy(alpha = 0.45f * lift),
+                0.3f to Color.Black.copy(alpha = 0.18f * lift),
                 1f to Color.Transparent,
-                startX = g.x(fold),
-                endX = g.x(fold + reach),
+                from = 0f, to = reach,
             ),
         )
     }
 }
 
-/** The page turning away: its front up to the flap's edge, then its back up to the fold. */
+/** The page turning away: its front where it still lies flat, then its back laid over it. */
 private fun ContentDrawScope.drawTurning(turned: Float, reversed: Boolean, paper: Color) {
-    val w = size.width
-    val g = Geometry(w, reversed)
-    val fold = w * (1f - turned)
-    val edge = 2f * fold - w
-    val lift = sin(PI * turned).toFloat()
-    if (edge > 0f) {
-        clipRect(left = g.start(0f, edge), right = g.end(0f, edge)) {
-            this@drawTurning.drawContent()
-            // The flap's own shadow, falling on the front just past its edge.
-            val reach = w * 0.05f * lift + 1f
-            drawRect(
-                Brush.horizontalGradient(
-                    0f to Color.Black.copy(alpha = 0.22f * lift),
-                    1f to Color.Transparent,
-                    startX = g.x(edge),
-                    endX = g.x(edge - reach),
-                ),
-            )
-        }
+    val fold = Fold(size.width, size.height, turned, reversed)
+    val front = Path().apply { op(fold.short, fold.flap, PathOperation.Difference) }
+    clipPath(front) {
+        this@drawTurning.drawContent()
     }
-    val flapStart = max(edge, 0f)
-    clipRect(left = g.start(flapStart, fold), right = g.end(flapStart, fold)) {
+    val flap = Path().apply { op(fold.flap, fold.short, PathOperation.Intersect) }
+    clipPath(flap) {
         drawRect(paper)
-        // The part past the fold, mirrored onto the flap, as the back of the
+        // The part past the fold, mirrored over it, as the back of the
         // sheet with the front's ink showing faintly through.
-        scale(scaleX = -1f, scaleY = 1f, pivot = Offset(g.x(fold), size.height / 2f)) {
+        withTransform({
+            translate(fold.top.x, fold.top.y)
+            rotate(fold.degrees, pivot = Offset.Zero)
+            scale(1f, -1f, pivot = Offset.Zero)
+            rotate(-fold.degrees, pivot = Offset.Zero)
+            translate(-fold.top.x, -fold.top.y)
+        }) {
             this@drawTurning.drawContent()
         }
         drawRect(paper.copy(alpha = 0.84f))
         // The bend: darker in the crease, a soft highlight where it rounds, then flat to the edge.
         drawRect(
-            Brush.horizontalGradient(
-                0f to Color.Black.copy(alpha = 0.26f),
-                0.08f to Color.Black.copy(alpha = 0.10f),
-                0.22f to Color.White.copy(alpha = 0.18f),
+            fold.gradient(
+                0f to Color.Black.copy(alpha = 0.28f),
+                0.06f to Color.Black.copy(alpha = 0.10f),
+                0.2f to Color.White.copy(alpha = 0.22f),
                 0.45f to Color.Transparent,
-                0.92f to Color.Black.copy(alpha = 0.04f),
-                1f to Color.Black.copy(alpha = 0.10f),
-                startX = g.x(fold),
-                endX = g.x(edge),
+                1f to Color.Black.copy(alpha = 0.05f),
+                from = 0f, to = -fold.reach,
             ),
         )
     }
