@@ -118,7 +118,7 @@ private fun BookContents(session: ReaderSession, onDismiss: () -> Unit) {
     val entries = session.toc
     if (entries.isEmpty()) {
         Text(
-            "This book has no contents.",
+            "This book doesn't have a table of contents.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(24.dp),
@@ -126,7 +126,9 @@ private fun BookContents(session: ReaderSession, onDismiss: () -> Unit) {
         return
     }
     val current = session.location?.chapter
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+    // Opens on the chapter you're in, as on iOS, not at the top of a long list.
+    val start = remember(entries) { entries.indexOfFirst { it.title == current }.coerceAtLeast(0) }
+    LazyColumn(state = rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0)), contentPadding = PaddingValues(bottom = 16.dp)) {
         itemsIndexed(entries) { _, entry ->
             val isCurrent = entry.title == current
             ListItem(
@@ -184,7 +186,15 @@ private fun PageGrid(session: ReaderSession, count: Int, pages: List<Any>?, onDi
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .then(if (isCurrent) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier),
                 ) {
-                    if (pages != null) {
+                    if (pages == null) {
+                        // A PDF's pages aren't drawn this small, so its number stands in for it.
+                        Text(
+                            "${index + 1}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    } else {
                         AsyncImage(
                             model = pages[index],
                             imageLoader = app.readerImages,
@@ -194,7 +204,7 @@ private fun PageGrid(session: ReaderSession, count: Int, pages: List<Any>?, onDi
                         )
                     }
                 }
-                Text(
+                if (pages != null) Text(
                     "${index + 1}",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (isCurrent) FontWeight.SemiBold else null,
