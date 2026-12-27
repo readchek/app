@@ -1,5 +1,14 @@
 package page.chek.app.shared
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.IconButton
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -271,23 +280,33 @@ private fun CredentialFields(
     onGo: () -> Unit,
     userFocus: FocusRequester = remember { FocusRequester() },
 ) {
+    var showsPassword by rememberSaveable { mutableStateOf(false) }
     OutlinedTextField(
         user, onUser,
         label = { Text("User Name") },
         singleLine = true,
         isError = failure?.title == FormFailure.ALREADY_ADDED,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-        modifier = Modifier.fillMaxWidth().focusRequester(userFocus),
+        // Marked for autofill, so a password manager offers the saved account.
+        modifier = Modifier.fillMaxWidth().focusRequester(userFocus).semantics { contentType = ContentType.Username },
     )
     OutlinedTextField(
         password, onPassword,
         label = { Text("Password") },
         singleLine = true,
         isError = failure?.title == FormFailure.INCORRECT,
-        visualTransformation = PasswordVisualTransformation(),
+        visualTransformation = if (showsPassword) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { showsPassword = !showsPassword }) {
+                Icon(
+                    if (showsPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    contentDescription = if (showsPassword) "Hide Password" else "Show Password",
+                )
+            }
+        },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
         keyboardActions = KeyboardActions(onGo = { onGo() }),
-        modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
+        modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus).semantics { contentType = ContentType.Password },
     )
 }
 
