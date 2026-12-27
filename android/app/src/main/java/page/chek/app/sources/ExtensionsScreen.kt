@@ -2,6 +2,12 @@
 
 package page.chek.app.sources
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import page.chek.app.settings.SettingsSwitch
+import page.chek.app.shared.readableWidth
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -170,7 +176,7 @@ class ExtensionsModel(private val app: AppContainer, val account: String) {
         try {
             operation()
         } catch (e: Exception) {
-            failure = describe(e.asChekError())
+            failure = describeChange(e.asChekError())
         } finally {
             changing = changing - id
         }
@@ -221,6 +227,20 @@ class ExtensionsModel(private val app: AppContainer, val account: String) {
             failure = describe(e.asChekError())
         }
         load()
+    }
+
+    /** Why adding, updating or removing a site didn't work, as iOS words it. */
+    private fun describeChange(error: ChekError): Failure {
+        val server = error as? ChekError.Server
+        return when {
+            server?.status == 403 && server.code == "demo_account" -> Failure("Sites Can't Be Added to the Sample Library", null)
+            server?.status == 403 -> Failure("Site Turned Off", null)
+            server?.status == 422 && server.code?.startsWith("repository_") == true ->
+                Failure("Repository Refused the Download", "Check its sign-in details under Repositories.")
+            // A bad download and a bad answer from the repository look the same from here: not now, maybe later.
+            server?.status == 422 || server?.status == 502 -> Failure("Couldn't Add Site", "Try again later.")
+            else -> Failure(error.title, error.recovery)
+        }
     }
 
     private fun describe(error: ChekError): Failure {
@@ -328,7 +348,7 @@ private fun ExtensionsList(
     val pending = app.siteUpdates.pending.collectAsState().value[model.account] ?: 0
     var automatic by remember { mutableStateOf(app.siteUpdates.isAutomatic(model.account)) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.readableWidth().fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         if (isChecking) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp).groupedRow(0, 1)) {
@@ -438,7 +458,7 @@ private fun ExtensionsList(
                     },
                     headlineContent = { Text("Update Sites Automatically") },
                     trailingContent = {
-                        Switch(checked = automatic, onCheckedChange = {
+                        SettingsSwitch(checked = automatic, onCheckedChange = {
                             automatic = it
                             scope.launch { app.siteUpdates.setAutomatic(model.account, it); model.load() }
                         })
@@ -482,7 +502,7 @@ private fun LazyListScope.repositories(content: ExtensionsContent, model: Extens
                 headlineContent = { Text("Anyone Can Add Repositories") },
                 supportingContent = { Text("Lets everyone with access to this library add repositories that only they can see.") },
                 trailingContent = {
-                    Switch(checked = settings.allowAnyRepository, onCheckedChange = { scope.launch { model.setAllowAnyRepository(it) } })
+                    SettingsSwitch(checked = settings.allowAnyRepository, onCheckedChange = { scope.launch { model.setAllowAnyRepository(it) } })
                 },
             )
         }
@@ -670,9 +690,15 @@ private fun InstalledRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val canUpdate = listing != null && listing.isSupported && listing.version != site.version
+    val haptics = LocalHapticFeedback.current
     ListItem(
         colors = groupedItemColors(),
-        modifier = modifier.clickable(onClick = onOpen),
+        // A long press offers Remove, as iOS's context menu does.
+        modifier = modifier.combinedClickable(
+            onClick = onOpen,
+            onLongClickLabel = if (canChange) "More" else null,
+            onLongClick = if (canChange && !isChanging) ({ haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }) else null,
+        ),
         headlineContent = { Text(site.name) },
         supportingContent = { Text(listing?.let { details(it, site) } ?: "Version ${site.version}", maxLines = 2) },
         trailingContent = {

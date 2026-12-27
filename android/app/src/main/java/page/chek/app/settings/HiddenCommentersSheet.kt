@@ -1,5 +1,7 @@
 package page.chek.app.settings
 
+import androidx.compose.material.icons.outlined.PersonOff
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +36,7 @@ internal fun HiddenCommentersSheet(onDismiss: () -> Unit) {
             if (sites.isEmpty()) {
                 EmptyState(
                     title = "Nobody Hidden",
-                    message = "Nobody is hidden. Hide someone from a comment's menu, and they're listed here.",
+                    message = "Hide someone from a comment's menu, and they're listed here.",
                     icon = Icons.Outlined.VisibilityOff,
                     modifier = Modifier.padding(vertical = 32.dp),
                 )
@@ -43,7 +45,7 @@ internal fun HiddenCommentersSheet(onDismiss: () -> Unit) {
                     SectionHeader(site)
                     SettingsGroup {
                         sites.getValue(site).sorted().forEach { name ->
-                            SettingsRow(name, trailing = {
+                            SettingsRow(name, icon = Icons.Outlined.PersonOff, trailing = {
                                 TextButton(onClick = { app.hiddenCommenters.setHidden(false, name, site) }) { Text("Show") }
                             })
                         }

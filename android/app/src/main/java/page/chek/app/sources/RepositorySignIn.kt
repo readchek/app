@@ -1,5 +1,10 @@
 package page.chek.app.sources
 
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,22 +108,31 @@ data class RepositorySignIn(
 }
 
 /** The fields of a private repository's sign-in, under a "Private Repository" label. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun RepositorySignInFields(signIn: RepositorySignIn, onChange: (RepositorySignIn) -> Unit, enabled: Boolean) {
     var menu by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Private Repository", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box {
-            OutlinedButton(onClick = { menu = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Text("Sign In With: ${signIn.kind.label}", modifier = Modifier.weight(1f))
-                Icon(Icons.Outlined.ArrowDropDown, null)
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        // Android's exposed dropdown: a read-only field that opens its choices.
+        ExposedDropdownMenuBox(expanded = menu, onExpandedChange = { if (enabled) menu = it }) {
+            OutlinedTextField(
+                value = signIn.kind.label,
+                onValueChange = {},
+                readOnly = true,
+                enabled = enabled,
+                singleLine = true,
+                label = { Text("Sign In With") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menu) },
+                modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
+            )
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.exposedDropdownSize()) {
                 RepositorySignIn.Kind.entries.forEach { kind ->
                     DropdownMenuItem(
                         text = { Text(kind.label) },
-                        trailingIcon = { if (signIn.kind == kind) Icon(Icons.Outlined.CheckCircle, null) },
+                        trailingIcon = { if (signIn.kind == kind) Icon(Icons.Outlined.Check, null) },
                         onClick = { menu = false; onChange(signIn.copy(kind = kind)) },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                     )
                 }
             }

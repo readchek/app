@@ -1,5 +1,7 @@
 package page.chek.app.sources
 
+import androidx.compose.ui.draw.clip
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -141,7 +143,7 @@ fun SiteShelves(modifier: Modifier = Modifier) {
                         SeriesCell(
                             series,
                             client,
-                            Modifier.width(Metrics.shelfCoverWidth).clickable {
+                            Modifier.width(Metrics.shelfCoverWidth).clip(MaterialTheme.shapes.small).clickable {
                                 router.push(Routes.SourceSeries(shelf.account, shelf.source.id, series.id, series.title))
                             },
                         )
