@@ -2,7 +2,6 @@
 
 package page.chek.app.reader
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +51,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -292,8 +293,10 @@ private fun CommentRow(comment: Comment, comments: ChapterComments, isHidden: Bo
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 comment.score?.let {
+                    Row(Modifier.clearAndSetSemantics { contentDescription = "Score $it" }, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.ArrowDropUp, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                     Text("$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Spacer(Modifier.width(8.dp))
                 }
                 extra()
@@ -317,12 +320,32 @@ private fun header(comment: Comment): AnnotatedString {
 /** When it was written, and that it was edited since. */
 private fun whenText(comment: Comment): String? {
     val parts = buildList {
-        comment.publishedAt?.let {
-            add(DateUtils.getRelativeTimeSpanString(it.toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString())
-        }
+        comment.publishedAt?.let { add(narrowAgo(it)) }
         if (comment.edited) add("Edited")
     }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+/**
+ * How long ago, as "5m ago" or "3mo ago", the way iOS writes a comment's age:
+ * numeric and narrow at every distance, where the platform's own relative
+ * text turns into a date after a week.
+ */
+private fun narrowAgo(time: java.time.Instant): String {
+    val seconds = (System.currentTimeMillis() - time.toEpochMilli()) / 1000
+    val minutes = seconds / 60
+    val hours = minutes / 60
+    val days = hours / 24
+    return when {
+        seconds < 0 -> "now"
+        minutes < 1 -> "${seconds}s ago"
+        hours < 1 -> "${minutes}m ago"
+        days < 1 -> "${hours}h ago"
+        days < 7 -> "${days}d ago"
+        days < 30 -> "${days / 7}w ago"
+        days < 365 -> "${days / 30}mo ago"
+        else -> "${days / 365}y ago"
+    }
 }
 
 /** The runs as one styled text. A covered spoiler shows only "Spoiler" until it's tapped. */
