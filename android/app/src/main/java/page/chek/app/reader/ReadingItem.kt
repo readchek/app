@@ -1,5 +1,6 @@
 package page.chek.app.reader
 
+import kotlinx.serialization.Serializable
 import page.chek.app.data.api.Locator
 import page.chek.app.data.api.PublicationKind
 import java.io.File
@@ -23,7 +24,11 @@ sealed interface PublicationRef {
     }
 }
 
-/** A chapter from a site, read through a server's extension. */
+/**
+ * A chapter from a site, read through a server's extension. Kept beside its
+ * saved place too, so Home can show and reopen it as iOS's SourceReadingState does.
+ */
+@Serializable
 data class SourceChapterRef(
     val serverId: String,
     val source: String,
@@ -71,6 +76,8 @@ data class ReadingItem(
     val series: String? = null,
     /** Series-wide key, so settings like reading direction carry across chapters. */
     val seriesKey: String? = null,
+    /** The site chapter this is, also when a downloaded copy is read in its place. */
+    val chapter: SourceChapterRef? = (content as? ReadingContent.SourceChapter)?.chapter,
 ) {
     val settingsKey: String get() = seriesKey ?: ref.storageKey
 }

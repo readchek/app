@@ -289,6 +289,8 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     onComments = { sheet = ReaderSheet.Comments },
                     scrubChapter = session.scrubChapter,
                     onScrubbing = { fraction -> if (isBook) session.navigator?.chapterAt(fraction) },
+                    rightToLeft = ((session.phase as? ReaderPhase.Ready)?.content as? OpenedContent.Comic)
+                        ?.let { settings.isRightToLeft(it.rightToLeft) && settings.readingMode != ReaderSettings.ReadingMode.Webtoon } == true,
                 )
             }
         }

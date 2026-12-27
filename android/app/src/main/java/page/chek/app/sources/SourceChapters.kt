@@ -45,6 +45,7 @@ fun AppContainer.readingItem(ref: SourceChapterRef): ReadingItem {
         startLocator = saved?.takeIf { it.href.isNotEmpty() },
         series = ref.seriesTitle,
         seriesKey = "source/${ref.serverId}/${ref.source}/${ref.seriesId}",
+        chapter = ref,
     )
 }
 

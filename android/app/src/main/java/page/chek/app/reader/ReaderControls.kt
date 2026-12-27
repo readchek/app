@@ -36,6 +36,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -124,6 +136,8 @@ fun ReaderBottomBar(
     scrubChapter: String? = null,
     onScrubbing: (Double) -> Unit = {},
     inSeries: Boolean = true,
+    /** Whether pages turn right to left, as in manga. */
+    rightToLeft: Boolean = false,
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     // One page has nowhere to slide to.
@@ -148,35 +162,52 @@ fun ReaderBottomBar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                // Outside a series there's nothing either side, and two
-                // buttons that never work read as broken.
-                if (inSeries) {
-                    NeighborButton(neighbors.previous, previous = true, isChapters = neighbors.isChapters, onOpen = onOpen)
-                } else {
-                    Spacer(Modifier.width(12.dp))
-                }
-                val count = location?.count ?: 1
-                val value = scrub ?: when {
-                    location == null -> 0f
-                    !location.scrubsPages || count <= 1 -> location.progression.toFloat()
-                    else -> (location.position - 1).toFloat() / (count - 1)
-                }
-                if (hasSlider) Slider(
-                    value = value.coerceIn(0f, 1f),
-                    onValueChange = {
-                        scrub = it
-                        onScrubbing(it.toDouble())
-                    },
-                    onValueChangeFinished = {
-                        scrub?.let { onScrub(it.toDouble()) }
-                        scrub = null
-                    },
-                    enabled = location != null,
-                    colors = SliderDefaults.colors(inactiveTrackColor = chrome.foreground.copy(alpha = 0.15f)),
-                    modifier = Modifier.weight(1f),
-                ) else Spacer(Modifier.weight(1f))
-                if (inSeries) {
-                    NeighborButton(neighbors.next, previous = false, isChapters = neighbors.isChapters, onOpen = onOpen)
+                // A manga's slider runs the way its pages turn, as its chapter buttons do, so
+                // dragging toward the next page moves toward the next chapter too.
+                val ambient = LocalLayoutDirection.current
+                CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else ambient) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        // Outside a series there's nothing either side, and two
+                        // buttons that never work read as broken.
+                        if (inSeries) {
+                            NeighborButton(neighbors.previous, previous = true, isChapters = neighbors.isChapters, mirrored = rightToLeft, onOpen = onOpen)
+                        } else {
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        val count = location?.count ?: 1
+                        val value = scrub ?: when {
+                            location == null -> 0f
+                            !location.scrubsPages || count <= 1 -> location.progression.toFloat()
+                            else -> (location.position - 1).toFloat() / (count - 1)
+                        }
+                        if (hasSlider) {
+                            ReaderSlider(
+                                value = value.coerceIn(0f, 1f),
+                                // Page by page, a tick under the finger for each page passed.
+                                pages = if (location?.scrubsPages == true) count else null,
+                                chrome = chrome,
+                                enabled = location != null,
+                                onValueChange = {
+                                    scrub = it
+                                    onScrubbing(it.toDouble())
+                                },
+                                onValueChangeFinished = {
+                                    scrub?.let { onScrub(it.toDouble()) }
+                                    scrub = null
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        if (inSeries) {
+                            NeighborButton(neighbors.next, previous = false, isChapters = neighbors.isChapters, mirrored = rightToLeft, onOpen = onOpen)
+                        }
+                    }
                 }
                 if (showsComments) {
                     CommentsButton(commentCount, chrome, onComments)
@@ -221,7 +252,7 @@ private fun compactCount(count: Int): String = when {
 }
 
 @Composable
-private fun NeighborButton(item: ReadingItem?, previous: Boolean, isChapters: Boolean, onOpen: (ReadingItem) -> Unit) {
+private fun NeighborButton(item: ReadingItem?, previous: Boolean, isChapters: Boolean, mirrored: Boolean, onOpen: (ReadingItem) -> Unit) {
     val description = when {
         previous && isChapters -> "Previous Chapter"
         isChapters -> "Next Chapter"
@@ -237,8 +268,82 @@ private fun NeighborButton(item: ReadingItem?, previous: Boolean, isChapters: Bo
             disabledContentColor = LocalContentColor.current.copy(alpha = 0.3f),
         ),
     ) {
-        Icon(if (previous) Icons.Outlined.SkipPrevious else Icons.Outlined.SkipNext, contentDescription = description)
+        // Skip icons aren't auto-mirrored, so in a right-to-left row they're turned by hand.
+        Icon(
+            if (previous) Icons.Outlined.SkipPrevious else Icons.Outlined.SkipNext,
+            contentDescription = description,
+            modifier = if (mirrored) Modifier.graphicsLayer { scaleX = -1f } else Modifier,
+        )
     }
+}
+
+/**
+ * Material 3 Expressive's slider, slimmed for the reader: a thin track, the
+ * handle thumb with its gap, and no stop dot at the end, which read as a
+ * stray mark beside the page count. The slider keeps a 48dp touch height.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReaderSlider(
+    value: Float,
+    pages: Int?,
+    chrome: ReaderChrome,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
+    val colors = SliderDefaults.colors(
+        thumbColor = MaterialTheme.colorScheme.primary,
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = chrome.foreground.copy(alpha = 0.16f),
+        disabledInactiveTrackColor = chrome.foreground.copy(alpha = 0.08f),
+    )
+    var lastPage by remember { mutableIntStateOf(-1) }
+    val state = remember { SliderState(value) }
+    // The bar owns the value: the slider only reports drags, and shows what it's given.
+    if (state.value != value) state.value = value
+    val change: (Float) -> Unit = {
+        if (pages != null && pages > 1) {
+            val page = (it * (pages - 1)).roundToInt()
+            if (lastPage >= 0 && page != lastPage) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+            lastPage = page
+        }
+        onValueChange(it)
+    }
+    Slider(
+        state,
+        onValueChange = change,
+        onValueChangeFinished = {
+            lastPage = -1
+            onValueChangeFinished()
+        },
+        enabled = enabled,
+        colors = colors,
+        interactionSource = interaction,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = interaction,
+                colors = colors,
+                enabled = enabled,
+                thumbSize = DpSize(4.dp, 24.dp),
+            )
+        },
+        track = { sliderState ->
+            SliderDefaults.Track(
+                sliderState = sliderState,
+                colors = colors,
+                enabled = enabled,
+                drawStopIndicator = null,
+                thumbTrackGapSize = 4.dp,
+                trackInsideCornerSize = 2.dp,
+                modifier = Modifier.height(6.dp),
+            )
+        },
+        modifier = modifier.semantics { contentDescription = "Position" },
+    )
 }
 
 fun commentsLabel(count: Int?) = when (count) {

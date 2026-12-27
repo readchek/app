@@ -2,6 +2,9 @@ package page.chek.app.home
 
 import page.chek.app.shared.openServerPublication
 import page.chek.app.sources.SeriesCell
+import page.chek.app.sources.readingItem
+import page.chek.app.reader.SourceChapterRef
+import page.chek.app.data.api.sourceImageUrl
 import page.chek.app.shared.serverProgress
 import page.chek.app.shared.orServer
 import page.chek.app.shared.libraryOrder
@@ -135,6 +138,13 @@ private sealed interface HomeItem {
         // A series named like its one book says nothing twice.
         override val subtitle get() = publication.series.title.takeUnless { it.equals(publication.title, ignoreCase = true) }
     }
+
+    /** A site chapter you've started, headed by its series as on iOS. */
+    data class Site(val chapter: SourceChapterRef, override val status: ReadingStatus) : HomeItem {
+        override val key get() = chapter.ref.storageKey
+        override val title get() = chapter.seriesTitle
+        override val subtitle get() = chapter.chapterTitle
+    }
 }
 
 /** What you're reading first, then what's new, from the device and every server. */
@@ -161,7 +171,8 @@ fun HomeScreen() {
         app.homeServers.load()
     }
 
-    val continueReading = remember(books, positions, servers) { continueReading(books, positions, servers) }
+    val accountIds = accounts.map { it.id }.toSet()
+    val continueReading = remember(books, positions, servers, accountIds) { continueReading(books, positions, servers, accountIds) }
     val newBooks = remember(books, positions) {
         books.filter { positions[it.ref.storageKey] == null }.sortedByDescending { it.addedAt }.take(20)
             .map { HomeItem.Local(it, ReadingStatus.New) }
@@ -283,7 +294,12 @@ fun HomeScreen() {
 }
 
 /** Books here and server publications by when you last read them. */
-private fun continueReading(books: List<Book>, positions: Map<String, SavedPosition>, servers: HomeServers): List<HomeItem> {
+private fun continueReading(
+    books: List<Book>,
+    positions: Map<String, SavedPosition>,
+    servers: HomeServers,
+    accountIds: Set<String>,
+): List<HomeItem> {
     val dated = mutableListOf<Pair<HomeItem, Long>>()
     for (book in books) {
         val position = positions[book.ref.storageKey] ?: continue
@@ -310,6 +326,17 @@ private fun continueReading(books: List<Book>, positions: Map<String, SavedPosit
         val status = ReadingStatus.of(position)
         if (status is ReadingStatus.InProgress) dated += HomeItem.Remote(shelf.accountId, pub, status) to position.updatedAt
     }
+    // One entry per series, its latest chapter: the next chapter is a tap away in the
+    // series, and a shelf of one series' chapters would crowd out everything else.
+    val seriesShown = mutableSetOf<String>()
+    positions.values.mapNotNull { p -> p.chapter?.let { it to p } }
+        .filter { (chapter, _) -> chapter.serverId in accountIds }
+        .sortedByDescending { (_, p) -> p.updatedAt }
+        .forEach { (chapter, position) ->
+            if (!seriesShown.add("${chapter.serverId}/${chapter.source}/${chapter.seriesId}")) return@forEach
+            val status = ReadingStatus.of(position)
+            if (status is ReadingStatus.InProgress) dated += HomeItem.Site(chapter, status) to position.updatedAt
+        }
     return dated.sortedByDescending { it.second }.take(20).map { it.first }
 }
 
@@ -386,6 +413,23 @@ private fun HomeCell(
             Column {
                 Cover(item.book.coverFile(app.library.root), item.title, coverModifier)
                 ShelfProgress(item.status, reservesProgress)
+            }
+        }
+        is HomeItem.Site -> {
+            val chapter = item.chapter
+            val client: ChekClient? = remember(chapter.serverId) { app.servers.client(chapter.serverId) }
+            PublicationCell(
+                title = item.title,
+                detail = detail,
+                // Read through the same opener as the series screen, so it starts at the saved place.
+                onClick = { router.open(app.readingItem(chapter)) },
+                modifier = modifier,
+                captionAlpha = captionAlpha,
+            ) {
+                Column {
+                    Cover(chapter.seriesCoverPath?.let { client?.sourceImageUrl(it) }, item.title, coverModifier, client = client)
+                    ShelfProgress(item.status, reservesProgress)
+                }
             }
         }
         is HomeItem.Remote -> {

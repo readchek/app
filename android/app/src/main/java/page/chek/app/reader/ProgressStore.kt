@@ -22,6 +22,8 @@ data class SavedPosition(
     /** The server revision this position was saved over, for server publications. */
     val revision: Long? = null,
     val title: String? = null,
+    /** For a site chapter, its series and chapter, so Continue Reading can show and reopen it. */
+    val chapter: SourceChapterRef? = null,
 )
 
 @Serializable

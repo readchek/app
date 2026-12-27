@@ -285,7 +285,7 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
             delay(400)
             app.progress.save(
                 item.ref.storageKey,
-                SavedPosition(place.locator, place.progression, revision = revision, title = item.title),
+                SavedPosition(place.locator, place.progression, revision = revision, title = item.title, chapter = item.chapter),
             )
         }
         saveToServer(place.locator, immediately = false)
@@ -315,7 +315,7 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     /** Sends the last place before closing, without waiting for the debounce. */
     fun flush() {
         val place = location ?: return
-        app.progress.save(item.ref.storageKey, SavedPosition(place.locator, place.progression, revision = revision, title = item.title))
+        app.progress.save(item.ref.storageKey, SavedPosition(place.locator, place.progression, revision = revision, title = item.title, chapter = item.chapter))
         val ref = item.ref as? PublicationRef.Server ?: return
         val client = client ?: return
         if (otherDevice != null) return
