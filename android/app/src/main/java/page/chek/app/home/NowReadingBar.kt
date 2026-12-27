@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,6 +59,7 @@ private sealed interface NowReading {
  * resume. Server publications are those Home knows, from the library you
  * are signed in to.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NowReadingBar(modifier: Modifier = Modifier) {
     val app = LocalApp.current
@@ -82,31 +87,41 @@ fun NowReadingBar(modifier: Modifier = Modifier) {
         }
     } ?: return
 
+    val open = {
+        when (current) {
+            is NowReading.Local -> router.open(app.library.readingItem(current.book))
+            is NowReading.Remote -> scope.launch { app.openServerPublication(router, current.accountId, current.publication) }
+        }
+        Unit
+    }
+    // A mini player in the Pixel style: a tonal strip on the navigation bar's surface,
+    // with how far you are as a thin line along its top instead of a divider.
     Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            LinearProgressIndicator(
+                progress = { current.fraction.toFloat().coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        when (current) {
-                            is NowReading.Local -> router.open(app.library.readingItem(current.book))
-                            is NowReading.Remote -> scope.launch { app.openServerPublication(router, current.accountId, current.publication) }
-                        }
-                    }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .clickable(onClick = open)
+                    .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (current) {
-                    is NowReading.Local -> Cover(current.book.coverFile(app.library.root), current.title, Modifier.width(24.dp))
+                    is NowReading.Local -> Cover(current.book.coverFile(app.library.root), current.title, Modifier.width(28.dp))
                     is NowReading.Remote -> {
                         val client = remember(current.accountId) { app.servers.client(current.accountId) }
-                        Cover(client?.coverUrl(current.publication.id), current.title, Modifier.width(24.dp), client = client)
+                        Cover(client?.coverUrl(current.publication.id), current.title, Modifier.width(28.dp), client = client)
                     }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(current.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(current.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (current.fraction >= 0.01) {
                         Text(
                             "${(current.fraction * 100).toInt()}%",
@@ -115,7 +130,9 @@ fun NowReadingBar(modifier: Modifier = Modifier) {
                         )
                     }
                 }
-                Icon(Icons.Filled.PlayArrow, contentDescription = "Continue reading ${current.title}")
+                FilledTonalIconButton(onClick = open, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = "Continue reading ${current.title}")
+                }
             }
         }
     }

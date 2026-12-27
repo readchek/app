@@ -1,6 +1,24 @@
 package page.chek.app.library
 
 import kotlinx.coroutines.launch
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -89,7 +107,7 @@ import androidx.compose.ui.draw.clip
 import java.util.Date
 
 /** The books and comics on this device. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LibraryScreen() {
     val app = LocalApp.current
@@ -123,8 +141,19 @@ fun LibraryScreen() {
     }
 
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    // The Add Books button shrinks to its icon while you scroll down and grows back when you scroll up, as in Files and Photos.
+    var fabExpanded by remember { mutableStateOf(true) }
+    val fabScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -1f) fabExpanded = false else if (available.y > 1f) fabExpanded = true
+                return Offset.Zero
+            }
+        }
+    }
+    val haptics = LocalHapticFeedback.current
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection).bookDrop { library.importBooks(it) },
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection).nestedScroll(fabScroll).bookDrop { library.importBooks(it) },
         topBar = {
             Column {
                 val chosen = selection
@@ -140,16 +169,41 @@ fun LibraryScreen() {
                         onDelete = { if (chosenBooks.isNotEmpty()) confirmingBulkRemoval = true },
                     )
                 } else ChekLargeTopBar(options.filter.navigationTitle, scroll) {
-                    if (imports.isEmpty()) {
-                        IconButton(onClick = pick) { Icon(Icons.Outlined.Add, contentDescription = "Add Books") }
-                    } else {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    // Adding books moved to the floating button, Android's place for a screen's main action.
+                    if (books.isNotEmpty()) {
+                        val grid = options.layout == LibraryLayout.Grid
+                        IconButton(onClick = { library.setOptions { it.copy(layout = if (grid) LibraryLayout.List else LibraryLayout.Grid) } }) {
+                            Icon(
+                                if (grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                                contentDescription = if (grid) "List" else "Grid",
+                            )
                         }
                     }
                     OptionsMenu(options, canSelect = books.isNotEmpty(), onSelect = { selection = emptySet() }) { library.setOptions(it) }
                 }
+                // Files still being copied in, while the books already here stay usable.
+                if (imports.isNotEmpty() && shown.isNotEmpty()) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                }
                 DemoBanner()
+            }
+        },
+        floatingActionButton = {
+            val emptyWelcome = shown.isEmpty() && options.filter == LibraryFilter.All && imports.isEmpty()
+            AnimatedVisibility(
+                visible = selection == null && !emptyWelcome,
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut(),
+            ) {
+                ExtendedFloatingActionButton(
+                    text = { Text(if (imports.isEmpty()) "Add Books" else if (imports.size == 1) "Adding 1 book…" else "Adding ${imports.size} books…") },
+                    icon = {
+                        if (imports.isEmpty()) Icon(Icons.Outlined.Add, contentDescription = null)
+                        else LoadingIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    },
+                    onClick = pick,
+                    expanded = fabExpanded,
+                )
             }
         },
     ) { padding ->
@@ -173,7 +227,7 @@ fun LibraryScreen() {
                 verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                CircularProgressIndicator()
+                ContainedLoadingIndicator()
                 Text(
                     if (imports.size == 1) "Adding 1 book…" else "Adding ${imports.size} books…",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -198,7 +252,8 @@ fun LibraryScreen() {
                     start = padding.calculateStartPadding(LocalLayoutDirection.current) + Metrics.margin,
                     end = padding.calculateEndPadding(LocalLayoutDirection.current) + Metrics.margin,
                     top = padding.calculateTopPadding() + 8.dp,
-                    bottom = padding.calculateBottomPadding() + 24.dp,
+                    // Room for the floating button, so it never sits over the last row's captions.
+                    bottom = padding.calculateBottomPadding() + 96.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(Metrics.coverSpacing),
                 verticalArrangement = Arrangement.spacedBy(Metrics.gridRowSpacing),
@@ -212,7 +267,10 @@ fun LibraryScreen() {
                             title = book.title,
                             detail = statusDetail(status, book.authors.ifEmpty { null }),
                             onClick = { if (chosen != null) toggle(book) else router.open(library.readingItem(book)) },
-                            onLongClick = { if (chosen != null) toggle(book) else menuBook = book.id },
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (chosen != null) toggle(book) else menuBook = book.id
+                            },
                             modifier = Modifier.alpha(if (chosen == null || book.id in chosen) 1f else 0.6f),
                         ) {
                             Box(contentAlignment = Alignment.TopEnd) {
@@ -225,7 +283,7 @@ fun LibraryScreen() {
                 }
             }
             else -> LazyColumn(
-                contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
+                contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 96.dp),
                 modifier = Modifier.readableWidth().fillMaxSize(),
             ) {
                 items(shown, key = { it.id }) { book ->
@@ -237,7 +295,10 @@ fun LibraryScreen() {
                             detail = statusDetail(status, book.authors.ifEmpty { null }),
                             root = library.root,
                             onClick = { if (selection != null) toggle(book) else router.open(library.readingItem(book)) },
-                            onLongClick = { if (selection != null) toggle(book) else menuBook = book.id },
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (selection != null) toggle(book) else menuBook = book.id
+                            },
                             trailing = {
                                 val chosen = selection
                                 if (chosen != null) {
