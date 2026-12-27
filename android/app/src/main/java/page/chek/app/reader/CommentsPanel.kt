@@ -390,14 +390,14 @@ private fun CommentMenu(comment: Comment, comments: ChapterComments) {
 private fun Avatar(comment: Comment, client: ChekClient?) {
     val path = comment.author.avatarUrl
     Box(
-        Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             comment.author.name.take(1).uppercase(),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
         if (path != null && client != null) {
             AsyncImage(
