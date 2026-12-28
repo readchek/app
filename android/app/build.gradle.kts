@@ -21,6 +21,24 @@ android {
         versionName = "2.3"
     }
 
+    // CI signs releases with the Chek release key, which it reads from the
+    // ANDROID_KEYSTORE_* secrets (see .github/workflows/android-release.yml).
+    // Android only installs an update signed with the same key as the app
+    // already on the phone, so every public APK must use this one key.
+    val releaseKeystore = System.getenv("ANDROID_KEYSTORE_FILE")?.let(::file)
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storeType = "PKCS12"
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "chek"
+                // A PKCS12 store has one password for the store and its key.
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -28,9 +46,10 @@ android {
             // resource shrinking then drops the resources left unreferenced.
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key until a Play upload key exists, so
-            // release builds can be installed for testing.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the release key, as on a developer's machine, release
+            // builds are signed with the debug key so they can still be
+            // installed for testing. Those can't update a published APK.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
