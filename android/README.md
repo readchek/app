@@ -25,8 +25,45 @@ Run these in `android/`:
 ```
 
 Release builds run R8 with resource shrinking. The rules are in
-`app/proguard-rules.pro`. Until a Play upload key exists, release builds are
-signed with the debug key, so you can install them for testing.
+`app/proguard-rules.pro`. On your own machine, release builds are signed with
+the debug key, so you can install them for testing.
+
+## Releasing
+
+Releases are APKs on [GitHub Releases](https://github.com/readchek/app/releases),
+and chek.page links to the newest one at
+`https://github.com/readchek/app/releases/latest/download/chek-android.apk`.
+
+To release:
+
+1. On `main`, raise `versionCode` by one and set `versionName` in
+   `app/build.gradle.kts`.
+2. Run the **Android release** workflow from the Actions tab. It builds the
+   APK, signs it with the release key, checks the signature and publishes
+   the release `android-v<versionName>`.
+
+Pull requests that change `android/` run the same build, signed with a
+throwaway debug key, and keep the APK as a workflow artifact for seven days.
+
+### The release key
+
+Android installs an update only when it's signed with the same key as the app
+on the phone, so every APK, and later the Play Store app, uses one key. It's
+a PKCS12 keystore with one key, alias `chek`, and one password for both.
+
+The workflow reads it from two repository secrets:
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | The keystore file, base64 encoded |
+| `ANDROID_KEYSTORE_PASSWORD` | Its password |
+
+GitHub never shows a secret again after it's saved, so the maintainers keep
+the original keystore and password in their own password manager. For the
+Play Store, upload this same key as the app signing key when Play App Signing
+asks for one, so phones that installed the APK can update from Play. To sign
+a build locally with it, set `ANDROID_KEYSTORE_FILE` to the keystore's path
+and `ANDROID_KEYSTORE_PASSWORD` to its password.
 
 The debug APK is large, about 75 MB, because it keeps every icon in
 `material-icons-extended`. The release APK is about 4.5 MB.

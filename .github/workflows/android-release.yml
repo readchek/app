@@ -1,0 +1,124 @@
+name: Android release
+
+# Builds the Android app and publishes it as a GitHub release, with the APK
+# attached as chek-android.apk. chek.page links to
+# releases/latest/download/chek-android.apk, so the newest release is always
+# the one people download.
+#
+# To release, raise versionCode and versionName in android/app/build.gradle.kts
+# on main, then run this workflow from the Actions tab. It tags the commit
+# android-v<versionName> and refuses to run twice for one version, because
+# phones only install an update whose versionCode is higher.
+#
+# Pull requests that change android/ build the release APK too, signed with a
+# throwaway debug key, so a broken release build shows up before main.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - android/**
+      - .github/workflows/android-release.yml
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Android app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Install the Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+
+      - name: Read the version
+        id: version
+        run: |
+          name=$(sed -nE 's/^ *versionName = "(.*)"/\1/p' app/build.gradle.kts)
+          code=$(sed -nE 's/^ *versionCode = ([0-9]+)/\1/p' app/build.gradle.kts)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "tag=android-v$name" >> "$GITHUB_OUTPUT"
+          echo "Chek for Android $name ($code)"
+      - name: Check the version is new
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Run releases from main."
+            exit 1
+          fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::$TAG is already released. Raise versionCode and versionName in android/app/build.gradle.kts first."
+            exit 1
+          fi
+
+      # The key lives only in the repository's secrets and the maintainer's own
+      # backup. It is written to the runner's temp folder, which GitHub wipes
+      # after the job.
+      - name: Unpack the release key
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::The ANDROID_KEYSTORE_BASE64 secret isn't set. See android/README.md."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/chek-release.p12"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/chek-release.p12" >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Check the signature
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee "$RUNNER_TEMP/certs.txt"
+          if grep -q "CN=Android Debug" "$RUNNER_TEMP/certs.txt"; then
+            echo "::error::The APK is signed with the debug key."
+            exit 1
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/chek-android.apk"
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'pull_request'
+        with:
+          name: chek-android-debug-signed
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
+
+      - name: Publish the release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NAME: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Chek for Android $NAME (build $CODE), for Android 9 or later.
+
+          Download chek-android.apk on your phone and open it to install. Android asks you to allow installs from your browser the first time. Later versions install over this one and keep your library.
+          EOF
+          gh release create "$TAG" "$RUNNER_TEMP/chek-android.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Chek for Android $NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --latest
