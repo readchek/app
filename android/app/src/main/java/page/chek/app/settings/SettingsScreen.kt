@@ -127,7 +127,7 @@ fun SettingsScreen() {
                         SettingsRow(
                             title = "Match Phone Colors",
                             icon = Icons.Outlined.Palette,
-                            supporting = "Use your wallpaper\u2019s colors instead of Chek\u2019s blue.",
+                            supporting = "Use your wallpaper\u2019s colors instead of Chek\u2019s own.",
                             onClick = { app.appearance.update { it.copy(phoneColors = !it.phoneColors) } },
                             trailing = {
                                 SettingsSwitch(

@@ -36,8 +36,9 @@ object Brand {
     val Mist = Color(0xFFEEF0F8)
     val Butter = Color(0xFFEFF3AD)
     val Night = Color(0xFF0E0F15)
-    /** Chibi Manga's green, for readers who came from it. */
-    val ChibiGreen = Color(0xFF34A853)
+    /** Chibi Manga's green, for readers who came from it: iOS's ChibiMangaAccent, converted from Display P3. */
+    val ChibiGreen = Color(0xFF175E3F)
+    val ChibiGreenDark = Color(0xFF4ED09F)
 }
 
 val Bricolage = FontFamily(Font(R.font.bricolage_700, FontWeight.Bold))
@@ -55,17 +56,17 @@ val LocalChekColors = staticCompositionLocalOf {
     ChekColors(Brand.Butter, Brand.Ink, Color(0xFF1F7A4D), Brand.Blue)
 }
 
-private fun lightScheme(accent: Color): ColorScheme = lightColorScheme(
-    primary = accent,
+private fun lightScheme(t: AppTheme): ColorScheme = lightColorScheme(
+    primary = t.light,
     onPrimary = Brand.Paper,
-    primaryContainer = Color(0xFFDDE3FF),
-    onPrimaryContainer = Color(0xFF0B1F8A),
-    secondary = accent,
+    primaryContainer = t.lightTints.container,
+    onPrimaryContainer = t.lightTints.onContainer,
+    secondary = t.light,
     onSecondary = Brand.Paper,
     // Tonal buttons and the navigation bar's selected pill: tinted enough to read against
     // the bar's surfaceContainer, where plain mist all but vanished.
-    secondaryContainer = Color(0xFFDCE1F8),
-    onSecondaryContainer = Color(0xFF14183A),
+    secondaryContainer = t.lightTints.secondaryContainer,
+    onSecondaryContainer = t.lightTints.onSecondaryContainer,
     tertiary = Color(0xFF6B6F00),
     tertiaryContainer = Brand.Butter,
     onTertiaryContainer = Brand.Ink,
@@ -87,16 +88,16 @@ private fun lightScheme(accent: Color): ColorScheme = lightColorScheme(
     onError = Brand.Paper,
 )
 
-private fun darkScheme(accent: Color): ColorScheme = darkColorScheme(
-    primary = accent,
-    onPrimary = Brand.Paper,
+private fun darkScheme(t: AppTheme): ColorScheme = darkColorScheme(
+    primary = t.dark,
+    onPrimary = t.onDark,
     // Deep rather than vivid, so floating buttons and empty-state shapes sit calmly on the night background.
-    primaryContainer = Color(0xFF223079),
-    onPrimaryContainer = Color(0xFFDDE3FF),
-    secondary = accent,
-    onSecondary = Brand.Paper,
-    secondaryContainer = Color(0xFF2C3352),
-    onSecondaryContainer = Color(0xFFDDE3FF),
+    primaryContainer = t.darkTints.container,
+    onPrimaryContainer = t.darkTints.onContainer,
+    secondary = t.dark,
+    onSecondary = t.onDark,
+    secondaryContainer = t.darkTints.secondaryContainer,
+    onSecondaryContainer = t.darkTints.onSecondaryContainer,
     tertiary = Color(0xFFE4E99A),
     tertiaryContainer = Color(0xFFE4E99A),
     onTertiaryContainer = Brand.Ink,
@@ -119,10 +120,40 @@ private fun darkScheme(accent: Color): ColorScheme = darkColorScheme(
 )
 
 /** The color the app's controls take, chosen in Settings. */
-enum class AppTheme(val light: Color, val dark: Color) {
-    Chek(Brand.Blue, Brand.BlueDark),
-    ChibiManga(Brand.ChibiGreen, Color(0xFF6DD58C)),
+enum class AppTheme(
+    val light: Color,
+    val dark: Color,
+    /** Text and icons on the dark-mode accent. */
+    val onDark: Color,
+    val lightTints: Tints,
+    val darkTints: Tints,
+) {
+    Chek(
+        Brand.Blue, Brand.BlueDark, Brand.Paper,
+        Tints(Color(0xFFDDE3FF), Color(0xFF0B1F8A), Color(0xFFDCE1F8), Color(0xFF14183A)),
+        // Deep rather than vivid, so floating buttons and empty-state shapes sit calmly on the night background.
+        Tints(Color(0xFF223079), Color(0xFFDDE3FF), Color(0xFF2C3352), Color(0xFFDDE3FF)),
+    ),
+    // The dark-mode mint is light, so what sits on it is ink, not paper.
+    ChibiManga(
+        Brand.ChibiGreen, Brand.ChibiGreenDark, Brand.Ink,
+        Tints(Color(0xFFCFEBDC), Color(0xFF0A2E1E), Color(0xFFD6EADF), Color(0xFF112A1D)),
+        Tints(Color(0xFF184A34), Color(0xFFC9F2DD), Color(0xFF233A2F), Color(0xFFD2EFE0)),
+    ),
 }
+
+/**
+ * The tinted fills that go with an accent: floating buttons and empty-state
+ * shapes (container), tonal buttons and the navigation bar's selected pill
+ * (secondary container). Kept per theme so the green look has no blue in it.
+ */
+@Immutable
+data class Tints(
+    val container: Color,
+    val onContainer: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color,
+)
 
 /** Light, dark, or whatever the system uses. */
 enum class ColorMode { System, Light, Dark }
@@ -151,8 +182,8 @@ fun ChekTheme(
         phoneColors && android.os.Build.VERSION.SDK_INT >= 31 ->
             if (dark) androidx.compose.material3.dynamicDarkColorScheme(context)
             else androidx.compose.material3.dynamicLightColorScheme(context)
-        dark -> darkScheme(theme.dark)
-        else -> lightScheme(theme.light)
+        dark -> darkScheme(theme)
+        else -> lightScheme(theme)
     }
     val base = Typography()
     val typography = base.copy(
@@ -161,7 +192,7 @@ fun ChekTheme(
         headlineMedium = base.headlineMedium.copy(fontFamily = Bricolage, fontWeight = FontWeight.Bold),
     )
     val extra = if (dark) {
-        ChekColors(Color(0xFFE4E99A), Brand.Ink, Color(0xFF6FD3A0), Color(0xFF7D93FF))
+        ChekColors(Color(0xFFE4E99A), Brand.Ink, Color(0xFF6FD3A0), theme.dark)
     } else {
         ChekColors(Brand.Butter, Brand.Ink, Color(0xFF1F7A4D), theme.light)
     }
