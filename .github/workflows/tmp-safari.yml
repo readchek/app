@@ -1,0 +1,22 @@
+name: Temporary Safari check
+on:
+  push:
+    branches: [claude/project-thread-zkjb6f]
+permissions:
+  contents: read
+jobs:
+  safari:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: web
+      - run: sudo safaridriver --enable
+      - run: defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString; sw_vers
+      - run: bun .github/tmp/safari.ts
