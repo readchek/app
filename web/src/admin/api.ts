@@ -106,6 +106,30 @@ export function library(session: Session, id: number): Promise<Library> {
   return request<Library>(session.server, `/api/v1/libraries/${id}`, auth(session))
 }
 
+/** How much a scan has found so far. `more` when the library has more series than one page lists. */
+export type LibraryContents = { books: number; series: number; more: boolean }
+
+export async function libraryContents(session: Session, id: number): Promise<LibraryContents> {
+  // Five pages count a thousand series exactly; past that the screen says
+  // "more than" rather than holding up on a very large library.
+  let books = 0
+  let series = 0
+  let cursor: string | undefined
+  for (let page = 0; page < 5; page++) {
+    const query = new URLSearchParams({ limit: "200", ...(cursor ? { cursor } : {}) })
+    const body = await request<{ items: { publicationCount: number }[]; nextCursor?: string }>(
+      session.server,
+      `/api/v1/libraries/${id}/series?${query}`,
+      auth(session),
+    )
+    books += body.items.reduce((sum, one) => sum + one.publicationCount, 0)
+    series += body.items.length
+    cursor = body.nextCursor
+    if (!cursor) break
+  }
+  return { books, series, more: Boolean(cursor) }
+}
+
 export function addLibrary(session: Session, library: NewLibrary): Promise<Library> {
   return request<Library>(session.server, "/api/v1/libraries", {
     ...auth(session),

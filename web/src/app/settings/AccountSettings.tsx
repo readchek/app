@@ -18,6 +18,7 @@ import {
   sessions,
   unlinkIdentity,
 } from "./api.ts"
+import { Connect } from "./Connect.tsx"
 import { signOutOf } from "./Settings.tsx"
 
 const message = (error: unknown) =>
@@ -70,6 +71,9 @@ export function AccountSettings() {
                   onUnauthorized={() => expire(current.server)}
                 />
               </Section>
+              <Show when={!current.user.demo}>
+                <Connect account={current} />
+              </Show>
               <Devices account={current} />
               <Show when={!current.user.demo}>
                 <Password account={current} />

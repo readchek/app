@@ -2,6 +2,7 @@ import { For, type JSX, Match, Show, Switch, createSignal } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { Link, Outlet, useNavigate, useSearch } from "@tanstack/solid-router"
 import { ApiError, type Session, bundled, serverAddress, signIn } from "../api.ts"
+import { addAccount } from "../app/accounts.ts"
 import { forget, remember, session } from "../session.ts"
 import { Wordmark } from "../components/Wordmark.tsx"
 import { AlertCircle, Lock, Spinner } from "../components/icons.tsx"
@@ -71,6 +72,13 @@ function Frame(props: { nav?: boolean; children: JSX.Element }) {
                 </Link>
               )}
             </For>
+            <Link
+              to="/"
+              class={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-link")}
+              title="Read your books and comics"
+            >
+              Open Chek
+            </Link>
           </nav>
         </Show>
       </header>
@@ -325,6 +333,14 @@ function SetUp(props: { server: string }) {
       )
       remember(created)
       rememberServer(props.server)
+      // Whoever sets a server up reads on it next, so the reading app is
+      // signed in too, with a session of its own: signing out of the admin
+      // panel then leaves the reading app as it was. If this fails, the
+      // reading app only asks for the name and password.
+      const name = String(form.get("name")).trim()
+      await signIn(props.server, name, password)
+        .then(addAccount)
+        .catch(() => {})
       void navigate({ to: "/admin/libraries/new", search: { welcome: true } })
     } catch (failure) {
       setError(message(failure))
