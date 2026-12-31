@@ -17,8 +17,8 @@ android {
         // Matches the iOS app's marketing version. Play only needs versionCode
         // to rise with each upload; it starts at 1 because page.chek.app is a
         // new listing, unlike iOS, which carries on Chibi Manga's build numbers.
-        versionCode = 1
-        versionName = "2.3"
+        versionCode = 2
+        versionName = "2.4"
     }
 
     // CI signs releases with the Chek release key, which it reads from the
