@@ -417,7 +417,8 @@ private fun CommentMenu(comment: Comment, comments: ChapterComments) {
 private fun Avatar(comment: Comment, client: ChekClient?) {
     val path = comment.author.avatarUrl
     Box(
-        Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+        // Decoration: the name is written beside it.
+        Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
         Text(

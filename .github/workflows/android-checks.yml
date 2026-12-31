@@ -1,0 +1,35 @@
+name: Android checks
+
+# The Android app's tests, which run on the Java machine with no phone or
+# emulator. The release workflow builds the APK for the same pull requests.
+on:
+  pull_request:
+    paths:
+      - android/**
+      - .github/workflows/android-checks.yml
+
+concurrency:
+  group: android-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Android tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Install the Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+      - run: ./gradlew :app:testDebugUnitTest

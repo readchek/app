@@ -112,6 +112,7 @@ import page.chek.app.sources.follows
 import page.chek.app.ui.components.ChekLargeTopBar
 import page.chek.app.ui.components.Cover
 import page.chek.app.ui.components.EmptyState
+import page.chek.app.ui.theme.filledButtonColors
 
 /** One cover on a Home shelf, from the device or a server. */
 internal sealed interface HomeItem {
@@ -515,6 +516,7 @@ private fun HomeStartView(onAddBooks: () -> Unit, modifier: Modifier = Modifier)
         // Your own books always work, so they get the filled button; the rest follow quieter.
         Button(
             onClick = onAddBooks,
+            colors = filledButtonColors(),
             shapes = ButtonDefaults.shapes(),
             contentPadding = ButtonDefaults.MediumContentPadding,
             modifier = Modifier.padding(top = 16.dp).heightIn(min = ButtonDefaults.MediumContainerHeight).widthIn(min = 220.dp),
