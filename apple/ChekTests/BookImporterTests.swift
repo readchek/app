@@ -156,7 +156,12 @@ struct BookImporterTests {
 
     @Test func oddNamesAreKeptAndStayInsideTheLibrary() async throws {
         let place = Place()
-        for (index, name) in ["📚 книга 本.txt", "a:b.txt", String(repeating: "x", count: 200) + ".txt", "cover.jpg.txt"].enumerated() {
+        let names = [
+            "📚 книга 本.txt", "a:b.txt", String(repeating: "x", count: 200) + ".txt", "cover.jpg.txt",
+            // Only an extension, a leading dot, and as long as a name can be.
+            ".txt", ".hidden.txt", String(repeating: "x", count: 251) + ".txt",
+        ]
+        for (index, name) in names.enumerated() {
             guard case .added(let book) = try await place.add(place.file(name, Data("words \(index)".utf8))) else {
                 Issue.record("\(name) should have been added.")
                 continue
@@ -164,7 +169,7 @@ struct BookImporterTests {
             #expect(book.fileName == name)
             #expect(FileManager.default.fileExists(atPath: place.library.appending(path: book.id.uuidString).appending(path: name).path))
         }
-        #expect(place.names(in: place.library).count == 4)
+        #expect(place.names(in: place.library).count == names.count)
         #expect(place.names(in: place.staging).isEmpty)
     }
 

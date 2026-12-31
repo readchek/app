@@ -1,6 +1,9 @@
 package page.chek.app.data
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -17,16 +20,20 @@ object StoreFiles {
     /** How many writes are waiting for each file. */
     private val waiting = ConcurrentHashMap<String, AtomicInteger>()
 
-    /** Writes [text] to [file] now, on the calling thread. */
+    /** Writes [text] to [file] now, on the calling thread. Throws [IOException] when it couldn't, and [file] is then as it was. */
     fun write(file: File, text: String) {
         val lock = locks.getOrPut(file.absolutePath) { Any() }
         synchronized(lock) {
             file.parentFile?.mkdirs()
             val temporary = File(file.path + ".tmp")
             temporary.writeText(text)
-            if (!temporary.renameTo(file)) {
-                file.delete()
-                temporary.renameTo(file)
+            // The old file is replaced in one step or stays as it was, and a
+            // write that didn't land says so rather than passing for one that did.
+            try {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: IOException) {
+                temporary.delete()
+                throw e
             }
         }
     }

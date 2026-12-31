@@ -68,6 +68,7 @@ final class LibraryStore {
     @ObservationIgnored private var showing: Task<Void, Never>?
     private let patience: Duration
     private let fetch: @Sendable (URL) async throws -> StagedFile
+    private let persist: (ModelContext) throws -> Void
     /// Opening a book to check it and draw its cover takes memory, so only
     /// a couple are open at once however many files were picked.
     @ObservationIgnored private let reading = Turnstile(2)
@@ -78,15 +79,17 @@ final class LibraryStore {
     /// `patience` is how long the result waits for the next import to
     /// finish, so a file stalled in iCloud doesn't hold back the rest.
     /// `fetch` copies a picked file into staging, which is the step that
-    /// can stall.
+    /// can stall. `persist` stores the context's changes.
     init(
         context: ModelContext,
         patience: Duration = .seconds(3),
-        fetch: @escaping @Sendable (URL) async throws -> StagedFile = { try await BookImporter.stage(from: $0) }
+        fetch: @escaping @Sendable (URL) async throws -> StagedFile = { try await BookImporter.stage(from: $0) },
+        persist: @escaping (ModelContext) throws -> Void = { try $0.save() }
     ) {
         self.context = context
         self.patience = patience
         self.fetch = fetch
+        self.persist = persist
         // An import the app was closed in the middle of left its copy behind.
         LibraryFiles.clearStagingAtLaunch()
     }
@@ -195,19 +198,20 @@ final class LibraryStore {
     /// Brings the books someone had in Chibi Manga into the library, each
     /// at the page they left it on. It runs on the first launch after
     /// updating, and again if that was cut short; books that can't be read
-    /// are left where they were.
-    func carryOverChibiMangaLibrary() async {
+    /// are left where they were. `folder` is where Chibi Manga kept them.
+    func carryOverChibiMangaLibrary(from folder: URL = ChibiMangaLibrary.folder) async {
         // Each window asks, and only the first should carry anything over.
         guard !hasCarriedOver else { return }
         hasCarriedOver = true
-        let entries = ChibiMangaLibrary.pendingEntries()
+        let entries = ChibiMangaLibrary.pendingEntries(in: folder)
         guard !entries.isEmpty else { return }
+        var everyBookIsStored = true
         let jobs = entries.map { Import(fileName: $0.fileName) }
         imports.append(contentsOf: jobs)
         // One at a time, so a large library doesn't open every book at once.
         for (entry, job) in zip(entries, jobs) {
             defer { finish(job) }
-            let source = ChibiMangaLibrary.file(for: entry)
+            let source = ChibiMangaLibrary.file(for: entry, in: folder)
             let stored: Stored
             do {
                 let staged = try await BookImporter.stage(from: source)
@@ -232,13 +236,19 @@ final class LibraryStore {
                 // stored. Until then it stays, to be carried over again.
                 if saved {
                     try? FileManager.default.removeItem(at: source)
+                } else {
+                    everyBookIsStored = false
                 }
             case .alreadyInLibrary:
                 // Carried over before, just as the app was closed.
                 try? FileManager.default.removeItem(at: source)
             }
         }
-        ChibiMangaLibrary.finish()
+        // The list is what the next launch reads to carry over again, so
+        // it stays while a book on it isn't stored.
+        if everyBookIsStored {
+            ChibiMangaLibrary.finish(in: folder)
+        }
     }
 
     func remove(_ book: Book) {
@@ -316,6 +326,6 @@ final class LibraryStore {
     /// context, and SwiftData tries again with the next save or its autosave.
     @discardableResult
     private func save() -> Bool {
-        (try? context.save()) != nil
+        (try? persist(context)) != nil
     }
 }

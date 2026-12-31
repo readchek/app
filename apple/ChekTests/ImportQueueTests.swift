@@ -110,4 +110,115 @@ struct ImportQueueTests {
         // And they aren't counted in a later result.
         #expect(library.pending == ImportReport())
     }
+
+    /// A Chibi Manga library of one book, in a folder of the test's own.
+    private func chibiMangaLibrary(in picked: Picked) throws -> (folder: URL, book: URL) {
+        let folder = picked.folder.appending(path: "imports", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let book = folder.appending(path: "Old favourite.txt")
+        try Data("An old favourite, \(UUID().uuidString)".utf8).write(to: book)
+        try Data(#"[{"fileName": "Old favourite.txt", "currentPage": 0}]"#.utf8).write(to: folder.appending(path: ".library.json"))
+        return (folder, book)
+    }
+
+    @Test func aBookCarriedOverButNotStoredIsCarriedOverAgain() async throws {
+        struct StoreIsFull: Error {}
+        let picked = Picked()
+        let chibi = try chibiMangaLibrary(in: picked)
+        let container = try ModelContainer.chek(inMemory: true)
+        let failing = LibraryStore(context: container.mainContext, persist: { _ in throw StoreIsFull() })
+        await failing.carryOverChibiMangaLibrary(from: chibi.folder)
+        defer { removeFiles(of: (try? books(in: container)) ?? []) }
+        // Chibi Manga's file and list are still there for the next launch.
+        #expect(try books(in: container).count == 1)
+        #expect(FileManager.default.fileExists(atPath: chibi.book.path))
+        #expect(ChibiMangaLibrary.pendingEntries(in: chibi.folder).count == 1)
+
+        // The next launch finds the book already here, and finishes.
+        let next = LibraryStore(context: container.mainContext)
+        await next.carryOverChibiMangaLibrary(from: chibi.folder)
+        #expect(try books(in: container).count == 1)
+        #expect(!FileManager.default.fileExists(atPath: chibi.book.path))
+        #expect(ChibiMangaLibrary.pendingEntries(in: chibi.folder).isEmpty)
+        #expect(!next.isShowingFailures)
+    }
+
+    @Test func carryingOverTwiceAddsEachBookOnce() async throws {
+        let picked = Picked()
+        let chibi = try chibiMangaLibrary(in: picked)
+        let container = try ModelContainer.chek(inMemory: true)
+        let library = LibraryStore(context: container.mainContext)
+        await library.carryOverChibiMangaLibrary(from: chibi.folder)
+        defer { removeFiles(of: (try? books(in: container)) ?? []) }
+        #expect(try books(in: container).count == 1)
+        #expect(!FileManager.default.fileExists(atPath: chibi.book.path))
+        #expect(ChibiMangaLibrary.pendingEntries(in: chibi.folder).isEmpty)
+
+        // A second window, and then a second launch.
+        await library.carryOverChibiMangaLibrary(from: chibi.folder)
+        await LibraryStore(context: container.mainContext).carryOverChibiMangaLibrary(from: chibi.folder)
+        #expect(try books(in: container).count == 1)
+        #expect(!library.isShowingFailures)
+    }
+
+    /// A store whose "Stalled.txt" waits where it comes from until `resume` finishes.
+    private func storeWithAStalledFile(_ container: ModelContainer) -> (library: LibraryStore, resume: AsyncStream<Void>.Continuation) {
+        let (stalled, resume) = AsyncStream.makeStream(of: Void.self)
+        let library = LibraryStore(context: container.mainContext, patience: .milliseconds(50)) { url in
+            if url.lastPathComponent == "Stalled.txt" {
+                for await _ in stalled {}
+            }
+            return try await BookImporter.stage(from: url)
+        }
+        return (library, resume)
+    }
+
+    @Test func aFileThatFailsAfterTheResultWasDismissedIsSaidOnce() async throws {
+        let picked = Picked()
+        let container = try ModelContainer.chek(inMemory: true)
+        let (library, resume) = storeWithAStalledFile(container)
+        library.importBooks(from: [picked.file("Stalled.txt", ""), picked.file("Empty.txt", "")])
+        try await wait { library.isShowingFailures }
+        #expect(library.shownFailures.map(\.fileName) == ["Empty.txt"])
+
+        // Dismissed while the other file is still on its way: nothing more to say yet.
+        library.isShowingFailures = false
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(!library.isShowingFailures)
+        #expect(library.imports.map(\.fileName) == ["Stalled.txt"])
+
+        resume.finish()
+        try await wait { library.isShowingFailures }
+        #expect(library.shownFailures.map(\.fileName) == ["Stalled.txt"])
+        #expect(library.imports.isEmpty)
+
+        library.isShowingFailures = false
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(!library.isShowingFailures)
+        #expect(library.pending == ImportReport())
+    }
+
+    @Test func aFileThatFailsWhileTheResultIsUpGetsItsOwnTurn() async throws {
+        let picked = Picked()
+        let container = try ModelContainer.chek(inMemory: true)
+        let (library, resume) = storeWithAStalledFile(container)
+        library.importBooks(from: [picked.file("Stalled.txt", ""), picked.file("Empty.txt", "")])
+        try await wait { library.isShowingFailures }
+
+        resume.finish()
+        try await wait { library.imports.isEmpty }
+        try await Task.sleep(for: .milliseconds(200))
+        // The alert that's up keeps its text; the late file waits.
+        #expect(library.shownFailures.map(\.fileName) == ["Empty.txt"])
+        #expect(library.pending.failures.map(\.fileName) == ["Stalled.txt"])
+
+        library.isShowingFailures = false
+        #expect(!library.isShowingFailures)
+        try await wait { library.isShowingFailures }
+        #expect(library.shownFailures.map(\.fileName) == ["Stalled.txt"])
+        library.isShowingFailures = false
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(!library.isShowingFailures)
+        #expect(library.pending == ImportReport())
+    }
 }

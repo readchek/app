@@ -5,8 +5,6 @@ import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,14 +59,13 @@ class LibraryStore(private val app: AppContainer) {
     private val _imports = MutableStateFlow<Map<String, String>>(emptyMap())
     val imports: StateFlow<Map<String, String>> = _imports.asStateFlow()
 
+    private val results = ImportResults(scope, REPORT_PATIENCE_MS) { _imports.value.isNotEmpty() }
+
     /** What became of the files added since the result was last shown. */
-    private val _report = MutableStateFlow(ImportReport())
-    val report: StateFlow<ImportReport> = _report.asStateFlow()
+    val report: StateFlow<ImportReport> get() = results.report
 
     /** Whether [report] is up. While it is, files that finish are added to it. */
-    private val _reportShown = MutableStateFlow(false)
-    val reportShown: StateFlow<Boolean> = _reportShown.asStateFlow()
-    private var showing: Job? = null
+    val reportShown: StateFlow<Boolean> get() = results.shown
 
     private val _options = MutableStateFlow(
         LibraryOptions(
@@ -121,7 +118,7 @@ class LibraryStore(private val app: AppContainer) {
                     import(uri)
                 } finally {
                     _imports.update { it - job }
-                    showReport()
+                    results.fileFinished()
                 }
             }
         }
@@ -144,9 +141,9 @@ class LibraryStore(private val app: AppContainer) {
                         }
                         // A new book the filter hides would look like nothing was added.
                         if (!_options.value.filter.showsNew(outcome.book)) setOptions { it.copy(filter = LibraryFilter.All) }
-                        _report.update { it.copy(added = it.added + 1) }
+                        results.record { it.copy(added = it.added + 1) }
                     }
-                    is ImportOutcome.AlreadyHere -> _report.update { it.copy(alreadyHere = it.alreadyHere + name) }
+                    is ImportOutcome.AlreadyHere -> results.record { it.copy(alreadyHere = it.alreadyHere + name) }
                 }
             }
         } catch (e: CancellationException) {
@@ -155,33 +152,11 @@ class LibraryStore(private val app: AppContainer) {
             // Whatever went wrong, this file is named and the others still get their turn.
             val problem = ImportFiles.problemOf(e)
             val failure = ImportFailure(name, context.getString(problem.title), context.getString(problem.recovery))
-            _report.update { it.copy(failures = it.failures + failure) }
+            results.record { it.copy(failures = it.failures + failure) }
         }
     }
 
-    /**
-     * Shows [report] once every file is done, or once none has finished for
-     * a while, so a file stalled where it comes from doesn't hold back
-     * what's known about the rest. Counted afresh each time a file finishes.
-     */
-    private fun showReport() {
-        showing?.cancel()
-        val report = _report.value
-        if (!report.needsShowing) {
-            // Books that were simply added need no message, and aren't counted in a later one.
-            if (_imports.value.isEmpty()) _report.value = ImportReport()
-            return
-        }
-        showing = scope.launch {
-            if (_imports.value.isNotEmpty()) delay(REPORT_PATIENCE_MS)
-            _reportShown.value = true
-        }
-    }
-
-    fun dismissReport() {
-        _reportShown.value = false
-        _report.value = ImportReport()
-    }
+    fun dismissReport() = results.dismiss()
 
     fun book(id: String): Book? = _books.value.firstOrNull { it.id == id }
 

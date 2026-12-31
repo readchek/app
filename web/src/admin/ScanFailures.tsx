@@ -69,7 +69,8 @@ export function ScanFailures(props: { library: Library; class?: string }) {
           <button
             type="button"
             class={cn(
-              "justify-self-start rounded-sm text-left text-sm text-muted-foreground underline decoration-muted-foreground/40 underline-offset-4 transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none",
+              // Tall enough to press, and the focus outline every control shares.
+              "justify-self-start rounded-sm py-0.5 text-left text-sm text-muted-foreground underline decoration-muted-foreground/40 underline-offset-4 transition-colors hover:text-foreground",
               props.class,
             )}
             onClick={() => setOpen(true)}
@@ -100,24 +101,20 @@ export function ScanFailures(props: { library: Library; class?: string }) {
                 </Match>
                 <Match when={loaded()}>
                   {(list) => (
-                    <div class="grid gap-4">
-                      <ul class="divide-y border-y">
+                    <div class="grid min-w-0 gap-4">
+                      <ul class="min-w-0 divide-y border-y">
                         <For each={list().items}>
                           {(failure) => {
                             const path = splitPath(failure.path)
                             return (
-                              <li class="grid gap-0.5 py-3">
-                                <span class="text-[15px] font-semibold break-words">
-                                  {path.name}
-                                </span>
+                              // A path can be one long run with nowhere to break, which
+                              // would otherwise push the list wider than the dialog.
+                              <li class="grid min-w-0 gap-0.5 py-3 [overflow-wrap:anywhere]">
+                                <span class="text-[15px] font-semibold">{path.name}</span>
                                 <Show when={path.folder}>
-                                  <span class="text-sm break-words text-muted-foreground">
-                                    {path.folder}
-                                  </span>
+                                  <span class="text-sm text-muted-foreground">{path.folder}</span>
                                 </Show>
-                                <span class="text-sm break-words">
-                                  {reasonSentence(failure.reason)}
-                                </span>
+                                <span class="text-sm">{reasonSentence(failure.reason)}</span>
                               </li>
                             )
                           }}

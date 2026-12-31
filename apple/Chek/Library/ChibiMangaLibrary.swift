@@ -25,31 +25,31 @@ nonisolated enum ChibiMangaLibrary {
         URL.documentsDirectory.appending(path: "imports", directoryHint: .isDirectory)
     }
 
-    private static var list: URL {
+    private static func list(in folder: URL) -> URL {
         folder.appending(path: ".library.json")
     }
 
     /// The books still waiting to be carried over, whose files exist, or
     /// none once they have been.
-    static func pendingEntries() -> [Entry] {
-        guard let data = try? Data(contentsOf: list),
+    static func pendingEntries(in folder: URL = folder) -> [Entry] {
+        guard let data = try? Data(contentsOf: list(in: folder)),
               let entries = try? JSONDecoder().decode([Entry].self, from: data)
         else { return [] }
-        return entries.filter { FileManager.default.fileExists(atPath: file(for: $0).path) }
+        return entries.filter { FileManager.default.fileExists(atPath: file(for: $0, in: folder).path) }
     }
 
     /// Where an entry's book is now. Chibi Manga stored absolute paths, which
     /// point into the old app container, so the file is found by name.
-    static func file(for entry: Entry) -> URL {
+    static func file(for entry: Entry, in folder: URL = folder) -> URL {
         folder.appending(path: entry.fileName)
     }
 
     /// Marks the list as carried over. It's renamed rather than deleted, so
     /// a book that couldn't be read stays on the device with its place on
     /// record.
-    static func finish() {
+    static func finish(in folder: URL = folder) {
         let done = folder.appending(path: ".library.imported-into-chek.json")
         try? FileManager.default.removeItem(at: done)
-        try? FileManager.default.moveItem(at: list, to: done)
+        try? FileManager.default.moveItem(at: list(in: folder), to: done)
     }
 }
