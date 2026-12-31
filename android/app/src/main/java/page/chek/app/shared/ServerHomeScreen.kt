@@ -1,5 +1,11 @@
 package page.chek.app.shared
 
+import page.chek.app.data.api.ChekError
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -147,7 +153,7 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
 }
 
 /** What's on one server: where you are, what's new, and its libraries. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ServerHomeScreen(route: Routes.Server) {
     val app = LocalApp.current
@@ -159,6 +165,7 @@ fun ServerHomeScreen(route: Routes.Server) {
     var editing by remember { mutableStateOf<ServerEdit?>(null) }
     var menu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val uri = LocalUriHandler.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val downloadStates by app.downloads.states.collectAsStateWithLifecycle()
     // Re-read whenever a download finishes or is removed.
@@ -172,6 +179,15 @@ fun ServerHomeScreen(route: Routes.Server) {
     // Signing back in, or in as someone else, loads the home again.
     LaunchedEffect(route.accountId, signedIn, account?.userName) {
         if (signedIn) model.loadIfNeeded(account?.userName) else model.forget()
+    }
+
+    // On Android 17 a library at home can't be reached until you allow it,
+    // and one added before then has never asked.
+    val localNetwork = rememberLocalNetworkAccess()
+    val unreachable = (model.state as? LoadState.Failed)?.error ?: model.staleError
+    LaunchedEffect(unreachable is ChekError.Offline) {
+        val host = account?.baseUrl?.toHttpUrlOrNull()?.host
+        if (unreachable is ChekError.Offline && host != null && localNetwork.isMissing(host) && localNetwork.ask()) model.load()
     }
 
     Scaffold(
@@ -251,12 +267,24 @@ fun ServerHomeScreen(route: Routes.Server) {
                         item("collections") { ShelfHeader("Collections", Modifier.startAlignedReadableWidth().padding(top = 20.dp, bottom = 8.dp)) }
                         if (content.libraries.isEmpty()) {
                             item("no-collections") {
-                                Text(
-                                    "No collections are shared with you yet. Ask the library's administrator for access.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
+                                Column(Modifier.startAlignedReadableWidth()) {
+                                    Text(
+                                        // Whoever runs the library is the one to add some, so telling
+                                        // them to ask themselves would be a dead end.
+                                        if (account.isAdmin) "This library is empty. Add a folder of books on its web page, and they appear here."
+                                        else "No collections are shared with you yet. Ask the library's administrator for access.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                    if (account.isAdmin) {
+                                        TextButton(
+                                            onClick = { runCatching { uri.openUri(account.baseUrl.trimEnd('/') + "/admin") } },
+                                            shapes = ButtonDefaults.shapes(),
+                                            modifier = Modifier.padding(horizontal = 4.dp),
+                                        ) { Text("Open Web Page") }
+                                    }
+                                }
                             }
                         }
                         itemsIndexed(content.libraries, key = { _, it -> "library-${it.id}" }) { index, library ->

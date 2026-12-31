@@ -1,5 +1,9 @@
 package page.chek.app.library
 
+import page.chek.app.nav.LocalRouter
+import page.chek.app.nav.AppTab
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -58,11 +62,26 @@ val BookMimeTypes = arrayOf(
 @Composable
 fun rememberBookPicker(): () -> Unit {
     val library = LocalApp.current.library
+    val router = LocalRouter.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) library.importBooks(uris)
+        if (uris.isNotEmpty()) {
+            // To where they'll appear, which shows them arriving.
+            router.select(AppTab.Library)
+            library.importBooks(uris)
+        }
     }
     return { launcher.launch(BookMimeTypes) }
 }
+
+/**
+ * Every file that couldn't be added, under the reason they share, so a
+ * folder of one unsupported kind doesn't say so once per file.
+ */
+fun failureSummary(failures: List<ImportFailure>): String =
+    failures.groupBy { it.title to it.recovery }.entries.joinToString("\n\n") { (reason, files) ->
+        if (files.size == 1) listOfNotNull(files[0].fileName, reason.first, reason.second).joinToString("\n")
+        else (listOfNotNull(reason.first, reason.second) + "" + files.map { it.fileName }.sortedWith(NaturalOrder)).joinToString("\n")
+    }
 
 /** Files that couldn't be added, wherever the import started. */
 @Composable
@@ -75,7 +94,7 @@ fun ImportFailureDialog() {
         confirmButton = { TextButton(onClick = library::dismissFailures) { Text("OK") } },
         title = { Text(if (failures.size == 1) "Couldn't Add This File" else "Couldn't Add Some Files") },
         text = {
-            Text(failures.joinToString("\n\n") { f -> listOfNotNull(f.fileName, f.title, f.recovery).joinToString("\n") })
+            Text(failureSummary(failures), Modifier.verticalScroll(rememberScrollState()))
         },
     )
 }

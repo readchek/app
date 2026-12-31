@@ -1,5 +1,8 @@
 package page.chek.app.shared
 
+import page.chek.app.data.servers.connectionFailure
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.semantics.contentType
@@ -63,7 +66,7 @@ import page.chek.app.ui.components.ChekTopBar
 import page.chek.app.ui.components.EmptyState
 
 /** A failure shown under the fields it's about. */
-data class FormFailure(val title: String, val message: String? = null) {
+data class FormFailure(val title: String, val message: String? = null, val opensSettings: Boolean = false) {
     /** Whether it's about the user name or password rather than the address. */
     val isCredential get() = title == INCORRECT || title == ALREADY_ADDED
 
@@ -91,12 +94,14 @@ private suspend fun ServerStore.connect(
         it.id != existingId && existingId != null && it.baseUrl == baseUrl && it.userName.equals(user, ignoreCase = true)
     }
     if (other != null) throw FormException(FormFailure(FormFailure.ALREADY_ADDED, "You're signed in as $user in “${other.name}”."))
-    if (!anonymousClient(baseUrl).health()) {
-        throw FormException(FormFailure("Couldn't Find a Library", "Check the address and your internet connection."))
-    }
+    locate(listOf(baseUrl.toHttpUrl()))
     return try {
         signIn(baseUrl, name, user, password, existingId)
     } catch (e: ChekError.Unauthorized) {
+        // A server nobody has set up yet refuses every password, right or not.
+        if (anonymousClient(baseUrl).needsSetup()) {
+            throw FormException(FormFailure("This Library Isn't Set Up Yet", "Open ${baseUrl.trimEnd('/')}/admin in a browser to make its first account, then sign in here."))
+        }
         throw FormException(FormFailure(FormFailure.INCORRECT))
     } catch (e: ChekError.Server) {
         if (e.status == 429) throw FormException(FormFailure("Too Many Attempts", "Wait a minute, then try again."))
@@ -109,6 +114,30 @@ private suspend fun ServerStore.connect(
     }
 }
 
+/** The first of [addresses] a library answers at, or why none does. */
+private suspend fun ServerStore.locate(addresses: List<HttpUrl>): HttpUrl {
+    var first: FormFailure? = null
+    for (address in addresses) {
+        try {
+            return anonymousClient(address.toString()).checkHealth()
+        } catch (e: ChekError) {
+            if (first == null) first = connectionFailure(address, e).let { FormFailure(it.title, it.message) }
+        }
+    }
+    throw FormException(first ?: FormFailure("Check the Address", "Enter the address you were given, such as books.example.com."))
+}
+
+/** Asks for the local network if [host] needs it, and stops with the way to allow it if you say no. */
+private suspend fun LocalNetworkAccess.require(host: String) {
+    if (isMissing(host) && !ask()) {
+        throw FormException(FormFailure(
+            "Chek Can't Reach Your Network",
+            "This library is on your own network. Allow Nearby devices for Chek in Android's settings, then try again.",
+            opensSettings = true,
+        ))
+    }
+}
+
 private class FormException(val failure: FormFailure) : Exception(failure.title)
 
 /** Adds a library someone shares with you: its address, your user name and your password. */
@@ -117,11 +146,13 @@ fun AddServerScreen() {
     val app = LocalApp.current
     val router = LocalRouter.current
     val scope = rememberCoroutineScope()
-    var address by remember { mutableStateOf("") }
-    var displayName by remember { mutableStateOf("") }
-    var user by remember { mutableStateOf("") }
+    // Kept through a rotation; the password isn't, so it's never written down.
+    var address by rememberSaveable { mutableStateOf("") }
+    var displayName by rememberSaveable { mutableStateOf("") }
+    var user by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf<FormPhase>(FormPhase.Editing) }
+    val localNetwork = rememberLocalNetworkAccess()
     val addressFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
     val canConnect = phase != FormPhase.Connecting && address.isNotBlank() && user.isNotBlank() && password.isNotEmpty()
@@ -132,8 +163,9 @@ fun AddServerScreen() {
         phase = FormPhase.Connecting
         scope.launch {
             phase = try {
-                val baseUrl = ChekClient.parseAddress(address)?.toString()
-                    ?: throw FormException(FormFailure("Check the Address", "Enter the address you were given, such as books.example.com."))
+                val typed = ChekClient.parseAddress(address)
+                typed.firstOrNull()?.let { localNetwork.require(it.host) }
+                val baseUrl = app.servers.locate(typed).toString()
                 val existing = app.servers.accounts.value.firstOrNull {
                     it.baseUrl == baseUrl && it.userName.equals(user.trim(), ignoreCase = true)
                 }
@@ -181,10 +213,10 @@ fun AddServerScreen() {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (failure != null && !failure.isCredential) FormError(failure)
+            if (failure != null && !failure.isCredential) FormError(failure, localNetwork::openSettings)
             else Footnote("Enter the address you were given. A name helps tell libraries apart and is only shown on this device. Without one, the library goes by its address.")
             CredentialFields(user, { user = it; edited() }, password, { password = it; edited() }, failure?.takeIf { it.isCredential }, passwordFocus, ::connect)
-            if (failure != null && failure.isCredential) FormError(failure)
+            if (failure != null && failure.isCredential) FormError(failure, localNetwork::openSettings)
             else Footnote("Your password is sent only to this library.")
             ConnectButton(phase, "Add", canConnect, ::connect)
         }
@@ -202,6 +234,7 @@ fun SignInScreen(route: Routes.SignIn) {
     var user by remember { mutableStateOf(if (route.changeUser) "" else account?.userName.orEmpty()) }
     var password by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf<FormPhase>(FormPhase.Editing) }
+    val localNetwork = rememberLocalNetworkAccess()
     val userFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
     val canSignIn = phase != FormPhase.Connecting && user.isNotBlank() && password.isNotEmpty()
@@ -214,6 +247,7 @@ fun SignInScreen(route: Routes.SignIn) {
         scope.launch {
             phase = try {
                 val before = account.userName
+                localNetwork.require(account.baseUrl.toHttpUrl().host)
                 app.servers.connect(account.baseUrl, null, user.trim(), password, account.id)
                 // Someone else now: the last person's things on this device go.
                 if (route.changeUser && !before.equals(user.trim(), ignoreCase = true)) app.forgetPerson(account.id)
@@ -258,7 +292,7 @@ fun SignInScreen(route: Routes.SignIn) {
                 failure, passwordFocus, ::signIn, userFocus,
             )
             when {
-                failure != null -> FormError(failure)
+                failure != null -> FormError(failure, localNetwork::openSettings)
                 route.changeUser -> Footnote("You stay signed in as ${account.userName} until this works. Places and downloads kept on this device for ${account.userName} are then removed. Their reading positions stay on the library.")
             }
             ConnectButton(phase, "Sign In", canSignIn, ::signIn)
@@ -339,11 +373,12 @@ private fun Footnote(text: String) {
 
 /** An error in words alone: the color says it's an error. */
 @Composable
-private fun FormError(failure: FormFailure) {
+private fun FormError(failure: FormFailure, onOpenSettings: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(failure.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         failure.message?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (failure.opensSettings) TextButton(onOpenSettings) { Text("Open Settings") }
     }
 }
