@@ -443,6 +443,9 @@ export function LongCoverGrid<T>(props: {
     addEventListener("scroll", measure, { passive: true })
     const observer = new ResizeObserver(soon)
     if (list) observer.observe(list)
+    // Rows kept for a focused card follow the focus, and go when it leaves.
+    list?.addEventListener("focusin", soon)
+    list?.addEventListener("focusout", soon)
     onCleanup(() => {
       removeEventListener("scroll", measure)
       observer.disconnect()

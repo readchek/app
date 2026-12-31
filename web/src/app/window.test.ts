@@ -45,39 +45,39 @@ test("a layout without a kept chunk is the window and its two spacers", () => {
   expect(gridLayout(0, [], 100, 10, 0, 200, 0)).toEqual({ runs: [[0, 0]], spacers: [0, 0] })
 })
 
-test("keeps a chunk that is away from the screen, with a spacer on each side", () => {
+test("keeps a chunk away from the screen with its neighbours, between spacers", () => {
   // The focused card is in chunk 0 and the screen shows chunks 3 and 4.
   const above = gridLayout(10, [], 100, 10, -330, 200, 0, 0)
   expect(above).toEqual({
     runs: [
-      [0, 0],
+      [0, 1],
       [3, 4],
     ],
-    spacers: [0, 210, 540],
+    spacers: [0, 100, 540],
   })
   const below = gridLayout(10, [], 100, 10, -330, 200, 0, 8)
   expect(below).toEqual({
     runs: [
       [3, 4],
-      [8, 8],
+      [7, 9],
     ],
-    spacers: [320, 320, 100],
+    spacers: [320, 210, 0],
   })
   // Drawn chunks, spacers and the gaps between them add up to the whole grid either way.
   const whole = 10 * 100 + 9 * 10
-  expect(100 + 10 + 210 + 10 + 210 + 10 + 540).toBe(whole)
-  expect(320 + 10 + 210 + 10 + 320 + 10 + 100 + 10 + 100).toBe(whole)
+  expect(210 + 10 + 100 + 10 + 210 + 10 + 540).toBe(whole)
+  expect(320 + 10 + 210 + 10 + 210 + 10 + 320).toBe(whole)
 })
 
-test("a kept chunk inside or beside the window adds no second run", () => {
-  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 4).runs).toEqual([[3, 4]])
-  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 2)).toEqual({
-    runs: [[2, 4]],
-    spacers: [210, 540],
-  })
-  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 5)).toEqual({
+test("kept chunks that touch the window add no second run", () => {
+  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 4)).toEqual({
     runs: [[3, 5]],
     spacers: [320, 430],
+  })
+  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 1).runs).toEqual([[0, 4]])
+  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 6)).toEqual({
+    runs: [[3, 7]],
+    spacers: [320, 210],
   })
   // A chunk that isn't in the grid any more is ignored.
   expect(gridLayout(10, [], 100, 10, -330, 200, 0, 12).runs).toEqual([[3, 4]])

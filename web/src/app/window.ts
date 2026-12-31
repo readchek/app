@@ -82,15 +82,23 @@ export function gridLayout(
     for (let index = from; index < to; index++) sum += heights[index] ?? estimate
     return to > from ? sum + gap * (to - from - 1) : 0
   }
-  // A kept chunk next to the window just makes the window one chunk longer.
+  // The kept chunk comes with the one on each side, so Tab and Shift+Tab
+  // from a card at its edge land on a card that is there. Kept chunks that
+  // touch the window just make the window longer.
   let { first, last } = near
-  if (keep !== undefined && keep === first - 1) first = keep
-  if (keep !== undefined && keep === last + 1) last = keep
-  const runs: (readonly [number, number])[] = [[first, last]]
+  const runs: (readonly [number, number])[] = []
   if (keep !== undefined && keep >= 0 && keep < chunks) {
-    if (keep < first) runs.unshift([keep, keep])
-    else if (keep > last) runs.push([keep, keep])
+    const from = Math.max(0, keep - 1)
+    const to = Math.min(chunks - 1, keep + 1)
+    if (to < first - 1) runs.push([from, to])
+    else if (from > last + 1) runs.push([from, to])
+    else {
+      first = Math.min(first, from)
+      last = Math.max(last, to)
+    }
   }
+  if (runs[0] && runs[0][0] > last) runs.unshift([first, last])
+  else runs.push([first, last])
   const spacers = [span(0, runs[0]![0])]
   for (let run = 0; run < runs.length; run++) {
     const next = runs[run + 1]
