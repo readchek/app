@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
+import { Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useNavigate, useParams, useSearch } from "@tanstack/solid-router"
 import { Search as SearchIcon } from "../../components/icons.tsx"
@@ -7,7 +7,7 @@ import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
-import { CoverGrid, GridItem, GridPlaceholder } from "../Shelf.tsx"
+import { GridItem, GridPlaceholder, LongCoverGrid } from "../Shelf.tsx"
 import { Failure } from "../shared/Library.tsx"
 import { routeAccount } from "../shared/data.ts"
 import { siteInfo, siteSeriesPage } from "./data.ts"
@@ -111,27 +111,25 @@ export function Site() {
                 </p>
               </Match>
               <Match when={true}>
-                <CoverGrid>
-                  <For each={series.items()}>
-                    {(item) => (
-                      <GridItem
-                        to={{
-                          server: accountKey(current()),
-                          site: params().extensionId,
-                          siteSeries: item.id,
-                        }}
-                        cover={
-                          <Cover
-                            account={current()}
-                            path={item.coverUrl ?? undefined}
-                            title={item.title}
-                          />
-                        }
-                        title={item.title}
-                      />
-                    )}
-                  </For>
-                </CoverGrid>
+                <LongCoverGrid each={series.items()}>
+                  {(item) => (
+                    <GridItem
+                      to={{
+                        server: accountKey(current()),
+                        site: params().extensionId,
+                        siteSeries: item.id,
+                      }}
+                      cover={
+                        <Cover
+                          account={current()}
+                          path={item.coverUrl ?? undefined}
+                          title={item.title}
+                        />
+                      }
+                      title={item.title}
+                    />
+                  )}
+                </LongCoverGrid>
                 <Show when={series.state() === "failed"}>
                   <div class="mt-8">
                     <SiteFailure
