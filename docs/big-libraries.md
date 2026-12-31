@@ -19,10 +19,12 @@ xcodebuild test -project apple/Chek.xcodeproj -scheme Chek \
 ```
 
 It uses a SwiftData store on disk and the queries the screens build
-(`LibraryWindow.descriptor`, `HomeQueries`, `Book.predicate`). Three of its
-tests put real views in a window: Home and the Library under a reader while
-pages turn, the Library screen appearing, and the Library screen scrolled a
-screen at a time.
+(`LibraryWindow.descriptor`, `HomeQueries`, `Book.predicate`). Two of its
+tests put the real Library screen in a window: appearing, and scrolled a
+screen at a time. The page-turn tests put the screens' queries in a tab
+view under a cover, each drawing only a count. They time SwiftData running
+the queries again, not the real cells being redrawn, so read their "after"
+numbers as the least a page turn costs.
 
 **Android.** In `android/`:
 
@@ -47,9 +49,10 @@ unless said otherwise.
 
 | What | Before | After |
 | --- | --- | --- |
-| A page turn, reader opened from Home | 123 | 3.8 |
-| A page turn, reader opened from the Library | 98 to 107 for the Library alone | 20.5 |
-| The Library screen appears | 140 | 49 |
+| A page turn, reader opened from Home: Home's three queries | 123 | 3.8 |
+| A page turn, reader opened from the Library: the Library's query alone | 98 to 107 | 13 |
+| The same with the Now Reading bar's query, in the tab view | not measured | 20.5 |
+| The Library screen appears | 140 (the new code fetching everything, as the old did) | 49 |
 | Home's Continue Reading query | 36 (3,000 books read) | 0.9 (20 read) |
 | Home's Recently Added query | 69 (6,666 read) | 0.9 (20 read) |
 | The Now Reading bar's query | 35 (3,000 read) | 0.6 (1 read) |
@@ -68,8 +71,13 @@ fetched whole, as before.
 about 100 ms at 800 books down and 170 ms at 1,800 down, and by that slope
 roughly 0.3 s near 3,800 and 0.6 s near 7,800. Before, nothing stalled after
 the screen appeared. Someone who scrolls to the bottom of 10,000 books
-meets four stalls. Select All fetches everything, and from then until the
-order or filter changes, a page turn costs what it did before.
+meets four stalls.
+
+**What's fetched stays fetched.** The Library only goes back to the first
+1,000 when the order or filter changes. After you scroll past 800 books it
+holds 2,000, and after Select All or scrolling to the bottom it holds
+everything. From then on a page turn costs more again, up to what it did
+before. The page-turn numbers above are for a Library not yet scrolled.
 
 Not changed: fetching the whole library still takes 110 to 153 ms, depending
 on the order, whenever everything is needed.
@@ -78,7 +86,7 @@ on the order, whenever everything is needed.
 
 | What | Before | After |
 | --- | --- | --- |
-| Select All, Mark as Finished: main thread | 1,213 | 0.7 |
+| Select All, Mark as Finished: saving the places, main thread | 1,213 | 0.7 |
 | Select All, Mark as Finished: until saved | 77,128 | 8 |
 | Select All, Mark as Unread: main thread | 1,075 | 2.5 |
 | Arrange the Library by Recent | 20 | 6.5 |
@@ -86,9 +94,9 @@ on the order, whenever everything is needed.
 | Arrange by Title | 15 | 11 |
 | Search, one letter | 16 | 6 |
 | Search, one word | 3 | 3 |
-| Read `library.json` at launch, cold | 108 | 119 (unchanged, now off the main thread) |
-| Read `positions.json` at launch, cold | 42 | 46 (unchanged, now off the main thread) |
-| Turn the library into text and write it, after adding a book | 14, the text on the main thread | 17, all on the store thread |
+| Read `library.json` at launch, cold | 108 | 119 (same code, the difference is noise) |
+| Read `positions.json` at launch, cold | 42 | 46 (same code) |
+| Turn the library into text and write it, after adding a book | 14 | 17 (same code) |
 
 Marking 10,000 books changed places one at a time. Each change copied the
 whole map of places and queued a rewrite of the whole file, about 1 MB,
@@ -96,10 +104,20 @@ whole map of places and queued a rewrite of the whole file, about 1 MB,
 and `StoreFiles.writeLater` skips a queued write while a newer one for the
 same file waits.
 
-Two changes have no number here, because they move work off the main
-thread and only a phone shows what that's worth: both stores start reading
-at launch on another thread, and `library.json` is written on the store
-thread.
+The Mark as Finished rows time saving the places. The app first builds
+them, which a reviewer measured at 4 to 5 ms warm and about 25 ms cold for
+10,000 books, before and after.
+
+Two changes have no number, because only a phone shows what they're worth.
+Both stores start reading at launch on another thread, so the read has a
+head start on the first screen; the main thread still waits for whatever
+is left when that screen asks. And after adding a book, `library.json` is
+turned into text and written on the store thread, where the text used to
+be made on the main thread.
+
+Sorting by Title or Author threw, and closed the app, for some libraries
+whose titles mix digits of other scripts ("９", "٣") with 0 to 9. That was
+there before this work and is fixed: only 0 to 9 sort as numbers.
 
 Memory for 10,000 books and 5,334 places is about 4 MB of heap, and the two
 files are 2.4 MB and 1.1 MB. Not a problem.
@@ -163,6 +181,8 @@ To undo, clear the app's storage in Settings.
 
 ## Not done
 
+- A Library of exactly 1,000 books with every book picked by hand offers
+  Select All where it should offer Deselect All, until one more tap.
 - Importing thousands of files at once wasn't measured. Other work was
   changing the importers at the same time.
 - Android still decodes both store files whole at launch and rewrites

@@ -45,18 +45,18 @@ class BigLibraryTest {
         it.ref.storageKey to SavedPosition(Locator(href = ""), progression = if (random.nextBoolean()) 1.0 else 0.5, updatedAt = random.nextInt(50).toLong())
     }
 
-    /** How numbers in titles were compared before: cut out, zeros trimmed, shorter first. */
+    /** How numbers in titles were compared before: cut out, zeros trimmed, shorter first. Like the app's, it takes only 0 to 9 for numbers. */
     private val plainNaturalOrder = Comparator<String> { a, b ->
         var i = 0
         var j = 0
         while (i < a.length && j < b.length) {
             val ca = a[i]
             val cb = b[j]
-            if (ca.isDigit() && cb.isDigit()) {
+            if (ca in '0'..'9' && cb in '0'..'9') {
                 val si = i
                 val sj = j
-                while (i < a.length && a[i].isDigit()) i++
-                while (j < b.length && b[j].isDigit()) j++
+                while (i < a.length && a[i] in '0'..'9') i++
+                while (j < b.length && b[j] in '0'..'9') j++
                 val na = a.substring(si, i).trimStart('0')
                 val nb = b.substring(sj, j).trimStart('0')
                 if (na.length != nb.length) return@Comparator na.length - nb.length
@@ -109,6 +109,24 @@ class BigLibraryTest {
             val a = title()
             val b = title()
             assertEquals("\"$a\" against \"$b\"", Integer.signum(plainNaturalOrder.compare(a, b)), Integer.signum(NaturalOrder.compare(a, b)))
+        }
+    }
+
+    /** Titles with other scripts' digits once sorted in a circle, and sorting a library holding them threw. */
+    @Test
+    fun otherScriptsDigitsSortWithoutACircle() {
+        val titles = listOf("進撃９", "進撃10", "進撃の巨人")
+        val (a, b, c) = titles
+        val circle = NaturalOrder.compare(a, b) < 0 && NaturalOrder.compare(b, c) < 0 && NaturalOrder.compare(c, a) < 0
+        assertTrue("each sorts before the next", !circle)
+        val scripts = listOf("進撃", "９", "10", "の巨人", "٣", "2", "x", "０", "007", " ")
+        repeat(2_000) {
+            val books = List(200) { i ->
+                Book(id = "b$i", title = List(1 + random.nextInt(3)) { scripts[random.nextInt(scripts.size)] }.joinToString(""), format = "cbz", kind = PublicationKind.Comic, fileName = "book.cbz")
+            }
+            // Throws "Comparison method violates its general contract" when the order isn't one.
+            arrange(books, emptyMap(), LibraryOptions(sort = LibrarySort.Title))
+            arrange(books.map { it.copy(authors = it.title) }, emptyMap(), LibraryOptions(sort = LibrarySort.Author))
         }
     }
 

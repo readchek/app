@@ -24,14 +24,23 @@ struct LibraryView: View {
         _anyBook = Query(descriptor)
     }
 
+    /// Goes back to fetching the first books. Not while selecting: the
+    /// options can change from another window, and what's selected must
+    /// stay fetched for what's done to it to reach every book.
+    private func startOver() {
+        if selection == nil {
+            limit = LibraryWindow.first
+        }
+    }
+
     var body: some View {
         NavigationStack {
             // Searching is the Search tab's, which covers this library too,
             // so there's one place to search rather than two side by side.
             LibraryContent(sort: sort, filter: filter, layout: layout, limit: $limit, selection: $selection)
                 // A new order or filter starts from its own first books.
-                .onChange(of: sort) { limit = LibraryWindow.first }
-                .onChange(of: filter) { limit = LibraryWindow.first }
+                .onChange(of: sort) { startOver() }
+                .onChange(of: filter) { startOver() }
                 .demoBanner()
                 .navigationTitle(selection.map { $0.isEmpty ? Text("Select Items") : Text("^[\($0.count) Selected](inflect: true)") } ?? Text(filter.navigationTitle))
                 .toolbar {
@@ -166,9 +175,11 @@ private struct LibraryContent: View {
         selection = Set(everything.map(\.id))
     }
 
-    /// Fetches more when `book` is the one near the end of what's here.
+    /// Fetches more when `book` is the one near the end of what's here,
+    /// or the last one, which is reached without passing the other when
+    /// you drag the scroll indicator straight to the bottom.
     private func fetchMore(at book: Book, trigger: UUID?) {
-        guard book.id == trigger else { return }
+        guard let trigger, book.id == trigger || book.id == books.last?.id else { return }
         // The books arriving are below the screen, so there's nothing to
         // animate, and animating thousands of new cells costs a hitch.
         var transaction = Transaction()

@@ -258,7 +258,7 @@ struct LibraryBenchmarkTests {
         }
     }
 
-    /// Lets the main run loop work until `done`, for half a second at most.
+    /// Lets the main run loop work until `done`, for three seconds at most.
     private func spin(until done: () -> Bool) {
         let deadline = Date.now.addingTimeInterval(3)
         while !done(), Date.now < deadline {
