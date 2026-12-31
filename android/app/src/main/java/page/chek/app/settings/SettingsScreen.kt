@@ -33,7 +33,6 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.History
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
@@ -278,8 +277,10 @@ private const val DEFAULTS_KEY = "_defaults"
 
 private fun hostOf(account: ServerAccount): String = Uri.parse(account.baseUrl).host ?: account.baseUrl
 
+/** The newer call that takes `PackageInfoFlags` needs Android 13, and the app runs on Android 9. */
+@Suppress("DEPRECATION")
 private fun versionDescription(context: android.content.Context): String = runCatching {
-    val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
     "${info.versionName} (${info.longVersionCode})"
 }.getOrDefault("?")
 
