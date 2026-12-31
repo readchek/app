@@ -40,6 +40,9 @@ struct ReadingHint: View {
             guard !hasShown else { return }
             // After the page is there, so the hint explains what's on screen.
             try? await Task.sleep(for: .seconds(1))
+            // Its taps aren't how a page is turned with VoiceOver or
+            // Switch Control, which keep the controls up instead.
+            guard !session.keepsControls else { return }
             // The controls would sit over the hint.
             session.hideControls()
             isVisible = true

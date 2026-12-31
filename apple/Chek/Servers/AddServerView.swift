@@ -91,6 +91,7 @@ struct AddServerView: View {
                         ProgressView()
                     } else {
                         Button("Add", role: .confirm, action: connect)
+                            .filledButtonTint()
                             .disabled(!canConnect)
                     }
                 }
@@ -192,6 +193,7 @@ struct SignInView: View {
                             Button("Sign In", role: .confirm) {
                                 signIn(server)
                             }
+                            .filledButtonTint()
                             .disabled(!canSignIn)
                         }
                     }
