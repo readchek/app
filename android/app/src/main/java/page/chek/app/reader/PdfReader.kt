@@ -123,6 +123,7 @@ fun PdfReader(
                     atEnd = past || index == count - 1,
                     // Past the last page "20 of 20" would say you're still on it.
                     label = if (past) "Finished" else "${index + 1} of $count",
+                    firstPosition = if (past) count + 1 else index + 1,
                 )
             )
         }

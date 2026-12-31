@@ -62,6 +62,8 @@ data class ReaderLocation(
     val label: String = "$position of $count",
     /** Whether the slider moves page by page, as in comics, or through the whole book. */
     val scrubsPages: Boolean = true,
+    /** The first page showing, where [position] is the last: they differ on a spread, and past the end it's the page after the last. */
+    val firstPosition: Int = position,
 )
 
 data class TocEntry(val title: String, val href: String, val depth: Int)
@@ -89,6 +91,8 @@ data class OtherDevicePosition(val locator: Locator, val device: String?, val up
 class ReaderSession(val item: ReadingItem, private val app: AppContainer, private val scope: CoroutineScope) {
     var phase by mutableStateOf<ReaderPhase>(ReaderPhase.Loading)
         private set
+    /** Whether a book's own pages turn right to left, once it has opened. */
+    var bookRightToLeft by mutableStateOf(false)
     var location by mutableStateOf<ReaderLocation?>(null)
         private set
     var toc by mutableStateOf<List<TocEntry>>(emptyList())

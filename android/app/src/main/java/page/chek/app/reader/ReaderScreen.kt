@@ -115,12 +115,15 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     SystemBars(visible = controlsUp || sheet != ReaderSheet.None, lightContent = theme == ResolvedTheme.Dark)
     val rightToLeft = ((session.phase as? ReaderPhase.Ready)?.content as? OpenedContent.Comic)
         ?.let { settings.isRightToLeft(it.rightToLeft) && settings.readingMode != ReaderSettings.ReadingMode.Webtoon } == true
-    WindowKeys(enabled = sheet == ReaderSheet.None && session.phase is ReaderPhase.Ready) { code ->
-        when (readerKey(code, controlsUp, rightToLeft, volumeButtons)) {
+    WindowKeys(enabled = sheet == ReaderSheet.None && session.phase is ReaderPhase.Ready) { code, shift ->
+        when (readerKey(code, controlsUp, rightToLeft || session.bookRightToLeft, volumeButtons, shift)) {
             ReaderKey.Next -> session.navigator?.next()
             ReaderKey.Previous -> session.navigator?.previous()
             ReaderKey.ShowControls -> controlsShown = true
-            ReaderKey.HideControls -> if (keepsControls) return@WindowKeys false else controlsShown = false
+            ReaderKey.Close -> {
+                session.flush()
+                onClose()
+            }
             null -> return@WindowKeys false
         }
         true

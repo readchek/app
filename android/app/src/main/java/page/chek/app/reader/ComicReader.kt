@@ -159,6 +159,7 @@ private fun ComicPager(
                         count = count,
                         atEnd = last == count - 1,
                         label = "${pages.first() + 1}–${last + 1} of $count",
+                        firstPosition = pages.first() + 1,
                     )
                 )
             } else if (pages != null) {
@@ -173,6 +174,7 @@ private fun ComicPager(
                         count = count,
                         atEnd = true,
                         label = "Finished",
+                        firstPosition = count + 1,
                     )
                 )
             }

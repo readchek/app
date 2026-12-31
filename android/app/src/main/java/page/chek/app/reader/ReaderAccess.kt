@@ -63,28 +63,46 @@ fun pageName(pages: List<Int>): String =
  * The page a slider lands on when it's asked for [target] from [current],
  * both counted from 0. A step smaller than a page still moves by one, or a
  * short comic's slider would never leave its page.
+ *
+ * [current] is the last page showing and [first] the first. A step back
+ * leaves from the first, or it would land on the other page of the same
+ * spread and go nowhere.
  */
-fun steppedPage(current: Int, target: Float, count: Int): Int {
-    val page = if (target > current) ceil(target) else floor(target)
+fun steppedPage(current: Int, target: Float, count: Int, first: Int = current): Int {
+    val page = if (target > current) ceil(target) else floor(target) - (current - first)
     return page.toInt().coerceIn(0, (count - 1).coerceAtLeast(0))
 }
 
 /** What a hardware key does while reading. */
-enum class ReaderKey { Next, Previous, ShowControls, HideControls }
+enum class ReaderKey { Next, Previous, ShowControls, Close }
 
 /**
  * A keyboard's keys while reading. With the controls up, the arrows and
  * Space belong to them, and Page Up and Page Down still turn the page.
+ * Escape brings them up, then closes the reader, as on iOS. With Shift,
+ * only Space and Tab mean anything here: a book selects text with the rest.
  */
-fun readerKey(keyCode: Int, controlsShown: Boolean, rightToLeft: Boolean, volumeButtons: Boolean): ReaderKey? = when (keyCode) {
+fun readerKey(
+    keyCode: Int,
+    controlsShown: Boolean,
+    rightToLeft: Boolean,
+    volumeButtons: Boolean,
+    shift: Boolean = false,
+): ReaderKey? = when (keyCode) {
+    KeyEvent.KEYCODE_SPACE -> (if (shift) ReaderKey.Previous else ReaderKey.Next).takeIf { !controlsShown }
+    KeyEvent.KEYCODE_TAB -> ReaderKey.ShowControls.takeIf { !controlsShown }
+    else -> if (shift) null else unshiftedKey(keyCode, controlsShown, rightToLeft, volumeButtons)
+}
+
+private fun unshiftedKey(keyCode: Int, controlsShown: Boolean, rightToLeft: Boolean, volumeButtons: Boolean) = when (keyCode) {
     KeyEvent.KEYCODE_VOLUME_DOWN -> ReaderKey.Next.takeIf { volumeButtons }
     KeyEvent.KEYCODE_VOLUME_UP -> ReaderKey.Previous.takeIf { volumeButtons }
     KeyEvent.KEYCODE_PAGE_DOWN -> ReaderKey.Next
     KeyEvent.KEYCODE_PAGE_UP -> ReaderKey.Previous
-    KeyEvent.KEYCODE_ESCAPE -> ReaderKey.HideControls.takeIf { controlsShown }
-    KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER ->
+    KeyEvent.KEYCODE_ESCAPE -> if (controlsShown) ReaderKey.Close else ReaderKey.ShowControls
+    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER ->
         ReaderKey.ShowControls.takeIf { !controlsShown }
-    KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_DOWN -> ReaderKey.Next.takeIf { !controlsShown }
+    KeyEvent.KEYCODE_DPAD_DOWN -> ReaderKey.Next.takeIf { !controlsShown }
     KeyEvent.KEYCODE_DPAD_UP -> ReaderKey.Previous.takeIf { !controlsShown }
     KeyEvent.KEYCODE_DPAD_RIGHT -> (if (rightToLeft) ReaderKey.Previous else ReaderKey.Next).takeIf { !controlsShown }
     KeyEvent.KEYCODE_DPAD_LEFT -> (if (rightToLeft) ReaderKey.Next else ReaderKey.Previous).takeIf { !controlsShown }

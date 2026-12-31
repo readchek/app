@@ -128,7 +128,10 @@ fun BookReader(
                     "window.chek.open(${openConfig(book, session.item.title, currentSettings, currentTheme, currentSystemScale, session.start, session.item.startsAtEnd, after, before)})",
                     null,
                 )
-                "opened" -> session.toc = flatToc(message["toc"])
+                "opened" -> {
+                    session.toc = flatToc(message["toc"])
+                    session.bookRightToLeft = message["rtl"]?.jsonPrimitive?.booleanOrNull == true
+                }
                 "location" -> {
                     val locator = message["locator"]?.let { ChekJson.decodeFromJsonElement(Locator.serializer(), it) } ?: return@BookBridge
                     val position = message["position"]?.jsonPrimitive?.intOrNull ?: 1

@@ -83,7 +83,7 @@ private fun lightScheme(t: AppTheme): ColorScheme = lightColorScheme(
     surfaceContainerHighest = Color(0xFFE6E8F1),
     surfaceBright = Color.White,
     // The edge of a field or a switch, dark enough to find (3:1). Dividers are outlineVariant.
-    outline = Color(0xFF83869A),
+    outline = Color(0xFF7F8296),
     outlineVariant = Color(0xFFE3E5EE),
     error = Color(0xFFC4321F),
     onError = Brand.Paper,
@@ -114,7 +114,7 @@ private fun darkScheme(t: AppTheme): ColorScheme = darkColorScheme(
     surfaceContainerHigh = Color(0xFF20232F),
     surfaceContainerHighest = Color(0xFF292C3A),
     surfaceBright = Color(0xFF262937),
-    outline = Color(0xFF6F7488),
+    outline = Color(0xFF737890),
     outlineVariant = Color(0xFF262937),
     error = Color(0xFFFF9A8A),
     onError = Brand.Ink,

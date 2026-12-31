@@ -10,13 +10,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -76,27 +80,29 @@ class ReaderAccessTest {
     private fun pagesReached(count: Int): Int {
         value = (count - 2).toFloat() / (count - 1)
         pages = count
-        if (!shown) {
-            compose.setContent {
-                ReaderSlider(
-                    value = value,
-                    spoken = "${(value * (pages - 1)).roundToInt() + 1} of $pages",
-                    pages = pages,
-                    chrome = ReaderChrome(Color.White, Color.Black),
-                    enabled = true,
-                    navigator = { navigator },
-                    onValueChange = { value = it },
-                    onValueChangeFinished = {},
-                )
-            }
-            shown = true
-        }
+        if (!shown) showSlider()
         compose.waitForIdle()
         stepForward()
         compose.waitForIdle()
         val config = compose.onNodeWithContentDescription("Position").fetchSemanticsNode().config
         assertEquals("$count of $count", config.getOrNull(SemanticsProperties.StateDescription))
         return (value * (count - 1)).roundToInt()
+    }
+
+    private fun showSlider() {
+        compose.setContent {
+            ReaderSlider(
+                value = value,
+                spoken = "${(value * (pages - 1)).roundToInt() + 1} of $pages",
+                pages = pages,
+                chrome = ReaderChrome(Color.White, Color.Black),
+                enabled = true,
+                navigator = { navigator },
+                onValueChange = { value = it },
+                onValueChangeFinished = {},
+            )
+        }
+        shown = true
     }
 
     private var value by mutableFloatStateOf(0f)
@@ -117,13 +123,44 @@ class ReaderAccessTest {
     }
 
     @Test
+    fun shiftTurnsSpaceBackAndLeavesTheArrowsToABooksText() {
+        assertEquals(ReaderKey.Previous, readerKey(KeyEvent.KEYCODE_SPACE, false, rightToLeft = false, volumeButtons = false, shift = true))
+        assertNull(readerKey(KeyEvent.KEYCODE_DPAD_RIGHT, false, rightToLeft = false, volumeButtons = false, shift = true))
+    }
+
+    @Test
+    fun aStepBackLeavesTheWholeSpread() {
+        // Pages 4 and 5 are showing, so back is page 3, and on is page 6.
+        assertEquals(2, steppedPage(4, 3f, 9, first = 3))
+        assertEquals(5, steppedPage(4, 5f, 9, first = 3))
+        // Past the end, back is the last page.
+        assertEquals(8, steppedPage(8, 7f, 9, first = 9))
+    }
+
+    @Test
+    fun anArrowOnTheSliderMovesOnePage() {
+        value = 1f / 19
+        pages = 20
+        showSlider()
+        val slider = compose.onNodeWithContentDescription("Position")
+        slider.requestFocus()
+        slider.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        assertEquals(2, (value * 19).roundToInt())
+        slider.performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        assertEquals(1, (value * 19).roundToInt())
+    }
+
+    @Test
     fun keysBelongToTheControlsWhileTheyShow() {
         for (code in listOf(KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_RIGHT)) {
             assertNull(readerKey(code, controlsShown = true, rightToLeft = false, volumeButtons = false))
         }
         assertEquals(ReaderKey.Next, readerKey(KeyEvent.KEYCODE_PAGE_DOWN, true, rightToLeft = false, volumeButtons = false))
         assertEquals(ReaderKey.ShowControls, readerKey(KeyEvent.KEYCODE_TAB, false, rightToLeft = false, volumeButtons = false))
-        assertEquals(ReaderKey.HideControls, readerKey(KeyEvent.KEYCODE_ESCAPE, true, rightToLeft = false, volumeButtons = false))
+        assertEquals(ReaderKey.ShowControls, readerKey(KeyEvent.KEYCODE_ESCAPE, false, rightToLeft = false, volumeButtons = false))
+        assertEquals(ReaderKey.Close, readerKey(KeyEvent.KEYCODE_ESCAPE, true, rightToLeft = false, volumeButtons = false))
     }
 
     @Test

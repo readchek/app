@@ -23,7 +23,7 @@ import java.lang.reflect.Proxy
  * wrapped only while the reader shows, and put back after.
  */
 @Composable
-fun WindowKeys(enabled: Boolean, onKey: (Int) -> Boolean) {
+fun WindowKeys(enabled: Boolean, onKey: (code: Int, shift: Boolean) -> Boolean) {
     val activity = LocalContext.current.findHostActivity() ?: return
     val key by rememberUpdatedState(onKey)
     DisposableEffect(activity, enabled) {
@@ -42,7 +42,7 @@ fun WindowKeys(enabled: Boolean, onKey: (Int) -> Boolean) {
                 event.action != KeyEvent.ACTION_DOWN -> taken.remove(event.keyCode)
                 // Alt, Ctrl and Meta make a key someone else's shortcut.
                 event.isAltPressed || event.isCtrlPressed || event.isMetaPressed -> false
-                else -> key(event.keyCode).also { if (it) taken += event.keyCode else taken -= event.keyCode }
+                else -> key(event.keyCode, event.isShiftPressed).also { if (it) taken += event.keyCode else taken -= event.keyCode }
             }
             if (takes) {
                 true
