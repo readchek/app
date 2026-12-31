@@ -1,7 +1,7 @@
 // The parts of the Chek server API the admin panel uses, beside the sign-in
 // calls in ../api.ts. Shapes follow the server's openapi.yaml.
 
-import { type Role, type Session, type User, request } from "../api.ts"
+import { ApiError, type Role, type Session, type User, request } from "../api.ts"
 
 export type ServerInfo = { version: string; setupRequired: boolean }
 
@@ -9,7 +9,14 @@ export type ScanState = {
   status: "idle" | "scanning" | "failed"
   error: string | null
   finishedAt: string | null
+  /** How many files the last scan couldn't read. Absent from servers that don't count them. */
+  failures?: number
 }
+
+/** A file a scan left out, and the server's reason. */
+export type ScanFailure = { path: string; reason: string }
+
+export type ScanFailurePage = { items: ScanFailure[]; nextCursor?: string }
 
 export type Library = {
   id: number
@@ -131,6 +138,33 @@ export function scanLibrary(session: Session, id: number): Promise<void> {
     ...auth(session),
     method: "POST",
   })
+}
+
+/** How many files a library's scans can ask for at a time. */
+export const SCAN_FAILURE_PAGE = 50
+
+/**
+ * One page of the files a library's last scan couldn't read. A server from
+ * before it kept them has no such route, which reads as none.
+ */
+export async function scanFailures(
+  session: Session,
+  id: number,
+  cursor?: string,
+): Promise<ScanFailurePage> {
+  const query = new URLSearchParams({ limit: String(SCAN_FAILURE_PAGE) })
+  if (cursor) query.set("cursor", cursor)
+  try {
+    const page = await request<Partial<ScanFailurePage>>(
+      session.server,
+      `/api/v1/libraries/${id}/scan/failures?${query}`,
+      auth(session),
+    )
+    return { items: page.items ?? [], nextCursor: page.nextCursor || undefined }
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return { items: [] }
+    throw error
+  }
 }
 
 export function folders(session: Session, path?: string): Promise<FolderList> {

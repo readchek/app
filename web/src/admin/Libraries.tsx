@@ -7,6 +7,7 @@ import { Badge } from "../components/ui/badge.tsx"
 import { buttonVariants } from "../components/ui/button.tsx"
 import { Skeleton } from "../components/ui/skeleton.tsx"
 import { Heading, adminSession } from "./AdminShell.tsx"
+import { ScanFailures } from "./ScanFailures.tsx"
 import { type Library, libraries } from "./api.ts"
 import { ago, call, message } from "./util.ts"
 
@@ -109,6 +110,8 @@ export function Libraries() {
                       </span>
                       <ChevronRight />
                     </Link>
+                    {/* Beside the row's link, not in it: a link can't hold a button. */}
+                    <ScanFailures library={library} class="-mt-2 mb-4 block" />
                   </li>
                 )}
               </For>

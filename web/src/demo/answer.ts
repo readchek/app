@@ -229,6 +229,12 @@ export async function answer(request: Request, backend: Backend): Promise<Respon
         url,
       )
     }
+    // Every file in the demo's libraries reads, so a scan left none out.
+    if (parts[0] === "libraries" && parts[2] === "scan" && parts[3] === "failures") {
+      return catalog.libraries.some((library) => library.id === Number(parts[1]))
+        ? json({ items: [] })
+        : missing()
+    }
     if (parts[0] === "series" && parts.length === 2) {
       const series = catalog.series.find((one) => one.id === Number(parts[1]))
       return series ? json(series) : missing()
