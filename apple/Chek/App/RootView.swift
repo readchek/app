@@ -82,7 +82,7 @@ struct RootView: View {
                 router.tab = .library
                 library.importBooks(from: urls)
             case .failure(let error):
-                library.failures.append(ImportFailure(fileName: String(localized: "Files"), error: DisplayError(error)))
+                library.report(ImportFailure(fileName: String(localized: "Files"), error: DisplayError(error)))
             }
         }
         .importFailureAlert()

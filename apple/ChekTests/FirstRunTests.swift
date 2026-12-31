@@ -1,3 +1,4 @@
+import ChekReader
 import Foundation
 import SwiftData
 import Testing
@@ -73,10 +74,41 @@ struct FirstRunTests {
             #expect(!library.isShowingFailures)
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(library.isShowingFailures)
-        #expect(library.failures.count == 3)
+        try await wait { library.isShowingFailures }
+        #expect(library.shownFailures.count == 3)
         #expect(library.failureSummary.contains("Chek doesn't support this kind of file.\n\na.cbr\nb.cbr"))
         #expect(library.failureSummary.contains("Broken.epub\nThe file may be damaged."))
+    }
+
+    /// Waits up to ten seconds for `condition`.
+    @MainActor private func wait(until condition: () -> Bool) async throws {
+        for _ in 0..<1000 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(condition())
+    }
+
+    @Test @MainActor func aStalledFileDoesNotHoldBackTheOthers() async throws {
+        let (stalled, resume) = AsyncStream.makeStream(of: Void.self)
+        let library = LibraryStore(context: try ModelContainer.chek(inMemory: true).mainContext, patience: .milliseconds(50)) { url in
+            if url.lastPathComponent == "Stalled.epub" {
+                for await _ in stalled {}
+            }
+            throw ReaderError.unsupportedFormat(fileName: nil)
+        }
+        library.importBooks(from: ["Stalled.epub", "a.cbr", "b.cbr"].map { URL(filePath: "/" + $0) })
+        try await wait { library.isShowingFailures }
+        #expect(library.imports.map(\.fileName) == ["Stalled.epub"])
+        #expect(Set(library.shownFailures.map(\.fileName)) == ["a.cbr", "b.cbr"])
+
+        // It fails while the alert is up: the text stays, and it's next.
+        resume.finish()
+        try await wait { library.imports.isEmpty }
+        #expect(library.shownFailures.count == 2)
+        library.isShowingFailures = false
+        #expect(!library.isShowingFailures)
+        try await wait { library.isShowingFailures }
+        #expect(library.shownFailures.map(\.fileName) == ["Stalled.epub"])
     }
 
     @Test func newBooksShowUnderTheRightFilters() {
