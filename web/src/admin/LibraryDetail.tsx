@@ -147,7 +147,13 @@ export function LibraryDetail() {
                   Every admin, and{" "}
                   <Show
                     when={readers().length > 0}
-                    fallback={people.error ? "readers that couldn't be loaded" : "no readers yet"}
+                    fallback={
+                      people.error
+                        ? "readers that couldn't be loaded"
+                        : people()
+                          ? "no readers yet"
+                          : "…"
+                    }
                   >
                     {count(readers().length, "reader", "readers")}:{" "}
                     <span class="text-foreground">

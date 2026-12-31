@@ -370,6 +370,27 @@ for (const [from, link, request, title] of [
     }))
 }
 
+for (const [path, request, says, never] of [
+  ["/shared/chek.test/series/1", /continue-reading/, /place .* couldn't be/, "Start Reading"],
+  ["/admin/extensions", /v1\/settings/, /answered 500/, "Let people add any repository"],
+  ["/admin/settings", /v1\/server$/, /Couldn't load/, "…"],
+  [
+    chapter,
+    /order=asc.*offset|offset.*order=asc|chapters\?.*limit=100/,
+    /answered 500/,
+    "Loading…",
+  ],
+] as const) {
+  test.concurrent(`a failed request is said, not guessed at: ${screens[path]}`, () =>
+    on(path, {}, async (page) => {
+      await page.route(request, (route) => route.fulfill({ status: 500, json: {} }))
+      if (path === chapter) await page.getByRole("button", { name: "Chapters" }).press("Enter")
+      else await page.reload()
+      await page.getByText(says).first().waitFor()
+      expect(await page.getByText(never, { exact: true }).filter({ visible: true }).count()).toBe(0)
+    }))
+}
+
 for (const [path, name] of Object.entries(screens)) {
   test.concurrent(`any one failed request leaves the screen up: ${name}`, () =>
     on(path, {}, async (page) => {

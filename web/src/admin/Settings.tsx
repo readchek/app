@@ -53,7 +53,9 @@ export function Settings() {
             </div>
             <div class="flex justify-between gap-4 py-3">
               <dt class="text-muted-foreground">Version</dt>
-              <dd class="font-semibold">{info()?.version ?? "…"}</dd>
+              <dd class="font-semibold">
+                {info.error ? "Couldn't load" : (info()?.version ?? "…")}
+              </dd>
             </div>
           </dl>
           <p class="text-sm leading-relaxed text-muted-foreground">

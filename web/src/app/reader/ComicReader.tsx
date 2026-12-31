@@ -433,7 +433,8 @@ export function ComicReader(props: { book: ComicBook }) {
           controls.hold("contents", open)
         }}
         title={book.toc ? undefined : "Chapters"}
-        loading={!book.toc && seriesList() === undefined}
+        loading={!book.toc && !seriesList.error && seriesList() === undefined}
+        error={book.toc ? undefined : seriesList.error}
         items={book.toc ?? seriesItems()}
         current={
           book.toc ? undefined : seriesItems().find((_, index) => seriesList()?.[index]?.current)

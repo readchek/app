@@ -145,7 +145,13 @@ export function Extensions() {
         <AddRepository onAdded={(added) => mutate((items) => [...(items ?? []), added])} />
 
         <Section title="People's own repositories">
-          <div class="border-y">
+          <Show when={policy.error}>
+            <Alert variant="destructive">
+              <AlertCircle />
+              <p>{message(policy.error)}</p>
+            </Alert>
+          </Show>
+          <div class={policy.error ? "hidden" : "border-y"}>
             <Toggle
               class="flex items-start justify-between gap-4 py-4 data-[disabled]:cursor-default [&:not([data-disabled])]:cursor-pointer"
               checked={policy()?.allowAnyRepository ?? false}

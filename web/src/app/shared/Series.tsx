@@ -121,7 +121,15 @@ export function Series() {
                 </>
               }
               actions={
-                <Show when={nextUp()}>
+                <Show
+                  // Without knowing where you are, a button would start you over.
+                  when={!reading.error && nextUp()}
+                  fallback={
+                    <Show when={reading.error}>
+                      <Failure error={new Error("Your place in this series couldn't be loaded.")} />
+                    </Show>
+                  }
+                >
                   {(next) => (
                     <Link
                       to="/read/$server/$publicationId"
