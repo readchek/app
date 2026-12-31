@@ -215,6 +215,12 @@
     "Check its sign-in details under Advanced." : {
 
     },
+    "Check that this device is on the same network, that the library is running, and that %@ is its port." : {
+
+    },
+    "Check that this device is on the same network. The address may need a port too, such as %@:8080." : {
+
+    },
     "Check the Address" : {
 
     },
@@ -228,6 +234,12 @@
 
     },
     "Check the details and that they still have access to the repository." : {
+
+    },
+    "Check the spelling and your internet connection." : {
+
+    },
+    "Check the spelling, and that this device is on the same network as the library." : {
 
     },
     "Check your internet connection and try again." : {
@@ -248,6 +260,9 @@
     "Chek %@ is on the App Store." : {
 
     },
+    "Chek Can't Reach Your Network" : {
+
+    },
     "Chek checks for new chapters in series you follow a few times a day and notifies you." : {
 
     },
@@ -258,6 +273,9 @@
 
     },
     "Chek looks for new versions of this library's sites a few times a day and shows how many are waiting on the Shared tab." : {
+
+    },
+    "Chek only uses http:// for libraries on your own network. Use the library's https:// address." : {
 
     },
     "Chek replaces Chibi Manga. To report a problem by email instead, write to support@chek.page." : {
@@ -344,13 +362,16 @@
     "Couldn't Connect" : {
 
     },
+    "Couldn't Connect Securely" : {
+
+    },
     "Couldn't Download This Book" : {
 
     },
     "Couldn't Download “%@”" : {
 
     },
-    "Couldn't Find a Library" : {
+    "Couldn't Find This Address" : {
 
     },
     "Couldn't Load %@" : {
@@ -458,6 +479,9 @@
     "Everywhere" : {
 
     },
+    "Files" : {
+
+    },
     "Filters" : {
 
     },
@@ -518,6 +542,9 @@
     "Home" : {
 
     },
+    "If the library's address starts with http://, type that too. Otherwise its certificate isn't one this device trusts." : {
+
+    },
     "Incorrect User Name or Password" : {
 
     },
@@ -540,6 +567,9 @@
 
     },
     "Its saved details aren't shown. Enter new ones to replace them, or choose None to remove them." : {
+
+    },
+    "Its server had a problem (error %lld). Try again in a few minutes." : {
 
     },
     "Larger Text" : {
@@ -689,6 +719,9 @@
     "Not Now" : {
 
     },
+    "Not a Chek Library" : {
+
+    },
     "Not checked yet. Pull down to refresh." : {
 
     },
@@ -740,13 +773,22 @@
     "Only the Administrator Can Change This Repository" : {
 
     },
+    "Open %@ in a browser to make its first account, then sign in here." : {
+
+    },
     "Open Sample Library" : {
+
+    },
+    "Open Settings" : {
 
     },
     "Open Thread" : {
 
     },
     "Opening Stopped" : {
+
+    },
+    "Opening the sample library…" : {
 
     },
     "Order" : {
@@ -1058,6 +1100,9 @@
     "Smaller Text" : {
 
     },
+    "Something answered at this address, but it isn't a Chek library. Check the address and its port." : {
+
+    },
     "Sort By" : {
 
     },
@@ -1089,6 +1134,12 @@
       "comment" : "Plain text files, and the text settings section in the reader"
     },
     "That's the last one" : {
+
+    },
+    "The Library Didn't Answer" : {
+
+    },
+    "The Library Isn't Answering" : {
 
     },
     "The address of the folder containing its index.json, or a GitHub repository as github:owner/repo. Everyone with access to this library can add sites from it." : {
@@ -1133,6 +1184,9 @@
     "They download one at a time while Chek is open and stay on this device until you remove them." : {
 
     },
+    "This Address Isn't Secure" : {
+
+    },
     "This Book" : {
 
     },
@@ -1140,6 +1194,9 @@
 
     },
     "This Comic" : {
+
+    },
+    "This Library Isn't Set Up Yet" : {
 
     },
     "This book doesn't have a table of contents." : {
@@ -1151,7 +1208,16 @@
     "This book opens once it has finished downloading." : {
 
     },
+    "This device doesn't trust the certificate at this address. Check the address, or ask whoever runs the library." : {
+
+    },
     "This library has been removed." : {
+
+    },
+    "This library is empty. [Add a folder of books](chek-action://admin) on its web page, and they appear here." : {
+
+    },
+    "This library is on your own network. Check that Wi-Fi is on, and that Local Network is on for Chek in Settings." : {
 
     },
     "This library needs a newer version of Chek before sites can be added. Ask its administrator." : {
@@ -1299,6 +1365,9 @@
 
     },
     "You're signed in as %@ in “%@”." : {
+
+    },
+    "You've finished every book in your library. [Add more](chek-action://add) from Files." : {
 
     },
     "Your password is sent only to this library." : {

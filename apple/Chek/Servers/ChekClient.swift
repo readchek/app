@@ -12,12 +12,38 @@ nonisolated struct ChekClient: Sendable {
 
     // MARK: - Signing in
 
-    /// Checks that `baseURL` is a running Chek server.
-    static func checkHealth(at baseURL: URL, session: URLSession = .shared) async throws(ChekError) {
+    /// Checks that `baseURL` is a running Chek server, and returns the
+    /// address it answered at. A redirect from http:// to https:// makes
+    /// that different, and signing in there directly keeps the redirect
+    /// from turning the request into another kind.
+    static func checkHealth(at baseURL: URL, session: URLSession = .shared) async throws(ChekError) -> URL {
         struct Health: Decodable { var status: String }
         let request = URLRequest(url: baseURL.appending(path: "health"), timeoutInterval: 10)
-        let health: Health = try await send(request, session: session)
-        guard health.status == "ok" else { throw .invalidResponse }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            throw .offline(error)
+        } catch {
+            throw .invalidResponse
+        }
+        guard let http = response as? HTTPURLResponse else { throw .invalidResponse }
+        guard 200..<300 ~= http.statusCode else { throw http.statusCode == 404 ? .notFound : .server(status: http.statusCode, code: nil) }
+        guard (try? decoder.decode(Health.self, from: data))?.status == "ok" else { throw .invalidResponse }
+        guard let answered = http.url, answered.lastPathComponent == "health",
+              let root = ServerStore.serverRoot(of: answered.deletingLastPathComponent())
+        else { return baseURL }
+        return root
+    }
+
+    /// Whether nobody has made the first account at `baseURL` yet, so no
+    /// password can be right. Older servers can't say.
+    static func needsSetup(at baseURL: URL, session: URLSession = .shared) async -> Bool {
+        struct Info: Decodable { var setupRequired: Bool }
+        let request = URLRequest(url: baseURL.appending(path: "api/v1/server"), timeoutInterval: 10)
+        let info: Info? = try? await send(request, session: session)
+        return info?.setupRequired ?? false
     }
 
     static func signIn(at baseURL: URL, name: String, password: String, device: String, session: URLSession = .shared) async throws(ChekError) -> ChekAPI.Session {

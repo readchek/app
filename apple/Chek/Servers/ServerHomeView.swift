@@ -55,6 +55,8 @@ final class ServerHomeModel {
         var sources: [ChekAPI.InstalledExtension]?
         var recentlyAdded: [RemotePublication]
         var libraries: [ChekAPI.Library]
+        /// Whether you run this library and it has nothing in it yet.
+        var isYoursToFill = false
     }
 
     private(set) var state: LoadState<Content> = .idle
@@ -74,7 +76,7 @@ final class ServerHomeModel {
         }
         let account = account
         do {
-            let content = try await servers.request(account) { client throws(ChekError) in
+            var content = try await servers.request(account) { client throws(ChekError) in
                 // They load side by side. `async let` loses the error
                 // type, so it's restored for the store to see sign-outs.
                 do {
@@ -100,6 +102,10 @@ final class ServerHomeModel {
                 } catch {
                     throw .invalidResponse
                 }
+            }
+            if content.libraries.isEmpty {
+                let user = try? await servers.request(account) { client throws(ChekError) in try await client.currentUser() }
+                content.isYoursToFill = user?.isAdmin ?? false
             }
             state = .loaded(content)
             staleError = nil
@@ -252,7 +258,15 @@ private struct ServerHomeContent: View {
                     }
                     SectionHeader(title: "Collections")
                         .headerRow()
-                    if content.libraries.isEmpty {
+                    if content.libraries.isEmpty, content.isYoursToFill {
+                        // Whoever runs the library is the one to add some, so
+                        // telling them to ask themselves would lead nowhere.
+                        Text("This library is empty. [Add a folder of books](chek-action://admin) on its web page, and they appear here.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .listRowSeparator(.hidden)
+                            .environment(\.openURL, OpenURLAction { _ in .systemAction(account.baseURL.appending(path: "admin")) })
+                    } else if content.libraries.isEmpty {
                         // A reader starts with no libraries until the
                         // admin shares some, which the server can't say
                         // more about.

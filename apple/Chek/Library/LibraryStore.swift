@@ -25,11 +25,31 @@ final class LibraryStore {
     }
 
     /// ``failures`` as one message.
-    var failureSummary: String {
-        failures.map { failure in
-            [failure.fileName, failure.error.title, failure.error.message].compactMap(\.self).joined(separator: "\n")
+    var failureSummary: String { Self.summary(of: failures) }
+
+    /// Every file that couldn't be added, under the reason they share, so a
+    /// folder of one unsupported kind doesn't say so once per file.
+    static func summary(of failures: [ImportFailure]) -> String {
+        var reasons: [DisplayError] = []
+        for failure in failures where !reasons.contains(failure.error) {
+            reasons.append(failure.error)
+        }
+        return reasons.map { reason in
+            let files = failures.filter { $0.error == reason }.map(\.fileName)
+            let why = [reason.title, reason.message].compactMap(\.self)
+            return (files.count == 1 ? files + why : why + [""] + files.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+                .joined(separator: "\n")
         }
         .joined(separator: "\n\n")
+    }
+
+    /// The last book added from a file, so the library can make sure it
+    /// shows. An id with it, since two books in a row can be alike.
+    private(set) var lastAdded: Added?
+
+    struct Added: Equatable {
+        var id: UUID
+        var kind: PublicationKind
     }
 
     private let context: ModelContext
@@ -51,6 +71,7 @@ final class LibraryStore {
                     let imported = try await BookImporter.importBook(from: url)
                     context.insert(Book(imported))
                     save()
+                    lastAdded = Added(id: imported.id, kind: imported.kind)
                 } catch {
                     failures.append(ImportFailure(fileName: job.fileName, error: DisplayError(error)))
                 }

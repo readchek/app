@@ -70,13 +70,19 @@ struct RootView: View {
         .onOpenURL { url in
             // Files opened from other apps are added to the library.
             guard url.isFileURL else { return }
+            // They have to be seen arriving, whatever was on screen.
+            router.sheet = nil
+            router.closeReader()
             router.tab = .library
             library.importBooks(from: [url])
         }
         .fileImporter(isPresented: $router.isImportingFiles, allowedContentTypes: BookImporter.contentTypes, allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result {
+            switch result {
+            case .success(let urls):
                 router.tab = .library
                 library.importBooks(from: urls)
+            case .failure(let error):
+                library.failures.append(ImportFailure(fileName: String(localized: "Files"), error: DisplayError(error)))
             }
         }
         .importFailureAlert()
