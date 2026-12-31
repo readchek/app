@@ -11,29 +11,24 @@ struct KeptPlace {
     struct Report: Equatable {
         var location: Locator?
         var turned: Locator?
+        /// Whether the reader is still being taken to a place that's already kept.
+        var isArriving = false
     }
 
     /// Whether the page the publication opens on is a place of its own, as
     /// when it has none yet. Only until a page is turned.
     private var keepsOpeningPage: Bool
     private var lastTurned: Locator?
-    /// Whether the reader is being taken to a place that's already kept.
-    private var isArriving = false
-    /// The page that place landed on, until another is turned to.
+    /// The page a place already kept landed on, until another is turned to.
     private var landing: Locator?
 
     init(start: Locator?) {
         keepsOpeningPage = start == nil
     }
 
-    /// Going to a place the server already holds, such as another device's.
-    mutating func willArrive() {
-        isArriving = true
-    }
-
-    /// The reader is there, having last turned to `turned`.
+    /// The reader went to a place the server already holds, such as another
+    /// device's, and `turned` is the page it landed on.
     mutating func didArrive(turned: Locator?) {
-        isArriving = false
         lastTurned = turned
         landing = turned
         keepsOpeningPage = false
@@ -42,17 +37,18 @@ struct KeptPlace {
     /// The place to save for `report`, if it's a new one. The last page
     /// finishes a publication however it was reached.
     mutating func place(in report: Report, isAtEnd: Bool, isFinished: Bool) -> Locator? {
-        guard !isArriving, let location = report.location else { return nil }
+        guard !report.isArriving, let location = report.location else { return nil }
+        let finishes = isAtEnd && !isFinished
         let isNew = report.turned != lastTurned
         lastTurned = report.turned
         if isNew, let turned = report.turned {
             keepsOpeningPage = false
             // Reported again once its position is known, which isn't a turn.
-            if let landing, turned.isSamePlace(as: landing) { return nil }
+            if let landing, turned.isSamePlace(as: landing) { return finishes ? turned : nil }
             landing = nil
             return turned
         }
-        return keepsOpeningPage || (isAtEnd && !isFinished) ? location : nil
+        return keepsOpeningPage || finishes ? location : nil
     }
 }
 

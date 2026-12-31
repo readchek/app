@@ -27,7 +27,11 @@ private struct PositionRecorder: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: KeptPlace.Report(location: session.controller.location, turned: session.controller.turnedLocation)) { old, report in
+            .onChange(of: KeptPlace.Report(
+                location: session.controller.location,
+                turned: session.controller.turnedLocation,
+                isArriving: session.isArriving
+            )) { old, report in
                 guard let location = report.location, session.controller.state == .ready else { return }
                 let isAtEnd = session.isOnLastPage
                 if let place = session.keptPlace.place(in: report, isAtEnd: isAtEnd, isFinished: progress.isFinished(session.item.ref)) {

@@ -21,7 +21,7 @@ private struct OtherDevicePrompt: ViewModifier {
         ) {
             Button("Continue") {
                 if let locator = sync.useOtherDevicePosition(for: session.item.ref) {
-                    Task { await session.go(toKept: locator) }
+                    session.go(toKept: locator)
                 }
             }
             .keyboardShortcut(.defaultAction)

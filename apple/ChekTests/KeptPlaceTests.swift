@@ -14,8 +14,8 @@ struct KeptPlaceTests {
         )
     }
 
-    private func place(_ kept: inout KeptPlace, _ location: Locator, turned: Locator? = nil, isAtEnd: Bool = false, isFinished: Bool = false) -> Locator? {
-        kept.place(in: KeptPlace.Report(location: location, turned: turned), isAtEnd: isAtEnd, isFinished: isFinished)
+    private func place(_ kept: inout KeptPlace, _ location: Locator, turned: Locator? = nil, isArriving: Bool = false, isAtEnd: Bool = false, isFinished: Bool = false) -> Locator? {
+        kept.place(in: KeptPlace.Report(location: location, turned: turned, isArriving: isArriving), isAtEnd: isAtEnd, isFinished: isFinished)
     }
 
     @Test func openingAndLayingOutABookKeepItsPlace() {
@@ -52,9 +52,8 @@ struct KeptPlaceTests {
     @Test func goingToAnotherDevicesPlaceKeepsNothingUntilAPageIsTurned() {
         var kept = KeptPlace(start: page(0.62))
         #expect(place(&kept, page(0.5)) == nil)
-        kept.willArrive()
         let landing = page(0.3, in: 5)
-        #expect(place(&kept, landing, turned: landing) == nil)
+        #expect(place(&kept, landing, turned: landing, isArriving: true) == nil)
         kept.didArrive(turned: landing)
         #expect(place(&kept, landing, turned: landing) == nil)
         // The same page, now with its position.
@@ -64,5 +63,20 @@ struct KeptPlaceTests {
         #expect(place(&kept, next, turned: next) == next)
         // Turning back to it is a turn.
         #expect(place(&kept, known, turned: known) == known)
+    }
+
+    @Test func aPageTurnedOnTheWayToAnotherDevicesPlaceIsKept() {
+        var kept = KeptPlace(start: page(0.62))
+        #expect(place(&kept, page(0.7), turned: page(0.7), isArriving: true) == nil)
+        // The turn took over, so the reader never got there.
+        #expect(place(&kept, page(0.7), turned: page(0.7)) == page(0.7))
+    }
+
+    @Test func anotherDevicesPlaceOnTheLastPageFinishesTheBook() {
+        var kept = KeptPlace(start: page(0.62))
+        let landing = page(0.9, in: 5)
+        kept.didArrive(turned: landing)
+        #expect(place(&kept, landing, turned: landing, isAtEnd: true) == landing)
+        #expect(place(&kept, landing, turned: landing, isAtEnd: true, isFinished: true) == nil)
     }
 }
