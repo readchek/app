@@ -60,7 +60,6 @@ struct SettingsView: View {
                     Button("Done", role: .confirm) {
                         dismiss()
                     }
-                    .filledButtonTint()
                 }
             }
         }

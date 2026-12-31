@@ -67,7 +67,6 @@ import page.chek.app.ui.components.ChekTopBar
 import page.chek.app.ui.components.Cover
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.rememberLazyListState
-import page.chek.app.ui.theme.filledButtonColors
 
 /** A series on a server: its cover, a button to read on, then every volume or chapter in order. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -193,7 +192,6 @@ private fun SeriesHeader(
             if (next != null) {
                 Button(
                     onClick = { onOpen(next.first) },
-                    colors = filledButtonColors(),
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.weight(1f).heightIn(min = ButtonDefaults.MinHeight + 8.dp),
                 ) {

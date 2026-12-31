@@ -1,6 +1,5 @@
 package page.chek.app.settings
 
-import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -364,7 +363,7 @@ internal fun SectionHeader(title: String) {
         title,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
+        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp),
     )
 }
 

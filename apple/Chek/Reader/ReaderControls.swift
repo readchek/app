@@ -16,7 +16,6 @@ private struct ReaderToolbars: ViewModifier {
     let open: (ReadingTarget) -> Void
     @Environment(AppRouter.self) private var router
     @Environment(ReaderSettings.self) private var settings
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -49,7 +48,7 @@ private struct ReaderToolbars: ViewModifier {
             .overlay(alignment: .bottom) {
                 if session.isShowingControls, session.controller.state == .ready {
                     ReaderBottomBar(session: session, opening: opening, open: open)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.smooth(duration: 0.25), value: session.isShowingControls)
@@ -138,9 +137,6 @@ private struct ReaderBottomBar: View {
                 }
             }
         }
-        // The bar's height is fixed, so its symbols stop growing before they
-        // leave it, and a long press shows them large, as on system bars.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         // As wide as the screen allows, and no wider than reads well on
         // an iPad.
         .frame(maxWidth: 560)
@@ -171,11 +167,7 @@ private struct BarComments: View {
         }
         .buttonStyle(.borderless)
         .glassEffect(.regular.interactive(), in: .capsule)
-        .accessibilityShowsLargeContentViewer {
-            Label("Comments", systemImage: "bubble")
-        }
-        // A site that doesn't say how many isn't a chapter with none.
-        .accessibilityLabel(comments.count.map { Text("^[\($0) comment](inflect: true)") } ?? Text("Comments"))
+        .accessibilityLabel(Text("^[\(comments.count ?? 0) comment](inflect: true)"))
     }
 
     private var label: some View {
@@ -239,9 +231,6 @@ private struct SeriesStepButton: View {
         }
         .disabled(lookup.target == nil || opening != nil)
         .modifier(BarButton())
-        .accessibilityShowsLargeContentViewer {
-            Label { title } icon: { Image(systemName: direction == .previous ? "backward.end.fill" : "forward.end.fill") }
-        }
         .accessibilityValue(lookup.target.map { Text($0.title) } ?? Text(""))
     }
 
@@ -354,8 +343,8 @@ private struct ReaderTitle: View {
 }
 
 /// Where the reader is in what's open, worked out the same way for the
-/// slider, for the words under the title and for VoiceOver.
-struct ReaderPlace {
+/// slider and for the words under the title.
+private struct ReaderPlace {
     let session: ReaderSession
 
     private var controller: ReaderController { session.controller }
@@ -376,8 +365,7 @@ struct ReaderPlace {
     var position: Double {
         // Reflowing text's last screen can sit on an earlier position than
         // the last, which would leave the thumb short of the end at 100%.
-        // Pages are exact, and page 399 of 400 is past the threshold too.
-        let isAtEnd = !showsPages && (controller.location?.locations.totalProgression ?? 0) >= ReadingStatus.finishedThreshold
+        let isAtEnd = (controller.location?.locations.totalProgression ?? 0) >= ReadingStatus.finishedThreshold
         return isAtEnd && count > 1 ? Double(count) : Double(controller.location?.locations.position ?? 1)
     }
 
@@ -418,35 +406,7 @@ private struct ReaderScrubber: View {
                     session.scrubbing = nil
                 }
             }
-            // The slider's own steps are a tenth of the way, and it says a
-            // percentage. This says what the title does, a page at a time.
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text("Position"))
-            .accessibilityValue(Text(place.label.spoken))
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: step(forward: true, in: place)
-                case .decrement: step(forward: false, in: place)
-                @unknown default: break
-                }
-            }
-        }
-    }
-
-    private func step(forward: Bool, in place: ReaderPlace) {
-        let target = Double(ScrubberPlace.stepped(
-            from: Int(session.scrubbing ?? place.position),
-            forward: forward,
-            count: place.count,
-            showsPages: place.showsPages
-        ))
-        session.scrubbing = target
-        Task {
-            await session.controller.go(toPosition: Int(target))
-            // Another step may already be on its way.
-            if session.scrubbing == target {
-                session.scrubbing = nil
-            }
         }
     }
 }

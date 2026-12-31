@@ -34,7 +34,6 @@ struct LibraryView: View {
                             Button("Done", role: .confirm) {
                                 withAnimation(.snappy) { selection = nil }
                             }
-                            .filledButtonTint()
                         }
                     } else {
                         ToolbarItemGroup(placement: .primaryAction) {
@@ -125,7 +124,6 @@ private struct LibraryContent: View {
     @Query private var books: [Book]
     @State private var bookToRemove: Book?
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(AppRouter.self) private var router
     @Environment(LibraryStore.self) private var library
 
     init(sort: LibrarySort, filter: LibraryFilter, layout: LibraryLayout, selection: Binding<Set<UUID>?>) {
@@ -175,7 +173,7 @@ private struct LibraryContent: View {
                                 let item = PublicationItem(book)
                                 if selection != nil {
                                     PublicationCell(item: item)
-                                        .selectable(book.id, item: item, in: $selection)
+                                        .selectable(book.id, in: $selection)
                                 } else {
                                     PublicationCell(item: item)
                                         .contextMenu {
@@ -199,14 +197,6 @@ private struct LibraryContent: View {
                             // While selecting, a tap is the list's to
                             // select the row, not the row's to open the book.
                             .allowsHitTesting(selection == nil)
-                            // VoiceOver doesn't touch, so it's told the same.
-                            .accessibilityAction {
-                                if selection == nil {
-                                    router.open(ReadingItem(book))
-                                } else if selection?.remove(book.id) == nil {
-                                    selection?.insert(book.id)
-                                }
-                            }
                             .contextMenu {
                                 BookActions(book: book, bookToRemove: $bookToRemove)
                             }
@@ -293,14 +283,13 @@ private struct SelectionActions: View {
 extension View {
     /// Makes a grid cell pick `id` in and out of `selection` when tapped,
     /// instead of opening, and shows whether it's picked.
-    fileprivate func selectable(_ id: UUID, item: PublicationItem, in selection: Binding<Set<UUID>?>) -> some View {
-        modifier(SelectableCell(id: id, item: item, selection: selection))
+    fileprivate func selectable(_ id: UUID, in selection: Binding<Set<UUID>?>) -> some View {
+        modifier(SelectableCell(id: id, selection: selection))
     }
 }
 
 private struct SelectableCell: ViewModifier {
     let id: UUID
-    let item: PublicationItem
     @Binding var selection: Set<UUID>?
 
     private var isSelected: Bool { selection?.contains(id) ?? false }
@@ -320,25 +309,17 @@ private struct SelectableCell: ViewModifier {
             .overlay {
                 Color.clear
                     .contentShape(.rect)
-                    .onTapGesture(perform: toggle)
+                    .onTapGesture {
+                        withAnimation(.snappy) {
+                            if isSelected {
+                                selection?.remove(id)
+                            } else {
+                                selection?.insert(id)
+                            }
+                        }
+                    }
             }
-            // One element that selects. VoiceOver presses the cell's own
-            // button otherwise, under the overlay, and opens the book.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(item.title))
-            .accessibilityValue(Text(item.status.caption ?? item.subtitle ?? ""))
-            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction(.default, toggle)
-    }
-
-    private func toggle() {
-        withAnimation(.snappy) {
-            if isSelected {
-                selection?.remove(id)
-            } else {
-                selection?.insert(id)
-            }
-        }
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

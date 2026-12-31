@@ -1,7 +1,5 @@
 package page.chek.app.shared
 
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -200,7 +198,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: @Compo
             title,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            modifier = Modifier.weight(1f),
         )
         trailing?.invoke()
     }
@@ -223,7 +221,7 @@ fun ShelfHeader(title: String, modifier: Modifier = Modifier, onClick: (() -> Un
             .padding(horizontal = Metrics.margin, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false).semantics { heading() })
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
         if (onClick != null) {
             Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowRight,
@@ -309,7 +307,6 @@ fun PublicationShelf(
                 Column(
                     Modifier.width(if (style == ShelfStyle.Featured) Metrics.featuredCoverWidth else Metrics.shelfCoverWidth).combinedClickable(
                         onClick = { onOpen(pub) },
-                        onLongClickLabel = "Download options",
                         onLongClick = if (downloadable) ({
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             menu = true
@@ -391,11 +388,11 @@ fun PublicationRow(
             when (download) {
                 DownloadState.Downloading -> CircularWavyProgressIndicator(Modifier.padding(12.dp).size(24.dp))
                 DownloadState.Downloaded -> IconButton(onClick = { scope.launch { app.downloads.remove(accountId, pub.id) } }) {
-                    Icon(Icons.Outlined.DownloadForOffline, "Remove Download of ${pub.title}", tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Outlined.DownloadForOffline, "Remove Download", tint = MaterialTheme.colorScheme.primary)
                 }
                 else -> if (pub.available) {
                     IconButton(onClick = { app.downloads.download(accountId, pub) }) {
-                        Icon(Icons.Outlined.FileDownload, "Download ${pub.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Outlined.FileDownload, "Download", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

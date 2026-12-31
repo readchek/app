@@ -65,7 +65,6 @@ import page.chek.app.ui.components.ChekLargeTopBar
 import page.chek.app.ui.components.ShapedIcon
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import page.chek.app.ui.theme.filledButtonColors
 
 /** The libraries shared with you. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -147,7 +146,6 @@ fun ServerRow(
         ListItem(
             modifier = Modifier.combinedClickable(
                 onClick = { router.push(Routes.Server(account.id)) },
-                onLongClickLabel = "More",
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     menu = true
@@ -173,7 +171,7 @@ fun ServerRow(
                 )
             },
             trailingContent = {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More for ${account.name}") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
             },
             colors = groupedListItemColors(),
         )
@@ -230,7 +228,6 @@ private fun SharedEmptyState(modifier: Modifier = Modifier) {
         )
         Button(
             onClick = { router.push(Routes.AddServer) },
-            colors = filledButtonColors(),
             shapes = ButtonDefaults.shapes(),
             modifier = Modifier.padding(top = 8.dp),
         ) {

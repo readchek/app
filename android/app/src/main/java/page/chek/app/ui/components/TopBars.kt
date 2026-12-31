@@ -1,6 +1,5 @@
 package page.chek.app.ui.components
 
-import androidx.compose.ui.semantics.heading
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
@@ -55,7 +54,7 @@ fun ChekLargeTopBar(
     val router = LocalRouter.current
     val sampleOpen = showsSampleLabel && isSampleLibraryOpen()
     TopAppBar(
-        title = { Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         subtitle = { AnimatedVisibility(sampleOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) { SampleLibraryLabel() } },
         navigationIcon = { if (showBack) BackButton { router.back() } },
         actions = actions,
@@ -85,7 +84,7 @@ fun ChekTopBar(
     TopAppBar(
         title = {
             AnimatedVisibility(titleVisible, enter = fadeIn(), exit = fadeOut()) {
-                Text(title, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         },
         navigationIcon = { if (showBack) BackButton { router.back() } },

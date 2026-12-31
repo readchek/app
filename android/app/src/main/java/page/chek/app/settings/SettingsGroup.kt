@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import page.chek.app.ui.theme.choiceButtonColors
 
 /** The outer corners of a group of rows, as Android 16's Settings rounds them. */
 internal val GroupShape = RoundedCornerShape(24.dp)
@@ -75,7 +74,6 @@ internal fun <T> ChoiceButtonGroup(
                 onCheckedChange = { if (value != selected) onSelect(value) },
                 enabled = enabled(value),
                 shapes = connectedShapes(index, options.size),
-                colors = choiceButtonColors(),
                 modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
             ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
         }

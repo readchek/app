@@ -27,13 +27,7 @@ final class ReaderSession {
     let item: ReadingItem
     let controller: ReaderController
     private(set) var phase: Phase
-    /// Whether the controls show. They stay up for someone who has no way
-    /// to bring them back: a tap in the middle of the page isn't something
-    /// VoiceOver or Switch Control can land on.
-    var isShowingControls: Bool { showsControls || keepsControls }
-    /// Whether an assistive technology needs the controls to stay.
-    var keepsControls = false
-    private var showsControls = true
+    private(set) var isShowingControls = true
     var panel: Panel?
     /// Where the slider's thumb is while it's dragged, before the reader
     /// moves there. The title says this place until the thumb is let go.
@@ -205,9 +199,8 @@ final class ReaderSession {
     }
 
     func toggleControls() {
-        guard !keepsControls else { return }
-        showsControls.toggle()
-        if !showsControls {
+        isShowingControls.toggle()
+        if !isShowingControls {
             panel = nil
         }
     }
@@ -216,7 +209,7 @@ final class ReaderSession {
     /// Books does.
     func hideControls() {
         guard panel == nil else { return }
-        showsControls = false
+        isShowingControls = false
     }
 
     func show(_ panel: Panel) {
@@ -226,7 +219,7 @@ final class ReaderSession {
     /// Moves to a table of contents entry and gets out of the way.
     func go(to link: ChekReader.Link) async {
         panel = nil
-        showsControls = false
+        isShowingControls = false
         await controller.go(to: link)
     }
 

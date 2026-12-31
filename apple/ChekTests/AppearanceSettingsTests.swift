@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 import Testing
 @testable import Chek
 
@@ -35,19 +35,5 @@ struct AppearanceSettingsTests {
         for icon in AppIcon.allCases {
             #expect(AppIcon(alternateName: icon.alternateName) == icon)
         }
-    }
-
-    /// Text needs 4.5 to 1 against what's behind it, and a filled button's
-    /// text is white.
-    @Test(arguments: [UIUserInterfaceStyle.light, .dark])
-    func whiteTextReadsOnChekButtons(_ style: UIUserInterfaceStyle) {
-        let fill = UIColor(AppTheme.chek.fill).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
-        #expect(fill.getRed(&red, green: &green, blue: &blue, alpha: nil))
-        func linear(_ value: CGFloat) -> CGFloat {
-            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-        }
-        let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
-        #expect(1.05 / (luminance + 0.05) >= 4.5)
     }
 }

@@ -78,10 +78,6 @@ struct ChapterEndPage: View {
                     .lineLimit(3)
             }
             .accessibilityElement(children: .combine)
-            // Named as the thing to press, for Switch Control and Voice
-            // Control too, where a tap at the side of the page isn't.
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { turn?(isNext) }
             .allowsHitTesting(false)
         case .end, .caughtUp:
             (next == .end ? Text("That's the last one") : Text("You're caught up"))
@@ -142,8 +138,7 @@ struct ChapterEndPage: View {
     }
 
     private var secondary: Color {
-        // Enough for small text on every theme: 0.6 was 3.2:1 on sepia.
-        primary.opacity(0.75)
+        primary.opacity(0.6)
     }
 }
 

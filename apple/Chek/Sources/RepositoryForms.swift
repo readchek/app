@@ -60,7 +60,6 @@ struct AddRepositoryView: View {
                         ProgressView()
                     } else {
                         Button("Add", role: .confirm, action: add)
-                            .filledButtonTint()
                             .disabled(!canAdd)
                     }
                 }
@@ -140,7 +139,6 @@ struct RepositorySignInView: View {
                         ProgressView()
                     } else {
                         Button("Save", role: .confirm, action: save)
-                            .filledButtonTint()
                             .disabled(!canSave)
                     }
                 }

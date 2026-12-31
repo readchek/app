@@ -1,7 +1,5 @@
 package page.chek.app.library
 
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.animateColorAsState
 
 import kotlinx.coroutines.launch
@@ -313,7 +311,7 @@ fun LibraryScreen() {
                                     Checkbox(checked = book.id in chosen, onCheckedChange = { toggle(book) })
                                 } else {
                                     IconButton(onClick = { menuBook = book.id }) {
-                                        Icon(Icons.Outlined.MoreVert, contentDescription = "More for ${book.title}")
+                                        Icon(Icons.Outlined.MoreVert, contentDescription = "More")
                                     }
                                 }
                             },
@@ -456,7 +454,7 @@ private fun SelectionBar(
 private fun SelectionMark(selected: Boolean) {
     Icon(
         if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-        contentDescription = if (selected) "Selected" else "Not selected",
+        contentDescription = if (selected) "Selected" else null,
         tint = if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.White,
         modifier = Modifier.padding(6.dp).size(24.dp)
             .background(if (selected) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f), CircleShape),
@@ -478,7 +476,6 @@ private fun CheckItem(text: String, checked: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(text) },
         onClick = onClick,
-        modifier = Modifier.semantics { selected = checked },
         trailingIcon = { if (checked) Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
     )
 }
@@ -540,7 +537,7 @@ fun BookRow(
         },
         trailingContent = trailing,
         colors = ListItemDefaults.colors(containerColor = container),
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClickLabel = "More", onLongClick = onLongClick),
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
     )
 }
 

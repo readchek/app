@@ -22,22 +22,4 @@ struct ScrubberPlaceTests {
         let place = ScrubberPlace.make(showsPages: true, position: 1, count: 0, progress: nil, isAtChapterEnd: false)
         #expect(place == .none)
     }
-
-    @Test func aStepInAComicIsOnePageAndStopsAtItsEnds() {
-        #expect(ScrubberPlace.stepped(from: 7, forward: true, count: 300, showsPages: true) == 8)
-        #expect(ScrubberPlace.stepped(from: 7, forward: false, count: 300, showsPages: true) == 6)
-        #expect(ScrubberPlace.stepped(from: 300, forward: true, count: 300, showsPages: true) == 300)
-        #expect(ScrubberPlace.stepped(from: 1, forward: false, count: 300, showsPages: true) == 1)
-    }
-
-    @Test func aStepInABookChangesThePercentageItSays() {
-        #expect(ScrubberPlace.stepped(from: 1, forward: true, count: 2050, showsPages: false) == 22)
-        #expect(ScrubberPlace.stepped(from: 1, forward: true, count: 12, showsPages: false) == 2)
-    }
-
-    @Test func everyPlaceIsSaidInWords() {
-        #expect(ScrubberPlace.page(7, of: 20).spoken == "7 of 20")
-        #expect(ScrubberPlace.finished.spoken == "Finished")
-        #expect(ScrubberPlace.none.spoken.isEmpty)
-    }
 }

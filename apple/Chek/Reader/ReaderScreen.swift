@@ -406,27 +406,6 @@ private struct ReaderContent: View {
                     // The margins outside the text are the page too.
                     .background { ReaderCanvas(kind: session.item.kind) }
                     .ignoresSafeArea()
-                    // VoiceOver's three-finger swipe turns the page, the way
-                    // the pages run, and says where that leaves you.
-                    .accessibilityScrollAction { edge in
-                        let forward = switch edge {
-                        case .bottom: true
-                        case .top: false
-                        case .trailing: session.turns == .leftToRight
-                        case .leading: session.turns == .rightToLeft
-                        }
-                        Task {
-                            if forward {
-                                await session.controller.goForward()
-                            } else {
-                                await session.controller.goBackward()
-                            }
-                            // The page past the chapter's end counts as shown
-                            // once its turn has finished moving.
-                            try? await Task.sleep(for: .milliseconds(400))
-                            AccessibilityNotification.PageScrolled(ReaderPlace(session: session).label.spoken).post()
-                        }
-                    }
                 ReaderStateView(session: session)
             }
         }

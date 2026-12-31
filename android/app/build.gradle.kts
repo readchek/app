@@ -58,16 +58,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    testOptions {
-        unitTests {
-            isIncludeAndroidResources = true
-            all {
-                // Robolectric fetches Android itself, from the mirror settings.gradle.kts uses.
-                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
-            }
-        }
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -97,8 +87,4 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.androidx.work)
     testImplementation(libs.junit)
-    testImplementation(libs.robolectric)
-    testImplementation(platform(libs.compose.bom))
-    testImplementation(libs.compose.ui.test)
-    debugImplementation(libs.compose.ui.test.manifest)
 }

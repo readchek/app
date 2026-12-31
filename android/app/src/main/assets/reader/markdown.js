@@ -951,8 +951,7 @@ function entity(text, index) {
         }
         return ["&amp;", 1];
     }
-    // Only the table's own names: a plain lookup would find inherited ones such as `constructor`.
-    const replacement = Object.hasOwn(entities, name) ? entities[name] : undefined;
+    const replacement = entities[name];
     return replacement === undefined ? ["&amp;", 1] : [replacement, end - index + 1];
 }
 /** Markdown blocks as XHTML, without chapters or link rewriting. For tests. */

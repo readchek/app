@@ -145,7 +145,7 @@ fun PublicationCell(
 ) {
     Column(
         modifier
-            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick, onLongClickLabel = "More", onLongClick = onLongClick),
+            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(Metrics.captionSpacing),
     ) {
         cover()

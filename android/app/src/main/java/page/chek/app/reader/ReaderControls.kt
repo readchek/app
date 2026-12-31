@@ -5,17 +5,6 @@
 
 package page.chek.app.reader
 
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -149,7 +138,6 @@ fun ReaderBottomBar(
     inSeries: Boolean = true,
     /** Whether pages turn right to left, as in manga. */
     rightToLeft: Boolean = false,
-    navigator: () -> ReaderNavigator? = { null },
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     // One page has nowhere to slide to.
@@ -167,9 +155,7 @@ fun ReaderBottomBar(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp)
-                    // Says where a turn landed. While the slider moves, it speaks for itself.
-                    .semantics { if (scrub == null) liveRegion = LiveRegionMode.Polite },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp),
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -201,13 +187,10 @@ fun ReaderBottomBar(
                         if (hasSlider) {
                             ReaderSlider(
                                 value = value.coerceIn(0f, 1f),
-                                spoken = label(location, scrub, scrubChapter),
                                 // Page by page, a tick under the finger for each page passed.
                                 pages = if (location?.scrubsPages == true) count else null,
-                                firstPage = location?.let { it.firstPosition - 1 },
                                 chrome = chrome,
                                 enabled = location != null,
-                                navigator = navigator,
                                 onValueChange = {
                                     scrub = it
                                     onScrubbing(it.toDouble())
@@ -301,16 +284,11 @@ private fun NeighborButton(item: ReadingItem?, previous: Boolean, isChapters: Bo
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReaderSlider(
+private fun ReaderSlider(
     value: Float,
-    /** Where it is in words, such as "4 of 20". */
-    spoken: String,
     pages: Int?,
-    /** The first page showing, from 0, when a spread shows more than the one at [value]. */
-    firstPage: Int? = null,
     chrome: ReaderChrome,
     enabled: Boolean,
-    navigator: () -> ReaderNavigator?,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
@@ -335,20 +313,6 @@ internal fun ReaderSlider(
         }
         onValueChange(it)
     }
-    // A page at a time for TalkBack and the arrow keys, whose own steps are
-    // a twentieth and a hundredth of the slider.
-    val steps = enabled && pages != null && pages > 1
-    val page = if (steps) (value * (pages!! - 1)).roundToInt() else 0
-    fun step(target: Float): Boolean {
-        val first = firstPage ?: page
-        val next = steppedPage(page, target, pages ?: 1, first)
-        // Nowhere further on, or from "Finished", which is past the last page.
-        if (next in first..page || (target > page && next <= page)) return false
-        onValueChange(next.toFloat() / (pages!! - 1))
-        onValueChangeFinished()
-        return true
-    }
-    val towardEnd = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
     Slider(
         state,
         onValueChange = change,
@@ -378,25 +342,7 @@ internal fun ReaderSlider(
                 modifier = Modifier.height(6.dp),
             )
         },
-        modifier = modifier.onPreviewKeyEvent { event ->
-            val offset = when (event.key) {
-                Key.DirectionUp, towardEnd -> 1
-                Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> -1
-                else -> 0
-            }
-            if (!steps || offset == 0) return@onPreviewKeyEvent false
-            if (event.type == KeyEventType.KeyDown) step((page + offset).toFloat())
-            true
-        }.semantics {
-            contentDescription = "Position"
-            stateDescription = spoken
-            // A book's page is a web view, which can't offer these itself.
-            pageTurns(navigator)
-            if (steps) {
-                progressBarRangeInfo = ProgressBarRangeInfo(page.toFloat(), 0f..(pages!! - 1).toFloat(), steps = pages - 2)
-                setProgress { target -> step(target) }
-            }
-        },
+        modifier = modifier.semantics { contentDescription = "Position" },
     )
 }
 

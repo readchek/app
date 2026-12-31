@@ -110,7 +110,6 @@ import page.chek.app.shared.openServerPublication
 import page.chek.app.ui.components.EmptyState
 import page.chek.app.ui.components.LoadState
 import androidx.activity.compose.BackHandler
-import page.chek.app.ui.theme.choiceButtonColors
 
 /** Looks through the library on this device and every shared library at once. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -263,7 +262,6 @@ private fun Results(model: SearchModel, contentPadding: PaddingValues, onOpened:
                     ToggleButton(
                         checked = model.filter == kind,
                         onCheckedChange = { model.filter = kind },
-                        colors = choiceButtonColors(),
                         shapes = when (index) {
                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                             kinds.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()

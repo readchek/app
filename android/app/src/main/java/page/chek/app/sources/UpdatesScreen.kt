@@ -2,8 +2,6 @@
 
 package page.chek.app.sources
 
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.ui.draw.clip
@@ -258,7 +256,7 @@ fun FollowingShelf(modifier: Modifier = Modifier) {
             Modifier.fillMaxWidth().clickable { router.push(Routes.Updates) }.padding(horizontal = Metrics.margin, vertical = 4.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
-            Text("Following", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false).semantics { heading() })
+            Text("Following", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // Series with something new come first, then the newest followed.

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import page.chek.app.ui.theme.choiceButtonColors
 
 /**
  * One choice of several as a connected button group, Material 3
@@ -52,7 +51,6 @@ fun <T> ConnectedChoices(
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
-                colors = choiceButtonColors(),
                 // Four choices share a phone's width, so the padding is
                 // tighter than a lone button's and a long word shrinks a
                 // little rather than losing its end to an ellipsis.

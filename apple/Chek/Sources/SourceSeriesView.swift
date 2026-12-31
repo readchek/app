@@ -306,7 +306,7 @@ private struct SourceSeriesContent: View {
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     if SourceFormats.canDownload(source, on: account) {
                         DownloadAction(item: .chapter(ref), state: download)
-                            .tint(download == .downloaded ? .secondary : appearance.theme.fill)
+                            .tint(download == .downloaded ? .secondary : appearance.theme.tint)
                     }
                 }
                 .onAppear {
@@ -546,7 +546,6 @@ struct SourceSeriesHeader: View {
                 .onTapGesture {
                     withAnimation(.snappy) { isShowingFullSummary.toggle() }
                 }
-                .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(Text(isShowingFullSummary ? "Shows less of the summary" : "Shows the whole summary"))
             }
@@ -569,7 +568,6 @@ struct SourceSeriesHeader: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .filledButtonTint()
                 .disabled(next == nil)
                 // Following keeps the series on Home, with its new
                 // chapters counted, so you don't have to search again.

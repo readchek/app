@@ -123,7 +123,6 @@ fun PdfReader(
                     atEnd = past || index == count - 1,
                     // Past the last page "20 of 20" would say you're still on it.
                     label = if (past) "Finished" else "${index + 1} of $count",
-                    firstPosition = if (past) count + 1 else index + 1,
                 )
             )
         }
@@ -165,7 +164,6 @@ fun PdfReader(
                         }
                     },
                     onZoomedChange = { zoomed = it },
-                    modifier = Modifier.readerPage(pageName(listOf(index)), onTap) { session.navigator },
                 ) {
                     val bitmap by produceState<Bitmap?>(null, index, width) {
                         value = runCatching { document.render(index, width) }.getOrNull()
@@ -173,7 +171,7 @@ fun PdfReader(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val shown = bitmap
                         if (shown != null) {
-                            Image(shown.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                            Image(shown.asImageBitmap(), contentDescription = "Page ${index + 1}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                         } else {
                             LoadingIndicator(color = Color.Gray.copy(alpha = 0.5f))
                         }
