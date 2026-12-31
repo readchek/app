@@ -1,9 +1,22 @@
-import { For, type JSX, Match, Show, Switch, createSignal, onCleanup, onMount } from "solid-js"
+import {
+  For,
+  type JSX,
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+} from "solid-js"
 import { Link } from "@tanstack/solid-router"
 import { cn } from "../lib/cn.ts"
 import { ChevronLeft, ChevronRight } from "../components/icons.tsx"
 import { Button } from "../components/ui/button.tsx"
 import { Skeleton } from "../components/ui/skeleton.tsx"
+import { type GridWindow, gridWindow } from "./window.ts"
 
 /**
  * Where a cover leads: a publication in the reader, a series' page, a
@@ -190,16 +203,159 @@ export function ShelfItem(props: {
   )
 }
 
+const gridStyle =
+  "grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]"
+
 /** Covers in rows that fill the width, as the iOS app's library grids. */
 export function CoverGrid(props: { children: JSX.Element; class?: string }) {
+  return <ul class={cn(gridStyle, props.class)}>{props.children}</ul>
+}
+
+// A grid of thousands of covers is slow to lay out and scroll, and slower
+// to build again when coming back to it. Past this many items only the
+// rows near the screen are drawn. Shorter grids are drawn whole, so the
+// browser's find-in-page reaches every title in them.
+const drawWholeUpTo = 240
+/** Rows in a chunk, the unit that is drawn or left out. */
+const chunkRows = 4
+/** How far past the screen's edges rows stay drawn, in pixels. */
+const drawnMargin = 1200
+
+// What long grids keep for coming back to them: each chunk's height, so
+// the page is as long as it was and Back lands on the same row.
+type KeptHeights = { columns: number; heights: (number | undefined)[] }
+const keptHeights = new Map<string, KeptHeights>()
+const keptHeightsLimit = 12
+
+/**
+ * A cover grid for a list that can grow to thousands of items. It looks
+ * like `CoverGrid`, and once the list is long it draws only the rows near
+ * the screen, with spacers standing in for the rest. `children` draws one
+ * item as a `GridItem`. A grid with a `name` comes back at the length it
+ * had, like the list `createPagedList` keeps under the same name.
+ */
+export function LongCoverGrid<T>(props: {
+  each: readonly T[]
+  children: (item: T) => JSX.Element
+  name?: string
+}) {
+  let list: HTMLUListElement | undefined
+  const before = props.name ? keptHeights.get(props.name) : undefined
+  let heights: (number | undefined)[] = before?.heights ?? []
+  const [columns, setColumns] = createSignal(before?.columns ?? 1)
+  // Undefined until the grid is measured: how many columns fit isn't known
+  // before it is on the page.
+  const [shown, setShown] = createSignal<GridWindow>()
+
+  const long = () => props.each.length > drawWholeUpTo
+  const chunkSize = () => columns() * chunkRows
+  const drawn = createMemo(() => {
+    if (!long()) return props.each
+    const current = shown()
+    if (!current) return props.each.slice(0, chunkSize())
+    return props.each.slice(current.first * chunkSize(), (current.last + 1) * chunkSize())
+  })
+
+  let frame: number | undefined
+  const soon = () => {
+    frame ??= requestAnimationFrame(() => {
+      frame = undefined
+      measure()
+    })
+  }
+
+  const measure = () => {
+    if (!list?.isConnected) return
+    if (!long()) {
+      if (shown()) setShown(undefined)
+      return
+    }
+    const style = getComputedStyle(list)
+    const tracks = style.gridTemplateColumns.split(" ")
+    const gap = parseFloat(style.rowGap) || 0
+    const size = tracks.length * chunkRows
+    const current = shown()
+    if (tracks.length !== columns()) {
+      // Rows hold different items now, so no height measured before holds.
+      heights = []
+      setColumns(tracks.length)
+    } else if (current) {
+      // Chunks on the page say how tall they are; they stand in for
+      // themselves at that height once they're scrolled away.
+      const items = list.querySelectorAll(":scope > li:not([data-spacer])")
+      for (let chunk = current.first; chunk <= current.last; chunk++) {
+        const start = (chunk - current.first) * size
+        const first = items[start]
+        const last = items[Math.min(start + size, items.length) - 1]
+        if (!first || !last) break
+        heights[chunk] = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top
+      }
+    }
+    const measured = heights.filter((height) => height !== undefined)
+    // Until a chunk has been measured, guess from a cover's shape and two lines of caption.
+    const estimate = measured.length
+      ? measured.reduce((sum, height) => sum + height, 0) / measured.length
+      : chunkRows * (parseFloat(tracks[0] ?? "") * 1.5 + 64) + (chunkRows - 1) * gap
+    const next = gridWindow(
+      Math.ceil(props.each.length / size),
+      heights,
+      estimate,
+      gap,
+      list.getBoundingClientRect().top,
+      innerHeight,
+      drawnMargin,
+    )
+    if (
+      !current ||
+      next.first !== current.first ||
+      next.last !== current.last ||
+      Math.abs(next.before - current.before) > 0.5 ||
+      Math.abs(next.after - current.after) > 0.5
+    ) {
+      setShown(next)
+      // What was just drawn is measured on the next frame.
+      soon()
+    }
+  }
+
+  onMount(() => {
+    measure()
+    addEventListener("scroll", soon, { passive: true })
+    const observer = new ResizeObserver(soon)
+    if (list) observer.observe(list)
+    onCleanup(() => {
+      removeEventListener("scroll", soon)
+      observer.disconnect()
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      if (!props.name || !long()) return
+      keptHeights.delete(props.name)
+      keptHeights.set(props.name, { columns: columns(), heights })
+      for (const old of keptHeights.keys()) {
+        if (keptHeights.size <= keptHeightsLimit) break
+        keptHeights.delete(old)
+      }
+    })
+  })
+  // More items change how many chunks there are.
+  createEffect(on(() => props.each.length, soon, { defer: true }))
+
+  const spacer = (height: () => number) => (
+    <Show when={long() && height() > 0}>
+      <li
+        data-spacer
+        aria-hidden="true"
+        role="presentation"
+        class="col-span-full"
+        style={{ height: `${height()}px` }}
+      />
+    </Show>
+  )
+
   return (
-    <ul
-      class={cn(
-        "grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]",
-        props.class,
-      )}
-    >
-      {props.children}
+    <ul ref={(element) => (list = element)} class={gridStyle}>
+      {spacer(() => shown()?.before ?? 0)}
+      <For each={drawn()}>{props.children}</For>
+      {spacer(() => shown()?.after ?? 0)}
     </ul>
   )
 }

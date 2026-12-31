@@ -18,7 +18,7 @@ import { type PublicationSummary, comicFormats, coverPath, search } from "./clie
 import { Cover } from "./Cover.tsx"
 import { createPagedList } from "./paged.ts"
 import {
-  CoverGrid,
+  LongCoverGrid,
   GridItem,
   GridPlaceholder,
   Shelf,
@@ -241,24 +241,22 @@ function Results(props: {
           </p>
         </Match>
         <Match when={true}>
-          <CoverGrid>
-            <For each={shown()}>
-              {(publication) => (
-                <GridItem
-                  to={{ server: accountKey(props.account), read: publication.id }}
-                  cover={
-                    <Cover
-                      account={props.account}
-                      path={publication.hasCover ? coverPath(publication) : undefined}
-                      title={publicationTitle(publication)}
-                    />
-                  }
-                  title={publicationTitle(publication)}
-                  detail={seriesTitle(publication)}
-                />
-              )}
-            </For>
-          </CoverGrid>
+          <LongCoverGrid each={shown()}>
+            {(publication) => (
+              <GridItem
+                to={{ server: accountKey(props.account), read: publication.id }}
+                cover={
+                  <Cover
+                    account={props.account}
+                    path={publication.hasCover ? coverPath(publication) : undefined}
+                    title={publicationTitle(publication)}
+                  />
+                }
+                title={publicationTitle(publication)}
+                detail={seriesTitle(publication)}
+              />
+            )}
+          </LongCoverGrid>
           <div ref={found.sentinel} class="h-px" />
         </Match>
       </Switch>
