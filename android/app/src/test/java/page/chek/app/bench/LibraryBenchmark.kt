@@ -30,8 +30,9 @@ import java.util.Random
  *     ./gradlew :app:testDebugUnitTest --tests '*LibraryBenchmark*' -Pbench
  *
  * and read the `BENCH android` lines, or `app/build/bench/library.json`.
- * `-Pbench.items=50000` changes the size. Without `-Pbench` it's skipped,
- * so the ordinary test run stays quick.
+ * `-Pbench.items=50000` changes the size, and `-Pbench.seed` keeps the
+ * library's two files in `app/build/bench/seed` to put on a phone.
+ * Without `-Pbench` it's skipped, so the ordinary test run stays quick.
  *
  * It runs the app's own code on the computer's JVM, not on a phone, so
  * the numbers compare one commit with another; a phone is several times
@@ -55,6 +56,13 @@ class LibraryBenchmark {
             val positionsFile = File(folder, "positions.json")
             ProgressStore(positionsFile).apply { saveAll(positions) }
             StoreFiles.flush()
+            // Kept on request, to put the same library on a phone: see docs/big-libraries.md.
+            System.getProperty("chek.bench.seed")?.let { seed ->
+                File(seed).mkdirs()
+                // Without covers, since no cover files go with them.
+                File(seed, "library.json").writeText(ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = books.map { it.copy(hasCover = false) })))
+                positionsFile.copyTo(File(seed, "positions.json"), overwrite = true)
+            }
             record("files.library-json-mb", libraryFile.length() / 1_048_576.0)
             record("files.positions-json-mb", positionsFile.length() / 1_048_576.0)
             time("launch.read-library") { ChekJson.decodeFromString(StoredLibrary.serializer(), libraryFile.readText()).books.size }
