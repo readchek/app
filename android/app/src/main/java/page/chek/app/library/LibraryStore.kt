@@ -42,8 +42,11 @@ class LibraryStore(private val app: AppContainer) {
     /** Where a file is copied and checked before its folder moves into [root]. */
     private val staging: File = File(context.filesDir, "importing").apply { mkdirs() }
     private val file = File(context.filesDir, "library.json")
-    /** False when the list of books is there but couldn't be read, so nothing is cleared on its word. */
-    private var listReadable = true
+    /**
+     * Whether the list of books was there and could be read. Only then is a
+     * folder the list doesn't name taken for a leftover and cleared.
+     */
+    private var listRead = false
     private val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
 
     private val _books = MutableStateFlow(load())
@@ -71,7 +74,7 @@ class LibraryStore(private val app: AppContainer) {
         // file behind. This takes the lock before any import can.
         scope.launch {
             importLock.withLock {
-                val ids = if (listReadable) _books.value.map { it.id }.toSet() else null
+                val ids = if (listRead) _books.value.map { it.id }.toSet() else null
                 withContext(Dispatchers.IO) {
                     try {
                         ImportFiles.clearInterrupted(staging, root, ids)
@@ -200,11 +203,10 @@ class LibraryStore(private val app: AppContainer) {
     private fun load(): List<Book> {
         if (!file.exists()) return emptyList()
         return try {
-            ChekJson.decodeFromString<StoredLibrary>(file.readText()).books
+            ChekJson.decodeFromString<StoredLibrary>(file.readText()).books.also { listRead = true }
         } catch (e: Exception) {
             // The next save writes a new list over this one. Keep what was
             // there, since it's the only record of the books on the device.
-            listReadable = false
             try {
                 file.copyTo(File(file.parentFile, "library.json.unreadable"), overwrite = false)
             } catch (e: Exception) {
