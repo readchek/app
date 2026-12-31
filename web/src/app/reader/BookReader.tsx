@@ -36,7 +36,6 @@ import {
   createComments,
   isDocked,
 } from "./Comments.tsx"
-import { type ShownPage, turned } from "./places.ts"
 import { ChapterEndPage, ChapterStartPage } from "./ChapterEnd.tsx"
 import { ContentsDialog } from "./Contents.tsx"
 import { type BookSettings, bookSettings, changeBookSettings } from "./settings.ts"
@@ -114,8 +113,6 @@ export function BookReader(props: { book: BookSource }) {
   const [failure, setFailure] = createSignal<string>()
   const [systemDark, setSystemDark] = createSignal(dark.matches)
   const keeper = createKeeper(book.positions)
-  // Going to another device's place: the page it lands on isn't a place of this device's to keep.
-  let arriving = false
   let finished = (book.start?.locations?.totalProgression ?? 0) >= 1
 
   /** Opens the book either side, saying how it was reached. */
@@ -164,7 +161,7 @@ export function BookReader(props: { book: BookSource }) {
     if (!element) return
     let lastPage: number | undefined
     let prepared = false
-    let shown: ShownPage | undefined
+    let opened = false
     // A book finished before starts over, since its last page is no
     // place to pick it up again.
     const finishedBefore = (book.start?.locations?.totalProgression ?? 0) >= 1
@@ -193,9 +190,8 @@ export function BookReader(props: { book: BookSource }) {
           // on starts before it, and so does the one a new width or text
           // size puts under it, which would move the place back for every
           // device. A book with no place gets its first page as one.
-          const moved = shown ? turned(shown, place) : start === null
-          shown = place
-          if (arriving) return
+          const moved = place.turned || (!opened && start === null)
+          opened = true
           // The last page counts as finishing the book however it was reached.
           if (moved || (place.atEnd && !finished)) {
             finished = place.atEnd
@@ -503,9 +499,8 @@ export function BookReader(props: { book: BookSource }) {
         }}
         onTake={(other) => {
           if (!other.locator || !view) return
-          arriving = true
           finished = (other.locator.locations?.totalProgression ?? 0) >= 1
-          void view.goTo(other.locator).finally(() => (arriving = false))
+          void view.goTo(other.locator)
         }}
       />
     </div>

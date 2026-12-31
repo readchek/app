@@ -25,22 +25,6 @@ export function isRefusedForGood(error: unknown): boolean {
   )
 }
 
-/** A page of a book as its reader reports it: the part of the book, and the page of how many in it. */
-export type ShownPage = { resource: number; page: number; pageCount: number }
-
-/**
- * Whether a book's reader turned to the page it reports, rather than the
- * page being laid out again under it. Opening a book, a new window width
- * and a new text size all report the page that holds the place, which
- * starts before the place itself. Keeping that would move the place back
- * on every device, without a page being read.
- */
-export function turned(from: ShownPage | undefined, to: ShownPage): boolean {
-  if (!from) return false
-  if (from.resource !== to.resource) return true
-  return from.pageCount === to.pageCount && from.page !== to.page
-}
-
 /**
  * Whether the page a comic's place is on is among those on screen, so
  * there's no new place to keep. A place kept on a phone can be the second

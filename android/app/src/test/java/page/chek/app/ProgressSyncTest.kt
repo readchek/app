@@ -14,7 +14,6 @@ import page.chek.app.data.api.ProgressUpdate
 import page.chek.app.reader.ConflictAnswer
 import page.chek.app.reader.NewPlaces
 import page.chek.app.reader.ReaderLocation
-import page.chek.app.reader.ShownPage
 import page.chek.app.reader.OtherDevicePosition
 import page.chek.app.reader.PublicationRef
 import page.chek.app.reader.ReaderSession
@@ -123,13 +122,13 @@ class ProgressSyncTest {
         assertNull(PublicationRef.Server.fromStorageKey("server/abc/not-a-number"))
     }
 
-    private fun bookPage(resource: Int, page: Int, pageCount: Int, atEnd: Boolean = false) = ReaderLocation(
+    private fun bookPage(resource: Int, page: Int, pageCount: Int, turned: Boolean = false, atEnd: Boolean = false) = ReaderLocation(
         locator = Locator(href = "chapter-$resource.xhtml", type = "application/xhtml+xml", locations = Locator.Locations(progression = page.toDouble() / pageCount)),
         progression = 0.5,
         position = 1,
         count = 100,
         atEnd = atEnd,
-        shown = ShownPage(resource, page, pageCount),
+        turned = turned,
     )
 
     private fun comicPages(first: Int, last: Int = first, count: Int = 200) = ReaderLocation(
@@ -142,23 +141,32 @@ class ProgressSyncTest {
     )
 
     private val inChapterTwo = Locator(href = "chapter-2.xhtml", type = "application/xhtml+xml", locations = Locator.Locations(progression = 0.6, totalProgression = 0.3))
+    private val finishedPlace = inChapterTwo.copy(locations = inChapterTwo.locations.copy(totalProgression = 1.0))
 
     @Test
     fun `the page a book opens on is not a new place`() {
         val places = NewPlaces(inChapterTwo)
         assertFalse(places.isNew(bookPage(2, 7, 12)))
-        // Turning the phone and a larger text size lay the same place out again.
+        // Turning the phone and a larger text size lay the same place out again, some onto as many pages.
         assertFalse(places.isNew(bookPage(2, 3, 6)))
-        assertFalse(places.isNew(bookPage(2, 11, 21)))
-        assertTrue(places.isNew(bookPage(2, 12, 21)))
-        assertTrue(places.isNew(bookPage(3, 0, 9)))
+        assertFalse(places.isNew(bookPage(2, 2, 6)))
+        assertTrue(places.isNew(bookPage(2, 3, 6, turned = true)))
+        assertTrue(places.isNew(bookPage(3, 0, 9, turned = true)))
+    }
+
+    @Test
+    fun `a page turned to while the phone turns is a new place`() {
+        val places = NewPlaces(inChapterTwo)
+        assertFalse(places.isNew(bookPage(2, 4, 18)))
+        assertTrue(places.isNew(bookPage(2, 5, 14, turned = true)))
     }
 
     @Test
     fun `a book with no place, or a finished one, keeps its first page`() {
-        assertTrue(NewPlaces(null).isNew(bookPage(0, 0, 1)))
-        val finished = inChapterTwo.copy(locations = inChapterTwo.locations.copy(totalProgression = 1.0))
-        assertTrue(NewPlaces(finished).isNew(bookPage(0, 0, 1)))
+        val places = NewPlaces(null)
+        assertTrue(places.isNew(bookPage(0, 0, 1)))
+        assertFalse(places.isNew(bookPage(0, 0, 2)))
+        assertTrue(NewPlaces(finishedPlace).isNew(bookPage(0, 0, 1)))
     }
 
     @Test
@@ -174,17 +182,33 @@ class ProgressSyncTest {
         assertFalse(places.isNew(bookPage(2, 7, 12)))
         places.arriveAt(inChapterTwo.copy(href = "chapter-5.xhtml"))
         assertFalse(places.isNew(bookPage(5, 4, 12)))
-        assertTrue(places.isNew(bookPage(5, 5, 12)))
+        assertTrue(places.isNew(bookPage(5, 5, 12, turned = true)))
     }
 
     @Test
-    fun `a jump taken before the book opened waits for its own page`() {
+    fun `a place that arrives before the book opens keeps nothing until a page is turned`() {
         val places = NewPlaces(null)
         places.arriveAt(inChapterTwo)
         // The view had already opened at the start; the jump lands next.
-        assertFalse(places.isNew(bookPage(0, 0, 1)))
+        assertFalse(places.isNew(bookPage(2, 0, 12)))
         assertFalse(places.isNew(bookPage(2, 7, 12)))
-        assertTrue(places.isNew(bookPage(2, 8, 12)))
+        assertTrue(places.isNew(bookPage(2, 8, 12, turned = true)))
+    }
+
+    @Test
+    fun `a book finished on another device starts over here`() {
+        val places = NewPlaces(null)
+        places.arriveAt(finishedPlace, opensThere = true)
+        assertTrue(places.isNew(bookPage(0, 0, 14)))
+        assertTrue(places.isNew(bookPage(0, 1, 14, turned = true)))
+    }
+
+    @Test
+    fun `a finished place jumped to as the book opens stays finished`() {
+        val places = NewPlaces(null)
+        places.arriveAt(finishedPlace)
+        assertFalse(places.isNew(bookPage(0, 0, 14)))
+        assertFalse(places.isNew(bookPage(3, 6, 8, atEnd = true)))
     }
 
     @Test
