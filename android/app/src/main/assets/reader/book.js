@@ -11,6 +11,7 @@
 // "Books" section for the files and the headers it needs.
 import { splitFragment } from "./href.js";
 import { prepare } from "./prepare.js";
+import { adoptStyles } from "./styles.js";
 export const defaultBookPreferences = {
     fontScale: 1,
     theme: "default",
@@ -51,18 +52,6 @@ const styles = `
 .chek-book-frame[data-current] { visibility: visible; }
 .chek-book-edge { position: absolute; inset: 0; }
 `;
-let sheet;
-function adoptStyles(root) {
-    // Constructed, not a <style> element, so a strict style-src allows it.
-    sheet ??= (() => {
-        const created = new CSSStyleSheet();
-        created.replaceSync(styles);
-        return created;
-    })();
-    if (!root.adoptedStyleSheets.includes(sheet)) {
-        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-    }
-}
 export class BookView {
     element;
     book;
@@ -95,7 +84,7 @@ export class BookView {
             total += item.positions;
         }
         this.positionCount = total;
-        adoptStyles(element.getRootNode());
+        adoptStyles(element, styles);
         element.classList.add("chek-book");
         if (element.tabIndex < 0) {
             element.tabIndex = 0;
@@ -122,7 +111,11 @@ export class BookView {
     previous() {
         return this.enqueue(() => this.turn(-1));
     }
-    /** Goes to a place saved earlier, by its text when it has some, else its progression. */
+    /**
+     * Goes to a place saved earlier, by its text when it has some, else its
+     * progression. It's a place already kept, so where it lands isn't
+     * reported as `turned`.
+     */
     goTo(locator) {
         return this.enqueue(() => this.open(locator));
     }
@@ -137,7 +130,7 @@ export class BookView {
             const slot = await this.load(index);
             const state = (fragment ? await this.call(slot, "goToFragment", [fragment, this.generation]) : null)
                 ?? await this.call(slot, "goToPage", [0, this.generation]);
-            await this.show(slot, state);
+            await this.show(slot, state, true);
         });
     }
     /** The table of contents entry at a point through the whole book, from 0 to 1, such as for a slider's label. */
@@ -150,7 +143,7 @@ export class BookView {
         return this.enqueue(async () => {
             const { index, progression } = this.resourceAt(total);
             const slot = await this.load(index);
-            await this.show(slot, await this.call(slot, "goToProgression", [progression, this.generation]));
+            await this.show(slot, await this.call(slot, "goToProgression", [progression, this.generation]), true);
         });
     }
     setPreferences(preferences) {
@@ -222,7 +215,7 @@ export class BookView {
             state = await this.call(slot, "goToFragment", [fragments[0], this.generation]);
         }
         state ??= await this.call(slot, "goToProgression", [progression ?? 0, this.generation]);
-        await this.show(slot, state);
+        await this.show(slot, state, false);
     }
     /**
      * An end's element, which sits over the page and so takes the taps,
@@ -333,7 +326,7 @@ export class BookView {
         }
         const page = state.page + step;
         if (page >= 0 && page < state.pageCount) {
-            await this.show(slot, await this.call(slot, "goToPage", [page, this.generation]));
+            await this.show(slot, await this.call(slot, "goToPage", [page, this.generation]), true);
             return;
         }
         const index = slot.resource + step;
@@ -355,7 +348,7 @@ export class BookView {
         const next = await this.load(index);
         const method = step > 0 ? "goToPage" : "goToLastPage";
         const args = step > 0 ? [0, this.generation] : [this.generation];
-        await this.show(next, await this.call(next, method, args));
+        await this.show(next, await this.call(next, method, args), true);
     }
     /** The resource and progression within it at a point through the whole book. */
     resourceAt(total) {
@@ -367,7 +360,7 @@ export class BookView {
         const count = this.book.readingOrder[index]?.positions ?? 1;
         return { index, progression: Math.min(Math.max((position - (this.starts[index] ?? 0)) / count, 0), 1) };
     }
-    async show(slot, state) {
+    async show(slot, state, turned) {
         slot.state = state;
         // Any move to a page is a move off an end.
         if (this.edge) {
@@ -384,7 +377,7 @@ export class BookView {
             slot.frame.setAttribute("data-current", "");
             this.current = slot;
         }
-        await this.report(slot);
+        await this.report(slot, turned);
         this.preload(slot.resource);
     }
     preload(origin) {
@@ -465,6 +458,14 @@ export class BookView {
         })();
         // Later loads of the same resource wait on this one.
         target.ready = work.then(() => { });
+        // One that failed is let go of, so asking again starts over.
+        target.ready.catch(() => {
+            const at = this.slots.indexOf(target);
+            if (at >= 0) {
+                this.slots.splice(at, 1);
+                target.frame.remove();
+            }
+        });
         return work;
     }
     call(slot, method, args) {
@@ -617,7 +618,7 @@ export class BookView {
         }
     };
     // MARK: Locations
-    async report(slot) {
+    async report(slot, turned = false) {
         const state = slot.state;
         const item = this.book.readingOrder[slot.resource];
         if (!state || !item) {
@@ -647,6 +648,7 @@ export class BookView {
             resource: slot.resource,
             page: state.page,
             pageCount: state.pageCount,
+            turned,
             position: start + offset + 1,
             positionCount: this.positionCount,
             chapter,
@@ -656,7 +658,10 @@ export class BookView {
         };
         this.events.location?.(this.lastLocation);
     }
-    /** The deepest table of contents entry for a resource. */
+    /**
+     * The first table of contents entry for a resource, which names the
+     * chapter rather than a section inside it, or else the one before it.
+     */
     chapterOf(href) {
         let found;
         const visit = (items) => {

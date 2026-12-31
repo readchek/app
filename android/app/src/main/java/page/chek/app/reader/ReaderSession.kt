@@ -64,8 +64,8 @@ data class ReaderLocation(
     val scrubsPages: Boolean = true,
     /** The first page showing, where [position] is the last: they differ on a spread, and past the end it's the page after the last. */
     val firstPosition: Int = position,
-    /** For a book, the page as its reader counts it, which changes with the screen and the text size. */
-    val shown: ShownPage? = null,
+    /** For a book, whether the reader turned to this page, rather than it being laid out under them. */
+    val turned: Boolean? = null,
 )
 
 data class TocEntry(val title: String, val href: String, val depth: Int)

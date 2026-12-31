@@ -119,7 +119,7 @@ async function open(config) {
         view = new BookView(element, book, {
             location: (place) => send("location", {
                 locator: place.locator,
-                resource: place.resource,
+                turned: place.turned,
                 page: place.page,
                 pageCount: place.pageCount,
                 position: place.position,

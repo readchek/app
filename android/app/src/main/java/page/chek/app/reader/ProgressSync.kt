@@ -100,21 +100,6 @@ suspend fun AppContainer.sendUnsentPlaces() {
     }
 }
 
-/** A page of a book as its reader reports it: the part of the book, and the page of how many in it. */
-data class ShownPage(val resource: Int, val page: Int, val pageCount: Int)
-
-/**
- * Whether a book's reader turned to the page it reports, rather than the
- * page being laid out again under it. Opening a book, turning the phone
- * and a new text size all report the page that holds the place, which
- * starts before the place itself.
- */
-fun turned(from: ShownPage?, to: ShownPage): Boolean {
-    if (from == null) return false
-    if (from.resource != to.resource) return true
-    return from.pageCount == to.pageCount && from.page != to.page
-}
-
 /**
  * Tells the places a reader turned to from the pages that only hold the
  * place it already had. Keeping one of those would move the place, back
@@ -124,31 +109,33 @@ fun turned(from: ShownPage?, to: ShownPage): Boolean {
  * [start] is the place the publication opens at, when it opens at one.
  */
 class NewPlaces(private val start: Locator?) {
-    private var previous: ReaderLocation? = null
     /** For a comic or PDF, the page the kept place is on, from 1. */
     private var keptPosition: Int? = null
-    private var finished = (start?.locations?.totalProgression ?: 0.0) >= 1.0
-    private val startsOver = finished
+    private var finished = isFinished(start)
+    /** Whether the page the publication opens on is itself a new place, as with no place yet or a finished one, which starts over. */
+    private var keepsFirstPage = start == null || finished
     private var opened = false
     private var arrivingAt: Locator? = null
+
+    private fun isFinished(locator: Locator?) = (locator?.locations?.totalProgression ?: 0.0) >= 1.0
 
     /** The reader is being taken to a place that's already kept, such as another device's. */
     fun arriveAt(locator: Locator) {
         arrivingAt = locator
-        finished = (locator.locations.totalProgression ?: 0.0) >= 1.0
+        finished = isFinished(locator)
+        // One that comes before the publication opens is where it opens.
+        keepsFirstPage = finished
     }
 
     /** Whether [place], as the reader just reported it, is a new place to keep. */
     fun isNew(place: ReaderLocation): Boolean {
-        val before = previous
-        previous = place
-        val destination = arrivingAt
-        val shown = place.shown
-        if (shown == null) {
+        val isFirst = !opened
+        opened = true
+        val turned = place.turned
+        if (turned == null) {
             // Comics and PDFs: the kept page is a page, wherever it's drawn.
-            if (!opened) keptPosition = ReaderSession.pageIndex(start, place.count)?.plus(1)
-            if (destination != null) keptPosition = ReaderSession.pageIndex(destination, place.count)?.plus(1)
-            opened = true
+            if (isFirst) keptPosition = ReaderSession.pageIndex(start, place.count)?.plus(1)
+            arrivingAt?.let { keptPosition = ReaderSession.pageIndex(it, place.count)?.plus(1) }
             arrivingAt = null
             val kept = keptPosition
             val ends = place.atEnd && !finished
@@ -157,16 +144,8 @@ class NewPlaces(private val start: Locator?) {
             finished = place.atEnd
             return true
         }
-        opened = true
-        if (destination != null) {
-            // The page it lands on. A page reported before the view took
-            // the jump is in another part of the book, and isn't it.
-            if (before != null || place.locator.href == destination.href) arrivingAt = null
-            return false
-        }
-        // A finished book starts over, so its first page is a new place, as an unread book's is.
-        val moved = if (before?.shown == null) start == null || startsOver else turned(before.shown, shown)
-        if (!moved && !(place.atEnd && !finished)) return false
+        // A book's reader says itself which pages were turned to.
+        if (!turned && !(isFirst && keepsFirstPage) && !(place.atEnd && !finished)) return false
         finished = place.atEnd
         return true
     }
