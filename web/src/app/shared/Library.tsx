@@ -58,7 +58,7 @@ export function Library() {
 
   return (
     <Screen
-      title={name() || "Library"}
+      title={name() || (library.loading ? "" : "Library")}
       back={<Breadcrumbs trail={[{ label: "Shared", to: { to: "/shared" } }]} />}
     >
       <Show

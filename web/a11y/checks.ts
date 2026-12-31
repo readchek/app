@@ -231,16 +231,31 @@ for (const path of readers) {
 
 for (const path of readers) {
   test.concurrent(`the slider's keys turn the page: ${screens[path]}`, () =>
-    on(path, {}, async (page) => {
+    on(path, path === readers[1] ? { reading: {}, width: 600 } : { reading: {} }, async (page) => {
       const said = page.getByRole("status").filter({ hasText: /Page/ }).first()
-      const before = await said.textContent()
       const slider = page.getByRole("slider")
       await slider.focus()
-      await slider.press("End")
-      await page.waitForTimeout(600)
-      // Said once it has turned, with focus still on the slider.
-      expect(await said.textContent()).not.toBe(before)
+      const press = async (key: string) => {
+        await slider.press(key)
+        await page.waitForTimeout(400)
+        return said.textContent()
+      }
+      // Every press forward goes somewhere new until the last page, and
+      // stops there rather than opening the next chapter.
+      const places: (string | null)[] = [await said.textContent()]
+      for (let at = await press("ArrowRight"); at !== places.at(-1); at = await press("ArrowRight"))
+        places.push(at)
+      expect(new Set(places).size).toBe(places.length)
+      expect(places.length).toBeGreaterThan(2)
+      expect(await press("Home")).toBe(places[0]!)
+      expect(await press("End")).toBe(places.at(-1)!)
+      const back = await press("ArrowLeft")
+      expect(back).toBe(places.at(-2)!)
       expect(await slider.evaluate((node) => node === document.activeElement)).toBe(true)
+      // Leaving the slider leaves the page where it is.
+      await page.keyboard.press("Tab")
+      await page.waitForTimeout(400)
+      expect(await said.textContent()).toBe(back)
     }))
 }
 
@@ -293,16 +308,23 @@ test.concurrent("a screen chosen in the search palette takes focus", () =>
     expect(await focused(page)).toBe("main")
   }))
 
+/** Starts keeping what the live regions say that matches `pattern`. Returns what they've said. */
+async function listen(page: Page, pattern: string) {
+  await page.evaluate((pattern) => {
+    const heard: string[] = []
+    Object.assign(window, { heard })
+    new MutationObserver(() => {
+      for (const region of document.querySelectorAll("[role=status]"))
+        if (region.textContent.match(pattern) && heard.at(-1) !== region.textContent)
+          heard.push(region.textContent)
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  }, pattern)
+  return () => page.evaluate(() => (window as unknown as { heard: string[] }).heard)
+}
+
 test.concurrent("a slow screen is announced by its own name", () =>
   on("/shared/chek.test/libraries/1", {}, async (page) => {
-    await page.evaluate(() => {
-      const heard: string[] = []
-      Object.assign(window, { heard })
-      new MutationObserver(() => {
-        for (const region of document.querySelectorAll("[role=status]"))
-          if (region.textContent.endsWith(" · Chek")) heard.push(region.textContent)
-      }).observe(document.body, { childList: true, subtree: true, characterData: true })
-    })
+    const heard = await listen(page, "Chek$")
     await page.route("https://chek.test/**", async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 1500))
       await route.fallback()
@@ -312,9 +334,37 @@ test.concurrent("a slow screen is announced by its own name", () =>
       .first()
       .click()
     await page.waitForTimeout(4000)
-    const heard = await page.evaluate(() => (window as unknown as { heard: string[] }).heard)
-    expect([...new Set(heard)]).toEqual(["Night Ferry · Chek"])
+    expect(await heard()).toEqual(["Night Ferry · Chek"])
+    // Back to the library, whose name takes a moment too.
+    await page.goBack()
+    await page.waitForTimeout(3500)
+    expect(await heard()).toEqual(["Night Ferry · Chek", "Comics · Chek"])
   }))
+
+test.concurrent("a screen named like the last one is announced at once", () =>
+  on("/shared/chek.test/series/2", {}, async (page) => {
+    const heard = await listen(page, "Chek$")
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: /The Lighthouse/ })
+      .first()
+      .click()
+    await page.waitForTimeout(2000)
+    expect(await heard()).toEqual(["The Lighthouse · Chek"])
+  }))
+
+for (const [path, next, name] of [
+  [chapter, "Next chapter", "Crossing 3"],
+  ["/read/chek.test/1", "Next book", "Night Ferry 2"],
+] as const) {
+  test.concurrent(`reading on says what opened, once: ${screens[path]}`, () =>
+    on(path, {}, async (page) => {
+      const heard = await listen(page, name)
+      await page.getByRole("button", { name: next }).press("Enter")
+      await page.waitForTimeout(2500)
+      expect(await heard()).toHaveLength(1)
+    }))
+}
 
 test.concurrent("single-key shortcuts can be turned off", () =>
   on("/settings", {}, async (page) => {

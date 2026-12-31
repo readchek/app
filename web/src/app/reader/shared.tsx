@@ -50,14 +50,14 @@ export type Neighbors = {
 // to it: reading into a chapter starts at one of its ends, and comes
 // without the controls, since nobody asked for them.
 let arriving: "start" | "end" | undefined
-// Whether a reader is opening from another. Chapters can share a path, so
+// The path of a reader that another is opening from. Chapters can share a path, so
 // their change isn't a new screen for ScreenFocus to speak.
-let switching = false
+let switchingFrom: string | undefined
 
 /** Notes that the next chapter to open was read into, forward from the last page or back from the first. */
 export function arriveBy(from: "start" | "end" | undefined) {
   arriving = from
-  switching = true
+  switchingFrom = location.pathname
 }
 
 /** How the chapter opening now was reached, once. */
@@ -358,8 +358,8 @@ export function TopBar(props: {
   const ref = useControl(props.controls, "top")
   useTitle(() => props.title)
   onMount(() => {
-    if (switching) announce(props.title)
-    switching = false
+    if (switchingFrom === location.pathname) announce(props.title)
+    switchingFrom = undefined
   })
   return (
     <header
@@ -448,6 +448,53 @@ export function PageButtons(props: {
       {side(false)}
     </>
   )
+}
+
+/**
+ * The keys of the slider through the pages, as the ref for its element.
+ * Each press turns a page. The slider's own steps are positions, and one of
+ * those can stay on the same spread or the same screen of text, which left
+ * the slider where it was however often it was pressed. It also held its
+ * change back until focus left.
+ */
+export function sliderKeys(options: {
+  /** Whether the slider runs right to left. */
+  rtl: () => boolean
+  turn: (forward: boolean) => unknown
+  goToEnd: (last: boolean) => unknown
+}): (element: HTMLElement) => void {
+  let turning = false
+  const press = async (action: () => unknown) => {
+    // A held key waits for each page, so it can't run past the last one.
+    if (turning) return
+    turning = true
+    try {
+      await action()
+    } finally {
+      turning = false
+    }
+  }
+  const keydown = (event: KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    const actions: Record<string, () => unknown> = {
+      ArrowRight: () => options.turn(!options.rtl()),
+      ArrowLeft: () => options.turn(options.rtl()),
+      ArrowUp: () => options.turn(true),
+      ArrowDown: () => options.turn(false),
+      PageUp: () => options.turn(true),
+      PageDown: () => options.turn(false),
+      Home: () => options.goToEnd(false),
+      End: () => options.goToEnd(true),
+    }
+    const action = actions[event.key]
+    if (!action) return
+    event.preventDefault()
+    event.stopPropagation()
+    void press(action)
+  }
+  // Refs can be called twice for one element, and the same listener is
+  // only ever added once.
+  return (element) => element.addEventListener("keydown", keydown, true)
 }
 
 /** Speaks where each page turn lands, which the label in the bottom bar shows. */

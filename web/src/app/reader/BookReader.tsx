@@ -54,6 +54,7 @@ import {
   createKeeper,
   createReaderKeys,
   settleWheel,
+  sliderKeys,
   takeArrival,
   useCloseReader,
 } from "./shared.tsx"
@@ -249,6 +250,18 @@ export function BookReader(props: { book: BookSource }) {
     return `${Math.round(progress * 100)}%`
   }
 
+  const slider = sliderKeys({
+    rtl: () => rtl,
+    turn: (forward) => {
+      const place = location()
+      // Past the ends is another book, which isn't on the slider.
+      const atStart = place?.position === 1 && place.page === 0 && !place.edge
+      if (forward ? place?.atEnd : atStart) return
+      return forward ? view?.next() : view?.previous()
+    },
+    goToEnd: (last) => view?.goToProgression(last ? progressionOf(total()) : 0),
+  })
+
   return (
     <div
       ref={(node) => arrival && settleWheel(node)}
@@ -426,18 +439,12 @@ export function BookReader(props: { book: BookSource }) {
       <BottomBar controls={controls}>
         <Slider
           class="flex-row"
+          ref={slider}
           value={[shownPosition()]}
           minValue={1}
           maxValue={Math.max(total(), 2)}
           inverted={rtl}
           onChange={(values) => setScrub(values[0]!)}
-          // Kobalte ends a change made with keys only once focus leaves, and
-          // the page would wait for that.
-          onKeyUp={() => {
-            if (scrub() === undefined) return
-            void view?.goToProgression(progressionOf(scrub()!))
-            setScrub(undefined)
-          }}
           onChangeEnd={(values) => void view?.goToProgression(progressionOf(values[0]!))}
           disabled={total() < 2}
         >

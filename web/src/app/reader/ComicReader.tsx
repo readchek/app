@@ -64,6 +64,7 @@ import {
   createKeeper,
   createReaderKeys,
   settleWheel,
+  sliderKeys,
   takeArrival,
   useCloseReader,
 } from "./shared.tsx"
@@ -254,6 +255,17 @@ export function ComicReader(props: { book: ComicBook }) {
   )
   const hasContents = () => (book.toc?.length ?? 0) > 0 || book.series !== undefined
 
+  const slider = sliderKeys({
+    rtl,
+    turn: (forward) => {
+      const place = location()
+      // Past the ends is another chapter, which isn't on the slider.
+      if (forward ? place?.atEnd : place?.page === 0 && !place.edge) return
+      return forward ? view?.next() : view?.previous()
+    },
+    goToEnd: (last) => view?.goTo(last ? count() - 1 : 0),
+  })
+
   return (
     <div
       ref={(node) => arrival && settleWheel(node)}
@@ -392,18 +404,12 @@ export function ComicReader(props: { book: ComicBook }) {
       <BottomBar controls={controls}>
         <Slider
           class="flex-row"
+          ref={slider}
           value={[shownPage()]}
           minValue={0}
           maxValue={Math.max(count() - 1, 1)}
           inverted={rtl()}
           onChange={(values) => setScrub(values[0]!)}
-          // Kobalte ends a change made with keys only once focus leaves, and
-          // the page would wait for that.
-          onKeyUp={() => {
-            if (scrub() === undefined) return
-            view?.goTo(scrub()!)
-            setScrub(undefined)
-          }}
           onChangeEnd={(values) => view?.goTo(values[0]!)}
           disabled={count() < 2}
         >
