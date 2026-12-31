@@ -159,6 +159,7 @@ private fun ComicPager(
                         count = count,
                         atEnd = last == count - 1,
                         label = "${pages.first() + 1}–${last + 1} of $count",
+                        firstPosition = pages.first() + 1,
                     )
                 )
             } else if (pages != null) {
@@ -173,6 +174,7 @@ private fun ComicPager(
                         count = count,
                         atEnd = true,
                         label = "Finished",
+                        firstPosition = count + 1,
                     )
                 )
             }
@@ -215,6 +217,7 @@ private fun ComicPager(
                     }
                 },
                 onZoomedChange = { zoomed = it },
+                modifier = Modifier.readerPage(pageName(screens[index]), onTap) { session.navigator },
             ) {
                 val pages = screens[index]
                 if (pages.size == 1) {
@@ -288,8 +291,12 @@ private fun ComicStrip(
             .nestedScroll(leaving)
             .pointerInput(Unit) { detectTapGestures { onTap() } },
     ) {
-        itemsIndexed(comic.pages, key = { index, _ -> index }) { _, page ->
-            PageImage(page, app, Modifier.fillMaxWidth(), ContentScale.FillWidth)
+        itemsIndexed(comic.pages, key = { index, _ -> index }) { index, page ->
+            PageImage(
+                page, app,
+                Modifier.fillMaxWidth().readerPage(pageName(listOf(index)), onTap) { session.navigator },
+                ContentScale.FillWidth,
+            )
         }
         if (end != null) {
             item(key = "end") { ChapterEndPage(end, foreground, onOpenNext = { openNext() }, fill = false, comments = comments) }
@@ -365,6 +372,7 @@ private fun PageImage(
     ) {
         AsyncImage(
             model = model,
+            // The page around it says which one it is.
             contentDescription = null,
             imageLoader = app.readerImages,
             contentScale = scale,

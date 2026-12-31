@@ -106,15 +106,28 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
     var sheet by remember { mutableStateOf(ReaderSheet.None) }
     var lateFailure by remember { mutableStateOf<ReaderFailure?>(null) }
 
-    SystemBars(visible = controlsShown || sheet != ReaderSheet.None, lightContent = theme == ResolvedTheme.Dark)
     KeepScreenOn()
 
     val volumeButtons by app.readerSettings.turnsWithVolumeButtons.collectAsState()
-    VolumeKeyPaging(
-        enabled = volumeButtons && sheet == ReaderSheet.None && session.phase is ReaderPhase.Ready,
-        onNext = { session.navigator?.next() },
-        onPrevious = { session.navigator?.previous() },
-    )
+    // TalkBack can't make the tap that shows the controls, so with it they stay.
+    val keepsControls = rememberKeepsControls()
+    val controlsUp = controlsShown || keepsControls
+    SystemBars(visible = controlsUp || sheet != ReaderSheet.None, lightContent = theme == ResolvedTheme.Dark)
+    val rightToLeft = ((session.phase as? ReaderPhase.Ready)?.content as? OpenedContent.Comic)
+        ?.let { settings.isRightToLeft(it.rightToLeft) && settings.readingMode != ReaderSettings.ReadingMode.Webtoon } == true
+    WindowKeys(enabled = sheet == ReaderSheet.None && session.phase is ReaderPhase.Ready) { code, shift ->
+        when (readerKey(code, controlsUp, rightToLeft || session.bookRightToLeft, volumeButtons, shift)) {
+            ReaderKey.Next -> session.navigator?.next()
+            ReaderKey.Previous -> session.navigator?.previous()
+            ReaderKey.ShowControls -> controlsShown = true
+            ReaderKey.Close -> {
+                session.flush()
+                onClose()
+            }
+            null -> return@WindowKeys false
+        }
+        true
+    }
 
     // As on iOS, turning a page puts the controls away, unless a panel is open.
     val place = session.location?.locator
@@ -248,7 +261,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
 
         if (failure == null) {
             AnimatedVisibility(
-                visible = controlsShown,
+                visible = controlsUp,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter),
@@ -268,7 +281,7 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
             // As on iOS, the slider waits for a place: before one there's
             // nothing to slide through, only Close is of any use.
             AnimatedVisibility(
-                visible = controlsShown && session.location != null,
+                visible = controlsUp && session.location != null,
                 enter = fadeIn() + slideInVertically { it / 2 },
                 exit = fadeOut() + slideOutVertically { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -283,14 +296,14 @@ private fun ReaderContent(item: ReadingItem, onClose: () -> Unit) {
                     onScrub = { fraction ->
                         val count = session.location?.count ?: 1
                         if (isBook) session.navigator?.goToProgression(fraction)
-                        else session.navigator?.goToPage((fraction * (count - 1)).toInt())
+                        else session.navigator?.goToPage((fraction * (count - 1)).roundToInt())
                     },
                     onOpen = openNeighbor,
                     onComments = { sheet = ReaderSheet.Comments },
                     scrubChapter = session.scrubChapter,
                     onScrubbing = { fraction -> if (isBook) session.navigator?.chapterAt(fraction) },
-                    rightToLeft = ((session.phase as? ReaderPhase.Ready)?.content as? OpenedContent.Comic)
-                        ?.let { settings.isRightToLeft(it.rightToLeft) && settings.readingMode != ReaderSettings.ReadingMode.Webtoon } == true,
+                    rightToLeft = rightToLeft,
+                    navigator = { session.navigator },
                 )
             }
         }

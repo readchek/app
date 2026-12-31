@@ -50,10 +50,13 @@ data class ChekColors(
     val onButter: Color,
     val success: Color,
     val link: Color,
+    /** Behind the text of filled buttons and picked choices. The dark-mode accent is too light for text to sit on. */
+    val fill: Color,
+    val onFill: Color,
 )
 
 val LocalChekColors = staticCompositionLocalOf {
-    ChekColors(Brand.Butter, Brand.Ink, Color(0xFF1F7A4D), Brand.Blue)
+    ChekColors(Brand.Butter, Brand.Ink, Color(0xFF1F7A4D), Brand.Blue, Brand.Blue, Brand.Paper)
 }
 
 private fun lightScheme(t: AppTheme): ColorScheme = lightColorScheme(
@@ -82,7 +85,8 @@ private fun lightScheme(t: AppTheme): ColorScheme = lightColorScheme(
     surfaceContainerHigh = Brand.Mist,
     surfaceContainerHighest = Color(0xFFE6E8F1),
     surfaceBright = Color.White,
-    outline = Color(0xFFD5D8E4),
+    // The edge of a field or a switch, dark enough to find (3:1). Dividers are outlineVariant.
+    outline = Color(0xFF7F8296),
     outlineVariant = Color(0xFFE3E5EE),
     error = Color(0xFFC4321F),
     onError = Brand.Paper,
@@ -113,7 +117,7 @@ private fun darkScheme(t: AppTheme): ColorScheme = darkColorScheme(
     surfaceContainerHigh = Color(0xFF20232F),
     surfaceContainerHighest = Color(0xFF292C3A),
     surfaceBright = Color(0xFF262937),
-    outline = Color(0xFF343848),
+    outline = Color(0xFF737890),
     outlineVariant = Color(0xFF262937),
     error = Color(0xFFFF9A8A),
     onError = Brand.Ink,
@@ -125,18 +129,20 @@ enum class AppTheme(
     val dark: Color,
     /** Text and icons on the dark-mode accent. */
     val onDark: Color,
+    /** Behind text in dark mode, where [dark] itself may leave the text under 4.5:1. */
+    val darkFill: Color,
     val lightTints: Tints,
     val darkTints: Tints,
 ) {
     Chek(
-        Brand.Blue, Brand.BlueDark, Brand.Paper,
+        Brand.Blue, Brand.BlueDark, Brand.Paper, Brand.Blue,
         Tints(Color(0xFFDDE3FF), Color(0xFF0B1F8A), Color(0xFFDCE1F8), Color(0xFF14183A)),
         // Deep rather than vivid, so floating buttons and empty-state shapes sit calmly on the night background.
         Tints(Color(0xFF223079), Color(0xFFDDE3FF), Color(0xFF2C3352), Color(0xFFDDE3FF)),
     ),
     // The dark-mode mint is light, so what sits on it is ink, not paper.
     ChibiManga(
-        Brand.ChibiGreen, Brand.ChibiGreenDark, Brand.Ink,
+        Brand.ChibiGreen, Brand.ChibiGreenDark, Brand.Ink, Brand.ChibiGreenDark,
         Tints(Color(0xFFCFEBDC), Color(0xFF0A2E1E), Color(0xFFD6EADF), Color(0xFF112A1D)),
         Tints(Color(0xFF184A34), Color(0xFFC9F2DD), Color(0xFF233A2F), Color(0xFFD2EFE0)),
     ),
@@ -177,9 +183,10 @@ fun ChekTheme(
         ColorMode.Dark -> true
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Dynamic color needs Android 12; older phones keep Chek's colors.
+    val fromPhone = phoneColors && android.os.Build.VERSION.SDK_INT >= 31
     val scheme = when {
-        // Dynamic color needs Android 12; older phones keep Chek's colors.
-        phoneColors && android.os.Build.VERSION.SDK_INT >= 31 ->
+        fromPhone ->
             if (dark) androidx.compose.material3.dynamicDarkColorScheme(context)
             else androidx.compose.material3.dynamicLightColorScheme(context)
         dark -> darkScheme(theme)
@@ -191,10 +198,12 @@ fun ChekTheme(
         headlineLarge = base.headlineLarge.copy(fontFamily = Bricolage, fontWeight = FontWeight.Bold),
         headlineMedium = base.headlineMedium.copy(fontFamily = Bricolage, fontWeight = FontWeight.Bold),
     )
+    // The phone's own colors already pair a fill with text that reads on it.
+    val fill = if (dark && !fromPhone) theme.darkFill else scheme.primary
     val extra = if (dark) {
-        ChekColors(Color(0xFFE4E99A), Brand.Ink, Color(0xFF6FD3A0), theme.dark)
+        ChekColors(Color(0xFFE4E99A), Brand.Ink, Color(0xFF6FD3A0), theme.dark, fill, scheme.onPrimary)
     } else {
-        ChekColors(Brand.Butter, Brand.Ink, Color(0xFF1F7A4D), theme.light)
+        ChekColors(Brand.Butter, Brand.Ink, Color(0xFF1F7A4D), theme.light, fill, scheme.onPrimary)
     }
     // The bar icons follow the app's own light or dark choice, which the
     // window theme and enableEdgeToEdge can't see.

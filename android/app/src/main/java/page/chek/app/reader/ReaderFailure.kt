@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import page.chek.app.data.api.ChekError
 import page.chek.app.data.api.PublicationKind
+import page.chek.app.ui.theme.filledButtonColors
 
 /** Why something couldn't be opened, in the iOS app's words. */
 sealed class ReaderFailure(val title: String, override val message: String) : Exception(message) {
@@ -115,7 +116,7 @@ fun ReaderFailureView(
         )
         if (signedOutOf != null) {
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onSignIn, shapes = ButtonDefaults.shapes()) { Text("Sign In") }
+            Button(onClick = onSignIn, shapes = ButtonDefaults.shapes(), colors = filledButtonColors()) { Text("Sign In") }
         } else if (onDelete != null) {
             Spacer(Modifier.height(8.dp))
             Button(
@@ -125,7 +126,7 @@ fun ReaderFailureView(
             ) { Text("Delete from Chek") }
         } else if (onRetry != null && failure is ReaderFailure.Server) {
             Spacer(Modifier.height(8.dp))
-            Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text("Try Again") }
+            Button(onClick = onRetry, shapes = ButtonDefaults.shapes(), colors = filledButtonColors()) { Text("Try Again") }
         }
         TextButton(onClick = onClose, shapes = ButtonDefaults.shapes()) {
             Text(if (kind == PublicationKind.Comic) "Close Comic" else "Close Book")
