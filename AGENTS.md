@@ -56,10 +56,14 @@ The web app, in `web/`:
 ```sh
 bun install --frozen-lockfile
 bun run typecheck && bun run lint && bun run format:check && bun run test && bun run build
+bun run test:a11y      # every screen of that build in Chrome, or the browser CHROME_PATH names
 bun run build:server   # what the Chek server bundles
 bun run dev            # http://localhost:18358
 bun run dev:demo       # the demo, with no server
 ```
+
+`test:a11y` runs axe on every screen, drives the keyboard and fails each request
+in turn. Add new screens to the list in `web/a11y/checks.ts`.
 
 Android has no unit tests yet. CI checks the iOS app and `web/`. A pull request
 that changes `android/` also gets a release build from the Android release
@@ -91,6 +95,7 @@ so in the PR rather than guessing.
   - Use `.leading` and `.trailing`, never left and right.
   - Don't use soft-deprecated APIs such as `NavigationView` or the old `onChange`.
 - **Web data loading.** In `web/`, import `createResource` from `src/lib/resource.ts`, never from `solid-js`. Solid's own resources suspend the router's transition, so a screen would stay hidden until every request on it answered. Show placeholders while a resource is undefined instead.
+- **Web accessibility.** In `web/`, every screen's content is in the `main` that `ScreenFocus` moves focus to. Leave focus outlines to the one rule in `styles.css`. When a button repeats down a list, finish its name with `sr-only` text rather than an `aria-label`, so what's seen stays in its name.
 - **Web grids that can grow long.** In `web/`, a cover grid fed by a paged list uses `LongCoverGrid` from `src/app/Shelf.tsx`, which draws only the rows near the screen once the list passes 240 items. `CoverGrid` is for grids that stay short.
 - **Localization.** User-facing strings go through `Localizable.xcstrings`.
 - **Style.** Four-space indentation, one type per file where practical, and comments that explain why rather than what.

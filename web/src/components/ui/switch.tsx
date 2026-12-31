@@ -25,7 +25,7 @@ const SwitchControl = <T extends ValidComponent = "input">(
       <SwitchPrimitive.Input class="peer" />
       <SwitchPrimitive.Control
         class={cn(
-          "inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full bg-input p-0.5 transition-colors peer-focus-visible:ring-3 peer-focus-visible:ring-ring/40 data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
+          "forced-switch inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full bg-control p-0.5 transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring data-[checked]:bg-primary forced-colors:border data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
           local.class,
         )}
         {...others}
@@ -45,7 +45,7 @@ const SwitchThumb = <T extends ValidComponent = "div">(
   return (
     <SwitchPrimitive.Thumb
       class={cn(
-        "pointer-events-none block size-6 rounded-full bg-background shadow-sm transition-transform data-[checked]:translate-x-5",
+        "forced-thumb pointer-events-none block size-6 rounded-full bg-background shadow-sm transition-transform data-[checked]:translate-x-5",
         local.class,
       )}
       {...others}

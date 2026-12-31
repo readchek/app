@@ -24,6 +24,7 @@ import {
   Shelf,
   ShelfItem,
   ShelfPlaceholder,
+  matchCount,
 } from "./Shelf.tsx"
 import { Failure } from "./shared/Library.tsx"
 import { clearRecentSearches, keepRecentSearch, recentSearches } from "./searches.ts"
@@ -149,7 +150,7 @@ export function Search() {
                 <div class="mb-2 flex items-center justify-between">
                   <h2 class="text-[22px] leading-tight tracking-[-0.03em]">Recent searches</h2>
                   <Button variant="ghost" size="sm" onClick={clearRecentSearches}>
-                    Clear
+                    Clear<span class="sr-only"> recent searches</span>
                   </Button>
                 </div>
                 <ul class="divide-y border-y">
@@ -158,7 +159,7 @@ export function Search() {
                       <li>
                         <button
                           type="button"
-                          class="flex w-full items-center gap-3 py-3 text-start text-[17px] text-link hover:underline focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none [&>svg]:size-[18px] [&>svg]:text-muted-foreground"
+                          class="flex w-full items-center gap-3 py-3 text-start text-[17px] text-link hover:underline [&>svg]:size-[18px] [&>svg]:text-muted-foreground"
                           onClick={() => searchFor(item)}
                         >
                           <SearchIcon />
@@ -236,11 +237,14 @@ function Results(props: {
           <GridPlaceholder count={6} />
         </Match>
         <Match when={shown().length === 0 && found.state() === "done"}>
-          <p class="text-[15px] text-muted-foreground">
+          <p role="status" class="text-[15px] text-muted-foreground">
             Nothing in your libraries matches “{props.query}”.
           </p>
         </Match>
         <Match when={true}>
+          <p class="sr-only" role="status">
+            {found.state() === "loading" ? "" : matchCount(shown().length)}
+          </p>
           <LongCoverGrid each={shown()}>
             {(publication) => (
               <GridItem
@@ -310,7 +314,9 @@ function SiteShelf(props: { account: Account; site: InstalledExtension; query: s
       search={{ q: props.query }}
       class={buttonVariants({ variant: "link", size: "inline" })}
     >
-      {found.error ? `Open ${props.site.name}` : "See all"}
+      <Show when={!found.error} fallback={`Open ${props.site.name}`}>
+        See all<span class="sr-only"> matches on {props.site.name}</span>
+      </Show>
     </Link>
   )
 

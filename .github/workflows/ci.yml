@@ -153,3 +153,5 @@ jobs:
       - run: bun run format:check
       - run: bun run test
       - run: bun run build
+      # Opens the build in the runner's own Chrome, against a made-up server.
+      - run: bun run test:a11y

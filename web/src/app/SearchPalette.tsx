@@ -14,6 +14,7 @@ import {
 } from "../components/ui/command.tsx"
 import { type Account, accountKey, accounts, host } from "./accounts.ts"
 import { coverPath, search } from "./client.ts"
+import { singleKeys } from "./keys.ts"
 import { Cover } from "./Cover.tsx"
 import { clearRecentSearches, keepRecentSearch, recentSearches, siteDelay } from "./searches.ts"
 import { installedExtensions, searchSite } from "./sites/api.ts"
@@ -42,19 +43,20 @@ export function SearchButton(props: { class?: string; compact?: boolean }) {
     <button
       type="button"
       class={cn(
-        "flex h-10 w-full items-center gap-2.5 rounded-xl border border-input bg-background px-3.5 text-start text-base text-muted-foreground/80 transition-[border-color,box-shadow] hover:border-ring/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 focus-visible:outline-none [&>svg]:size-[18px] [&>svg]:text-muted-foreground",
+        "flex h-10 w-full items-center gap-2.5 rounded-xl border border-input bg-background px-3.5 text-start text-base text-muted-foreground transition-[border-color,box-shadow] hover:border-ring/50 [&>svg]:size-[18px] [&>svg]:text-muted-foreground",
         props.compact && "justify-center px-0 lg:justify-start lg:px-3.5",
         props.class,
       )}
-      aria-keyshortcuts="/ Control+K Meta+K"
+      aria-keyshortcuts={singleKeys() ? "/ Control+K Meta+K" : "Control+K Meta+K"}
       aria-haspopup="dialog"
-      aria-label="Search"
       title={props.compact ? "Search" : undefined}
       onClick={() => openSearch()}
     >
       <Search />
-      <span class={cn("flex-1", props.compact && "hidden lg:inline")}>Search</span>
-      <Kbd class="hidden lg:inline-flex">{isMac ? "⌘K" : "Ctrl K"}</Kbd>
+      <span class={cn("flex-1", props.compact && "sr-only lg:not-sr-only")}>Search</span>
+      <span class="contents" aria-hidden="true">
+        <Kbd class="hidden lg:inline-flex">{isMac ? "⌘K" : "Ctrl K"}</Kbd>
+      </span>
     </button>
   )
 }
@@ -80,6 +82,7 @@ export function SearchPalette() {
     const command = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
     const slash =
       event.key === "/" &&
+      singleKeys() &&
       !event.metaKey &&
       !event.ctrlKey &&
       !target?.closest("input, textarea, select, [contenteditable], [role=dialog]")

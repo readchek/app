@@ -263,7 +263,10 @@ function UserForm(props: { user?: User }) {
 
         <Show when={status()}>
           {(shown) => (
-            <Alert variant={shown().ok ? "success" : "destructive"} role="status">
+            <Alert
+              variant={shown().ok ? "success" : "destructive"}
+              role={shown().ok ? "status" : "alert"}
+            >
               {shown().ok ? <CheckCircle /> : <AlertCircle />}
               <p>{shown().text}</p>
             </Alert>

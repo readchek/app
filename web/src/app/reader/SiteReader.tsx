@@ -20,6 +20,7 @@ import type { CommentSource } from "./Comments.tsx"
 import type { Neighbor, Neighbors, Positions } from "./shared.tsx"
 import { type ComicBook, ComicReader, type SeriesEntry, serverPages } from "./ComicReader.tsx"
 import { loadImage } from "../images.ts"
+import { mainId } from "../ScreenFocus.tsx"
 import { Message, laterFormat, openBook } from "./Reader.tsx"
 
 // A chapter's content asked for ahead of opening it, while the last pages
@@ -127,13 +128,18 @@ export function SiteReader() {
   )
 
   return (
-    <div class="fixed inset-0 bg-background text-foreground">
+    <main
+      id={mainId}
+      tabindex={-1}
+      class="fixed inset-0 bg-background text-foreground outline-none"
+    >
       <Switch>
         <Match when={!account() || account()?.expired}>
-          <Message text="Sign in to this site's server to read it." />
+          <Message title="Sign in to read" text="Sign in to this site's server to read it." />
         </Match>
         <Match when={opened.error}>
           <Message
+            title="Chapter didn't open"
             text={
               opened.error instanceof Error
                 ? opened.error.message
@@ -179,7 +185,7 @@ export function SiteReader() {
                   )}
                 </Match>
                 <Match when={true}>
-                  <Message text={laterFormat} />
+                  <Message title="Chapter didn't open" text={laterFormat} />
                 </Match>
               </Switch>
             )
@@ -195,7 +201,7 @@ export function SiteReader() {
           </p>
         </Match>
       </Switch>
-    </div>
+    </main>
   )
 }
 

@@ -128,6 +128,7 @@ cd web
 bun install
 bun run dev        # http://localhost:18358
 bun run typecheck && bun run lint && bun run format:check && bun run build
+bun run test:a11y      # keyboard and screen reader checks on the build, in Chrome
 bun run build:server   # the app the server serves, in dist-server/
 ```
 

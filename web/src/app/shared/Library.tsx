@@ -9,7 +9,7 @@ import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { coverPath, librarySeries, search } from "../client.ts"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
-import { GridItem, GridPlaceholder, LongCoverGrid } from "../Shelf.tsx"
+import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
 import { publicationTitle, seriesTitle, titleFromFileName } from "../titles.ts"
 import { readableLibraries, routeAccount } from "./data.ts"
 
@@ -58,7 +58,7 @@ export function Library() {
 
   return (
     <Screen
-      title={name() || "Library"}
+      title={name() || (library.loading ? "" : "Library")}
       back={<Breadcrumbs trail={[{ label: "Shared", to: { to: "/shared" } }]} />}
     >
       <Show
@@ -142,11 +142,14 @@ export function Library() {
                   <GridPlaceholder count={6} />
                 </Match>
                 <Match when={found.items().length === 0}>
-                  <p class="text-[15px] text-muted-foreground">
+                  <p role="status" class="text-[15px] text-muted-foreground">
                     Nothing in {name()} matches “{query()}”.
                   </p>
                 </Match>
                 <Match when={true}>
+                  <p class="sr-only" role="status">
+                    {found.state() === "loading" ? "" : matchCount(found.items().length)}
+                  </p>
                   <LongCoverGrid each={found.items()}>
                     {(publication) => (
                       <GridItem

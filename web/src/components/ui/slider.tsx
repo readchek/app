@@ -1,4 +1,4 @@
-import type { JSX, ValidComponent } from "solid-js"
+import type { ValidComponent } from "solid-js"
 import { splitProps } from "solid-js"
 
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
@@ -7,7 +7,9 @@ import * as SliderPrimitive from "@kobalte/core/slider"
 import { cn } from "../../lib/cn.ts"
 import { Label } from "./label.tsx"
 
-// solid-ui's slider in Chek's shape: a thin track in brand blue.
+// solid-ui's slider in Chek's shape: a thin track in brand blue. It leaves
+// out Kobalte's hidden range input, which is for forms: inside the thumb,
+// itself a slider, screen readers would meet the same slider twice.
 
 type SliderRootProps<T extends ValidComponent = "div"> = SliderPrimitive.SliderRootProps<T> & {
   class?: string | undefined
@@ -51,7 +53,7 @@ const SliderFill = <T extends ValidComponent = "div">(
   const [local, others] = splitProps(props as SliderFillProps, ["class"])
   return (
     <SliderPrimitive.Fill
-      class={cn("absolute h-full rounded-full bg-link", local.class)}
+      class={cn("forced-fill absolute h-full rounded-full bg-link", local.class)}
       {...others}
     />
   )
@@ -59,23 +61,20 @@ const SliderFill = <T extends ValidComponent = "div">(
 
 type SliderThumbProps<T extends ValidComponent = "span"> = SliderPrimitive.SliderThumbProps<T> & {
   class?: string | undefined
-  children?: JSX.Element
 }
 
 const SliderThumb = <T extends ValidComponent = "span">(
   props: PolymorphicProps<T, SliderThumbProps<T>>,
 ) => {
-  const [local, others] = splitProps(props as SliderThumbProps, ["class", "children"])
+  const [local, others] = splitProps(props as SliderThumbProps, ["class"])
   return (
     <SliderPrimitive.Thumb
       class={cn(
-        "-top-[7px] block size-5 rounded-full border-2 border-link bg-background shadow-sm transition-shadow focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50",
+        "-top-[7px] block size-5 rounded-full border-2 border-link bg-background shadow-sm transition-shadow disabled:pointer-events-none disabled:opacity-50",
         local.class,
       )}
       {...others}
-    >
-      <SliderPrimitive.Input />
-    </SliderPrimitive.Thumb>
+    />
   )
 }
 

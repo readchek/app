@@ -5,6 +5,7 @@ import * as SheetPrimitive from "@kobalte/core/dialog"
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
 import { type VariantProps, cva } from "class-variance-authority"
 
+import { returnFocus } from "../../lib/announce.ts"
 import { cn } from "../../lib/cn.ts"
 
 // solid-ui's sheet: a panel along one edge of the screen, such as the
@@ -80,6 +81,7 @@ const SheetContent = <T extends ValidComponent = "div">(
     "class",
     "children",
     "overlay",
+    "onOpenAutoFocus",
   ])
   return (
     <SheetPortal position={local.position} overlay={local.overlay}>
@@ -92,6 +94,7 @@ const SheetContent = <T extends ValidComponent = "div">(
           local.overlay === false && "pointer-events-auto",
           local.class,
         )}
+        {...returnFocus(local)}
         {...others}
       >
         {local.children}

@@ -118,6 +118,8 @@ function Copyable(props: { text: string; label: string }) {
         ref={(element) => (line = element)}
         class="min-w-0 flex-1 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-[13px] whitespace-nowrap select-all"
         dir="ltr"
+        // A long line scrolls, so the arrow keys need a way in.
+        tabindex={0}
       >
         {props.text}
       </code>

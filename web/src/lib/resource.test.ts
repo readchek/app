@@ -4,7 +4,7 @@ import { createResource } from "./resource.ts"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-test("latest keeps the last answer after a later load fails, and reading throws", async () => {
+test("latest keeps the last answer after a later load fails, and reading gives nothing", async () => {
   await createRoot(async (dispose) => {
     const [source, setSource] = createSignal(1)
     const [value] = createResource(source, async (n) => {
@@ -22,7 +22,7 @@ test("latest keeps the last answer after a later load fails, and reading throws"
     expect(value.state).toBe("errored")
     expect(value.error).toBeInstanceOf(Error)
     expect(value.latest).toBe(10)
-    expect(() => value()).toThrow("unreachable")
+    expect(value()).toBeUndefined()
 
     setSource(3)
     await settle()
