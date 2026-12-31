@@ -29,6 +29,8 @@ struct DisplayError: Error, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         /// The connection or the server, which may work next time.
         case connection
+        /// The local network, which Chek may not be allowed to use yet.
+        case localNetwork
         /// The session ended; signing in is what helps.
         case signedOut
         /// It isn't there any more, so trying again can't help.
@@ -64,7 +66,7 @@ struct DisplayError: Error, Hashable, Sendable {
     /// The symbol that stands for this failure.
     var systemImage: String {
         switch kind {
-        case .connection: "wifi.exclamationmark"
+        case .connection, .localNetwork: "wifi.exclamationmark"
         case .signedOut: "person.crop.circle.badge.exclamationmark"
         case .gone: "questionmark.folder"
         case .other: "exclamationmark.circle"

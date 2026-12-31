@@ -20,6 +20,20 @@ struct TryDemoButton: View {
     }
 }
 
+/// In place of an empty screen whose sentence opened the sample library: a
+/// link can't show that it's working, and connecting can take a while.
+struct OpeningSampleView: View {
+    var body: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+                .controlSize(.large)
+            Text("Opening the sample library…")
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 extension View {
     /// Opens the sample library when `isOpening` turns true, as a button
     /// or a link in an empty state's sentence asks, and goes to it, saying

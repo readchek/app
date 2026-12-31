@@ -106,6 +106,26 @@ class ImportFilesTest {
         assertFalse(ImportReport().needsShowing)
         assertFalse(ImportReport(added = 4).needsShowing)
         assertTrue(ImportReport(added = 4, alreadyHere = listOf("a.epub")).needsShowing)
-        assertTrue(ImportReport(failures = listOf(ImportFailure("b.cbz", ImportProblem.DamagedComic))).needsShowing)
+        assertTrue(ImportReport(failures = listOf(ImportFailure("b.cbz", "This Comic Can't Be Opened", null))).needsShowing)
+    }
+
+    @Test fun theResultListsEachKindOfEndingUnderItsReason() {
+        val report = ImportReport(
+            added = 2,
+            alreadyHere = listOf("Emma (1).epub", "Emma.epub"),
+            failures = listOf(
+                ImportFailure("b.cbr", "Can't Read", "Reads EPUB."),
+                ImportFailure("a.cbr", "Can't Read", "Reads EPUB."),
+                ImportFailure("x.epub", "Damaged", null),
+            ),
+        )
+        assertEquals(
+            "2 books added.\n\nCan't Read\nReads EPUB.\n\na.cbr\nb.cbr\n\nx.epub\nDamaged\n\nAlready in your library.\n\nEmma (1).epub\nEmma.epub",
+            reportSummary(report, added = "2 books added.", already = "Already in your library."),
+        )
+        assertEquals(
+            "Emma.epub\nAlready in your library.",
+            reportSummary(ImportReport(alreadyHere = listOf("Emma.epub")), added = "", already = "Already in your library."),
+        )
     }
 }

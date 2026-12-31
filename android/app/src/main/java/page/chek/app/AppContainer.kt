@@ -7,6 +7,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import okhttp3.Cache
 import okhttp3.OkHttpClient
+import page.chek.app.data.servers.LocalOnlyCleartext
 import page.chek.app.data.servers.ServerStore
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -21,6 +22,9 @@ class AppContainer(val context: Context) {
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        // Before connecting, and again for each redirect.
+        .addInterceptor(LocalOnlyCleartext)
+        .addNetworkInterceptor(LocalOnlyCleartext)
         .cache(Cache(File(context.cacheDir, "http"), 256L * 1024 * 1024))
         .build()
 

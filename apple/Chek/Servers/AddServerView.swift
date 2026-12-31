@@ -241,6 +241,7 @@ struct SignInView: View {
 /// it's an error, so a warning symbol would only shout.
 struct FormError: View {
     let error: DisplayError
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -248,6 +249,12 @@ struct FormError: View {
                 .foregroundStyle(.red)
             if let message = error.message {
                 Text(message)
+            }
+            if error.kind == .localNetwork {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .font(.footnote)
             }
         }
     }

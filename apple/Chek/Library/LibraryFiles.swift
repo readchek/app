@@ -67,6 +67,14 @@ nonisolated enum LibraryFiles {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    /// Clears ``staging`` the first time it's called and never again, so
+    /// it can't take a file that's just arriving for a leftover.
+    static func clearStagingAtLaunch() {
+        _ = clearedAtLaunch
+    }
+
+    private static let clearedAtLaunch: Void = clearStaging()
+
     /// Whether `file` is a copy iOS made for the app when another app
     /// sent it over with "Open in". Those land in Documents/Inbox, and stay
     /// there taking space unless the app removes them.

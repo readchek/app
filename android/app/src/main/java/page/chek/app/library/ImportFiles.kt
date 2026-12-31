@@ -117,8 +117,8 @@ internal sealed interface ImportOutcome {
     data class AlreadyHere(val book: Book) : ImportOutcome
 }
 
-/** A file that couldn't be added to the library, and why. */
-data class ImportFailure(val fileName: String, val problem: ImportProblem)
+/** A file that couldn't be added to the library, and why, in the words shown. */
+data class ImportFailure(val fileName: String, val title: String, val recovery: String?)
 
 /** What became of every file added since the result was last shown. */
 data class ImportReport(

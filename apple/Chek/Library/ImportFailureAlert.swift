@@ -16,10 +16,10 @@ private struct ImportFailureAlert: ViewModifier {
     func body(content: Content) -> some View {
         @Bindable var library = library
         content
-            .alert(library.report.title, isPresented: $library.isShowingReport) {
+            .alert(library.shownReport.title, isPresented: $library.isShowingFailures) {
                 Button("OK") {}
             } message: {
-                Text(library.report.message)
+                Text(library.shownReport.message)
             }
     }
 }

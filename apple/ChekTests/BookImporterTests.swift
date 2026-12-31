@@ -167,4 +167,23 @@ struct BookImporterTests {
         #expect(place.names(in: place.library).count == 4)
         #expect(place.names(in: place.staging).isEmpty)
     }
+
+    @Test func twoCopiesFetchedAtOnceStillMakeOneBook() async throws {
+        let place = Place()
+        // Both are fetched and read before either joins the library, as when picked together.
+        let first = try await BookImporter.read(BookImporter.stage(from: place.file("emma.txt", words), staging: place.staging))
+        let second = try await BookImporter.read(BookImporter.stage(from: place.file("emma copy.txt", words), staging: place.staging))
+        guard case .added(let book) = try await BookImporter.add(first, existing: [], library: place.library) else {
+            Issue.record("The first copy should have been added.")
+            return
+        }
+        let added = LibraryFile(id: book.id, url: place.library.appending(path: book.id.uuidString).appending(path: book.fileName), size: book.fileSize)
+        guard case .alreadyInLibrary(let id) = try await BookImporter.add(second, existing: [added], library: place.library) else {
+            Issue.record("The second copy should not have been added.")
+            return
+        }
+        #expect(id == book.id)
+        #expect(place.names(in: place.library) == [book.id.uuidString])
+        #expect(place.names(in: place.staging).isEmpty)
+    }
 }

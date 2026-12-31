@@ -1,4 +1,3 @@
-import ChekReader
 import Foundation
 import Observation
 import SwiftData
@@ -16,65 +15,174 @@ final class LibraryStore {
 
     /// Imports that haven't finished, oldest first.
     private(set) var imports: [Import] = []
-    /// What became of the files added since the result was last shown.
-    private(set) var report = ImportReport()
+    /// What became of the files that have finished and haven't been shown yet.
+    private(set) var pending = ImportReport()
+    /// The result the alert shows. A copy, since an alert keeps the text
+    /// it opened with: files that finish while it's up get their own turn.
+    private(set) var shownReport = ImportReport()
 
-    /// Whether ``report`` is being shown: once the last file is done, and
-    /// only when some file wasn't simply added. Dismissing it clears it.
-    var isShowingReport: Bool {
-        get { imports.isEmpty && report.needsShowing }
-        set { if !newValue { report = ImportReport() } }
+    /// The failures the alert shows.
+    var shownFailures: [ImportFailure] { shownReport.failures }
+
+    /// Whether ``shownReport`` is being shown. Dismissing it clears it.
+    var isShowingFailures: Bool {
+        get { shownReport.needsShowing }
+        set {
+            guard !newValue, shownReport.needsShowing else { return }
+            shownReport = ImportReport()
+            // The alert has to be gone before it can open again.
+            showReport(after: .milliseconds(600))
+        }
+    }
+
+    /// ``shownFailures`` as one message.
+    var failureSummary: String { Self.summary(of: shownFailures) }
+
+    /// Every file that couldn't be added, under the reason they share, so a
+    /// folder of one unsupported kind doesn't say so once per file.
+    static func summary(of failures: [ImportFailure]) -> String {
+        var reasons: [DisplayError] = []
+        for failure in failures where !reasons.contains(failure.error) {
+            reasons.append(failure.error)
+        }
+        return reasons.map { reason in
+            let files = failures.filter { $0.error == reason }.map(\.fileName)
+            let why = [reason.title, reason.message].compactMap(\.self)
+            return (files.count == 1 ? files + why : why + [""] + files.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+                .joined(separator: "\n")
+        }
+        .joined(separator: "\n\n")
+    }
+
+    /// The kinds of book added since the library last made sure they show.
+    private(set) var newKinds: Set<PublicationKind> = []
+
+    /// The library shows every new book, so its filter is yours again.
+    func newBooksAreShown() {
+        newKinds = []
     }
 
     private let context: ModelContext
     @ObservationIgnored private var hasCarriedOver = false
-    /// Files waiting their turn, with the job that stands for each in ``imports``.
-    @ObservationIgnored private var waiting: [(job: Import, url: URL)] = []
-    /// The task adding the waiting files one after another, while there are any.
-    @ObservationIgnored private var importing: Task<Void, Never>?
 
-    init(context: ModelContext) {
+    @ObservationIgnored private var showing: Task<Void, Never>?
+    private let patience: Duration
+    private let fetch: @Sendable (URL) async throws -> StagedFile
+    /// Opening a book to check it and draw its cover takes memory, so only
+    /// a couple are open at once however many files were picked.
+    @ObservationIgnored private let reading = Turnstile(2)
+    /// Books join the library one at a time, so each is checked against
+    /// the ones added before it.
+    @ObservationIgnored private let adding = Turnstile(1)
+
+    /// `patience` is how long the result waits for the next import to
+    /// finish, so a file stalled in iCloud doesn't hold back the rest.
+    /// `fetch` copies a picked file into staging, which is the step that
+    /// can stall.
+    init(
+        context: ModelContext,
+        patience: Duration = .seconds(3),
+        fetch: @escaping @Sendable (URL) async throws -> StagedFile = { try await BookImporter.stage(from: $0) }
+    ) {
         self.context = context
+        self.patience = patience
+        self.fetch = fetch
         // An import the app was closed in the middle of left its copy behind.
-        LibraryFiles.clearStaging()
+        LibraryFiles.clearStagingAtLaunch()
     }
 
-    /// Copies each file into the library, one after another, so each sees
-    /// the books added before it. A file that can't be read leaves nothing
-    /// behind and doesn't stop the rest, and one that's already a book
-    /// isn't added twice. ``report`` says what became of each.
+    /// Reports a file that couldn't be added. It's shown with any others
+    /// once the imports are done, or once none has finished for a while.
+    func report(_ failure: ImportFailure) {
+        pending.failures.append(failure)
+        showReport(after: imports.isEmpty ? .zero : patience)
+    }
+
+    private func finish(_ job: Import) {
+        imports.removeAll { $0.id == job.id }
+        showReport(after: imports.isEmpty ? .zero : patience)
+    }
+
+    /// Shows the waiting result after `delay`, counted afresh each time.
+    private func showReport(after delay: Duration) {
+        showing?.cancel()
+        guard pending.needsShowing else {
+            // Books that were simply added need no message, and aren't
+            // counted in a later one.
+            if imports.isEmpty { pending = ImportReport() }
+            return
+        }
+        showing = Task {
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, !shownReport.needsShowing else { return }
+            shownReport = pending
+            pending = ImportReport()
+        }
+    }
+
+    /// Copies each file into the library. A file that can't be read
+    /// leaves nothing behind and doesn't stop the rest, and one that's
+    /// already a book isn't added twice. The result says what became of each.
+    ///
+    /// Every file is fetched at once, since that is the step that waits on
+    /// wherever it comes from, and one that stalls there must not hold
+    /// back the others. See ``store(_:page:make:)`` for the rest.
     func importBooks(from urls: [URL]) {
-        let jobs = urls.map { (job: Import(fileName: $0.lastPathComponent), url: $0) }
-        imports.append(contentsOf: jobs.map(\.job))
-        waiting.append(contentsOf: jobs)
-        guard importing == nil else { return }
-        importing = Task {
-            while !waiting.isEmpty {
-                let next = waiting.removeFirst()
-                await add(next.url, named: next.job.fileName)
-                imports.removeAll { $0.id == next.job.id }
+        for url in urls {
+            let job = Import(fileName: url.lastPathComponent)
+            imports.append(job)
+            Task {
+                defer { finish(job) }
+                do {
+                    let staged = try await fetch(url)
+                    switch try await store(staged) {
+                    case .added(let imported, _):
+                        newKinds.insert(imported.kind)
+                        pending.added += 1
+                    case .alreadyInLibrary:
+                        pending.alreadyInLibrary.append(job.fileName)
+                    }
+                } catch {
+                    report(ImportFailure(fileName: job.fileName, error: DisplayError(importing: error)))
+                }
+                // "Open in" from another app hands over a copy made for
+                // Chek, which nothing else will ever remove.
+                if LibraryFiles.isInboxCopy(url) {
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
-            importing = nil
         }
     }
 
-    private func add(_ url: URL, named fileName: String) async {
+    /// How a staged file ended up, when it didn't fail.
+    private enum Stored {
+        /// It's a book now. `saved` is whether it's safely stored already.
+        case added(ImportedBook, saved: Bool)
+        case alreadyInLibrary
+    }
+
+    /// Makes a book of a staged file. A couple are read at a time, and
+    /// they join the library one at a time, each checked against the
+    /// books there by then. Neither step waits on anything but the device.
+    private func store(_ staged: StagedFile, page: Int? = nil, make: (ImportedBook) -> Book = { Book($0) }) async throws -> Stored {
+        await reading.enter()
+        let read: StagedBook
         do {
-            switch try await BookImporter.importBook(from: url, existing: libraryFiles()) {
-            case .added(let imported):
-                context.insert(Book(imported))
-                save()
-                report.added += 1
-            case .alreadyInLibrary:
-                report.alreadyInLibrary.append(fileName)
-            }
+            read = try await BookImporter.read(staged, page: page)
         } catch {
-            report.failures.append(Self.failure(fileName: fileName, error: error))
+            reading.leave()
+            throw error
         }
-        // "Open in" from another app hands over a copy made for Chek,
-        // which nothing else will ever remove.
-        if LibraryFiles.isInboxCopy(url) {
-            try? FileManager.default.removeItem(at: url)
+        reading.leave()
+
+        await adding.enter()
+        defer { adding.leave() }
+        switch try await BookImporter.add(read, existing: libraryFiles()) {
+        case .added(let imported):
+            context.insert(make(imported))
+            return .added(imported, saved: save())
+        case .alreadyInLibrary:
+            return .alreadyInLibrary
         }
     }
 
@@ -82,17 +190,6 @@ final class LibraryStore {
     private func libraryFiles() -> [LibraryFile] {
         let books = (try? context.fetch(FetchDescriptor<Book>())) ?? []
         return books.map { LibraryFile(id: $0.id, url: $0.fileURL, size: $0.fileSize) }
-    }
-
-    /// Why a file couldn't be added, in words for people. The reader's own
-    /// messages are written for developers.
-    static func failure(fileName: String, error: any Error) -> ImportFailure {
-        let shown = if let error = error as? ReaderError {
-            DisplayError(reader: error, kind: .book)
-        } else {
-            DisplayError(error)
-        }
-        return ImportFailure(fileName: fileName, title: shown.title, message: shown.message)
     }
 
     /// Brings the books someone had in Chibi Manga into the library, each
@@ -109,28 +206,31 @@ final class LibraryStore {
         imports.append(contentsOf: jobs)
         // One at a time, so a large library doesn't open every book at once.
         for (entry, job) in zip(entries, jobs) {
-            defer { imports.removeAll { $0.id == job.id } }
+            defer { finish(job) }
             let source = ChibiMangaLibrary.file(for: entry)
-            let outcome: ImportOutcome
+            let stored: Stored
             do {
-                outcome = try await BookImporter.importBook(from: source, page: entry.currentPage, existing: libraryFiles())
+                let staged = try await BookImporter.stage(from: source)
+                stored = try await store(staged, page: entry.currentPage) { imported in
+                    let book = Book(imported, at: entry.lastReadAt ?? .now)
+                    // A page kept in Chibi Manga means it was being read, even for
+                    // books whose pages don't map to a place here.
+                    if entry.currentPage > 0 {
+                        book.lastOpenedAt = entry.lastReadAt ?? .now
+                    }
+                    return book
+                }
             } catch {
                 // Said once, like a failed import, rather than vanishing.
-                report.failures.append(Self.failure(fileName: entry.fileName, error: error))
+                report(ImportFailure(fileName: entry.fileName, error: DisplayError(importing: error)))
                 continue
             }
-            switch outcome {
-            case .added(let imported):
-                let book = Book(imported, at: entry.lastReadAt ?? .now)
-                // A page kept in Chibi Manga means it was being read, even for
-                // books whose pages don't map to a place here.
-                if entry.currentPage > 0 {
-                    book.lastOpenedAt = entry.lastReadAt ?? .now
-                }
-                context.insert(book)
+            switch stored {
+            case .added(let imported, let saved):
+                newKinds.insert(imported.kind)
                 // Chibi Manga's file goes only once the book is safely
                 // stored. Until then it stays, to be carried over again.
-                if save() {
+                if saved {
                     try? FileManager.default.removeItem(at: source)
                 }
             case .alreadyInLibrary:

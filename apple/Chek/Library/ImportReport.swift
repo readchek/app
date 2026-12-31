@@ -1,17 +1,16 @@
 import Foundation
 
 /// A file that couldn't be added to the library, and why.
-nonisolated struct ImportFailure: Hashable, Sendable {
+struct ImportFailure: Identifiable, Hashable {
+    let id = UUID()
     var fileName: String
-    /// What went wrong, already in words for people.
-    var title: String
-    var message: String?
+    var error: DisplayError
 }
 
-/// What became of every file added since the result was last shown: how
+/// What became of the files added since the result was last shown: how
 /// many became books, which were in the library already, and which
 /// couldn't be added.
-nonisolated struct ImportReport: Equatable, Sendable {
+struct ImportReport: Equatable {
     var added = 0
     /// The names of files that were already books in the library.
     var alreadyInLibrary: [String] = []
@@ -32,17 +31,20 @@ nonisolated struct ImportReport: Equatable, Sendable {
         }
     }
 
-    /// Every file that wasn't simply added, each with what happened to it.
+    /// Every file that wasn't simply added, under what happened to it.
+    /// Files that share a reason are listed under it once.
     var message: String {
         var parts: [String] = []
         if added > 0 {
             parts.append(added == 1 ? String(localized: "1 book added.") : String(localized: "\(added) books added."))
         }
-        parts += failures.map { failure in
-            [failure.fileName, failure.title, failure.message].compactMap(\.self).joined(separator: "\n")
+        if !failures.isEmpty {
+            parts.append(LibraryStore.summary(of: failures))
         }
-        let already = String(localized: "Already in your library.")
-        parts += alreadyInLibrary.map { "\($0)\n\(already)" }
+        if !alreadyInLibrary.isEmpty {
+            let already = DisplayError(title: String(localized: "Already in your library."))
+            parts.append(LibraryStore.summary(of: alreadyInLibrary.map { ImportFailure(fileName: $0, error: already) }))
+        }
         return parts.joined(separator: "\n\n")
     }
 }

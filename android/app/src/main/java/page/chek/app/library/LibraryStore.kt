@@ -5,6 +5,8 @@ import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,13 +19,15 @@ import kotlinx.coroutines.withContext
 import page.chek.app.AppContainer
 import page.chek.app.data.api.ChekJson
 import page.chek.app.data.api.Locator
-import page.chek.app.incomingFiles
 import page.chek.app.reader.ProgressStore
 import page.chek.app.reader.SavedPosition
 import page.chek.app.reader.progress
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+
+/** How long the result waits for the next file to finish before it's shown without the rest. */
+private const val REPORT_PATIENCE_MS = 3000L
 
 /**
  * Owns every change to the on-device library: importing, removing and
@@ -34,7 +38,7 @@ class LibraryStore(private val app: AppContainer) {
     private val progress: ProgressStore get() = app.progress
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writeLock = Mutex()
-    /** Files are added one at a time, so each sees the books added before it. */
+    /** Files become books one at a time, so each sees the books added before it. */
     private val importLock = Mutex()
 
     /** Where each book's folder lives. */
@@ -60,6 +64,11 @@ class LibraryStore(private val app: AppContainer) {
     private val _report = MutableStateFlow(ImportReport())
     val report: StateFlow<ImportReport> = _report.asStateFlow()
 
+    /** Whether [report] is up. While it is, files that finish are added to it. */
+    private val _reportShown = MutableStateFlow(false)
+    val reportShown: StateFlow<Boolean> = _reportShown.asStateFlow()
+    private var showing: Job? = null
+
     private val _options = MutableStateFlow(
         LibraryOptions(
             sort = runCatching { LibrarySort.valueOf(prefs.getString("sort", null)!!) }.getOrDefault(LibrarySort.Recent),
@@ -69,28 +78,18 @@ class LibraryStore(private val app: AppContainer) {
     )
     val options: StateFlow<LibraryOptions> = _options.asStateFlow()
 
-    init {
-        // An import the app was closed in the middle of left a half-copied
-        // file behind. This takes the lock before any import can.
-        scope.launch {
-            importLock.withLock {
-                val ids = if (listRead) _books.value.map { it.id }.toSet() else null
-                withContext(Dispatchers.IO) {
-                    try {
-                        ImportFiles.clearInterrupted(staging, root, ids)
-                    } catch (e: Exception) {
-                        // Leftovers only take space; they're cleared at the next start.
-                    }
-                }
-            }
-        }
-        // Files shared to Chek from other apps arrive here whatever screen is up.
-        scope.launch {
-            app.incomingFiles.collect { uris ->
-                if (uris.isNotEmpty()) {
-                    app.incomingFiles.value = emptyList()
-                    importBooks(uris)
-                }
+    /**
+     * Clears what an import left behind when the app was closed partway: a
+     * half-copied file, or a folder no book owns. Imports wait for it, so
+     * it never takes a file that's just arriving for a leftover.
+     */
+    private val cleared = scope.launch {
+        val ids = if (listRead) _books.value.map { it.id }.toSet() else null
+        withContext(Dispatchers.IO) {
+            try {
+                ImportFiles.clearInterrupted(staging, root, ids)
+            } catch (e: Exception) {
+                // Leftovers only take space; they're cleared at the next start.
             }
         }
     }
@@ -103,50 +102,83 @@ class LibraryStore(private val app: AppContainer) {
     }
 
     /**
-     * Copies each file into the library, one after another. A file that
-     * can't be read leaves nothing behind and doesn't stop the rest, and one
-     * that's already here isn't added twice. [report] says what became of each.
+     * Copies each file into the library. A file that can't be read leaves
+     * nothing behind and doesn't stop the rest, and one that's already here
+     * isn't added twice. [report] says what became of each.
+     *
+     * Every file is fetched at once, since that is the step that waits on
+     * the app or service it comes from, and one that stalls there must not
+     * hold back the others. They become books one at a time, so each sees
+     * the books added before it and only one cover is in memory.
      */
     fun importBooks(uris: List<Uri>) {
-        val jobs = uris.map { UUID.randomUUID().toString() to it }
-        _imports.update { imports -> imports + jobs.map { (job, uri) -> job to (uri.lastPathSegment ?: "") } }
-        scope.launch {
-            for ((job, uri) in jobs) {
+        for (uri in uris) {
+            val job = UUID.randomUUID().toString()
+            _imports.update { it + (job to (uri.lastPathSegment ?: "")) }
+            scope.launch {
                 try {
-                    importLock.withLock { import(uri) }
+                    import(uri)
                 } finally {
                     _imports.update { it - job }
+                    showReport()
                 }
             }
         }
     }
 
     private suspend fun import(uri: Uri) {
+        cleared.join()
         val name = withContext(Dispatchers.IO) { BookImporter.displayName(context, uri) }
         try {
-            val outcome = withContext(Dispatchers.IO) { BookImporter.import(context, uri, name, root, staging, _books.value) }
-            when (outcome) {
-                is ImportOutcome.Added -> {
-                    try {
-                        writeLock.withLock { save(_books.value + outcome.book) }
-                    } catch (e: IOException) {
-                        // Not on the list, so not a book: its folder goes too.
-                        withContext(Dispatchers.IO) { File(root, outcome.book.id).deleteRecursively() }
-                        throw ImportException(ImportFiles.problemOf(e), e)
+            val staged = withContext(Dispatchers.IO) { BookImporter.stage(context, uri, name, staging) }
+            importLock.withLock {
+                when (val outcome = withContext(Dispatchers.IO) { BookImporter.finish(staged, root, _books.value) }) {
+                    is ImportOutcome.Added -> {
+                        try {
+                            writeLock.withLock { save(_books.value + outcome.book) }
+                        } catch (e: IOException) {
+                            // Not on the list, so not a book: its folder goes too.
+                            withContext(Dispatchers.IO) { File(root, outcome.book.id).deleteRecursively() }
+                            throw ImportException(ImportFiles.problemOf(e), e)
+                        }
+                        // A new book the filter hides would look like nothing was added.
+                        if (!_options.value.filter.showsNew(outcome.book)) setOptions { it.copy(filter = LibraryFilter.All) }
+                        _report.update { it.copy(added = it.added + 1) }
                     }
-                    _report.update { it.copy(added = it.added + 1) }
+                    is ImportOutcome.AlreadyHere -> _report.update { it.copy(alreadyHere = it.alreadyHere + name) }
                 }
-                is ImportOutcome.AlreadyHere -> _report.update { it.copy(alreadyHere = it.alreadyHere + name) }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Whatever went wrong, this file is named and the next one still gets its turn.
-            _report.update { it.copy(failures = it.failures + ImportFailure(name, ImportFiles.problemOf(e))) }
+            // Whatever went wrong, this file is named and the others still get their turn.
+            val problem = ImportFiles.problemOf(e)
+            val failure = ImportFailure(name, context.getString(problem.title), context.getString(problem.recovery))
+            _report.update { it.copy(failures = it.failures + failure) }
+        }
+    }
+
+    /**
+     * Shows [report] once every file is done, or once none has finished for
+     * a while, so a file stalled where it comes from doesn't hold back
+     * what's known about the rest. Counted afresh each time a file finishes.
+     */
+    private fun showReport() {
+        showing?.cancel()
+        val report = _report.value
+        if (!report.needsShowing) {
+            // Books that were simply added need no message, and aren't counted in a later one.
+            if (_imports.value.isEmpty()) _report.value = ImportReport()
+            return
+        }
+        showing = scope.launch {
+            if (_imports.value.isNotEmpty()) delay(REPORT_PATIENCE_MS)
+            _reportShown.value = true
         }
     }
 
     fun dismissReport() {
+        _reportShown.value = false
         _report.value = ImportReport()
     }
 

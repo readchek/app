@@ -18,6 +18,9 @@ import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.zip.ZipFile
 
+/** A file copied into a staging folder of its own, not yet a book. */
+internal class StagedFile(val id: String, val folder: File, val incoming: File, val displayName: String)
+
 /**
  * Copies a file into the library and reads what the grid needs from it:
  * title, authors, series and a cover. Runs on an IO dispatcher.
@@ -27,33 +30,65 @@ internal object BookImporter {
     private const val MAX_COVER_BYTES = 64L * 1024 * 1024
     private const val MAX_XML_BYTES = 16L * 1024 * 1024
 
-    /** Adds the file another app or the picker handed over as [uri]. */
-    fun import(context: Context, uri: Uri, displayName: String, root: File, staging: File, books: List<Book>): ImportOutcome =
-        importFile(displayName, { context.contentResolver.openInputStream(uri) }, root, staging, books)
+    /** Copies the file another app or the picker handed over as [uri], ready for [finish]. */
+    fun stage(context: Context, uri: Uri, displayName: String, staging: File): StagedFile =
+        stage(displayName, { context.contentResolver.openInputStream(uri) }, staging)
 
     /**
-     * Adds the file [open] reads, named [displayName] where it came from.
-     *
-     * The file is copied and checked in a folder of its own under [staging],
-     * which becomes the book's folder in [root] only once everything about
-     * it is ready. So a copy that fails, a file that can't be read or an
-     * app closed partway leaves no half-made book. A file whose bytes are
-     * already one of [books] isn't added again.
+     * Adds the file [open] reads, named [displayName] where it came from:
+     * [stage], then [finish].
      *
      * Throws [ImportException], and nothing else, when the file can't be added.
      */
-    fun importFile(displayName: String, open: () -> InputStream?, root: File, staging: File, books: List<Book>): ImportOutcome {
+    fun importFile(displayName: String, open: () -> InputStream?, root: File, staging: File, books: List<Book>): ImportOutcome =
+        finish(stage(displayName, open, staging), root, books)
+
+    /**
+     * Copies the file [open] reads into a folder of its own under [staging].
+     * This is the step that waits on the app or service the file comes
+     * from, and it touches nothing in the library, so any number can run
+     * at once and one that stalls holds back no other file.
+     *
+     * Throws [ImportException], and nothing else, and leaves nothing behind then.
+     */
+    fun stage(displayName: String, open: () -> InputStream?, staging: File): StagedFile {
         val id = UUID.randomUUID().toString()
         val folder = File(staging, id)
         try {
             folder.mkdirs()
-            val extension = displayName.substringAfterLast('.', "").lowercase()
             val incoming = File(folder, ImportFiles.INCOMING)
             // Another app's file can be gone, or no longer ours to read, by the time it's opened.
             val input = try { open() } catch (e: Exception) { throw ImportException(ImportProblem.CantOpen, e) }
                 ?: throw ImportException(ImportProblem.CantOpen)
             input.use { inp -> incoming.outputStream().use { inp.copyTo(it) } }
             if (incoming.length() == 0L) throw ImportException(ImportProblem.Empty)
+            return StagedFile(id, folder, incoming, displayName)
+        } catch (e: Throwable) {
+            folder.deleteRecursively()
+            throw e as? ImportException ?: ImportException(ImportFiles.problemOf(e), e)
+        }
+    }
+
+    /**
+     * Makes a book of a staged file: checks what it is, reads its title and
+     * cover, and moves its folder into [root], which happens only once
+     * everything about it is ready. So a file that can't be read or an app
+     * closed partway leaves no half-made book. A file whose bytes are
+     * already one of [books] isn't added again.
+     *
+     * Call this for one file at a time, with the books as they are then:
+     * that is what keeps two copies of one file from both being added, and
+     * only one cover in memory.
+     *
+     * Throws [ImportException], and nothing else, when the file can't be added.
+     */
+    fun finish(staged: StagedFile, root: File, books: List<Book>): ImportOutcome {
+        val id = staged.id
+        val folder = staged.folder
+        val incoming = staged.incoming
+        val displayName = staged.displayName
+        try {
+            val extension = displayName.substringAfterLast('.', "").lowercase()
             ImportFiles.duplicateOf(incoming, books, root)?.let { return ImportOutcome.AlreadyHere(it) }
             val format = detectFormat(extension, incoming) ?: throw ImportException(ImportProblem.Unsupported)
             val fileName = "book.$format"

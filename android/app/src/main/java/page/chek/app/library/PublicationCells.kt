@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import page.chek.app.LocalApp
 import page.chek.app.R
+import page.chek.app.nav.AppTab
+import page.chek.app.nav.LocalRouter
 import page.chek.app.reader.ReadingStatus
 import kotlin.math.roundToInt
 
@@ -63,41 +65,67 @@ val BookMimeTypes = arrayOf(
 @Composable
 fun rememberBookPicker(): () -> Unit {
     val library = LocalApp.current.library
+    val router = LocalRouter.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) library.importBooks(uris)
+        if (uris.isNotEmpty()) {
+            // To where they'll appear, which shows them arriving.
+            router.select(AppTab.Library)
+            library.importBooks(uris)
+        }
     }
     return { launcher.launch(BookMimeTypes) }
 }
 
 /**
+ * Every file that couldn't be added, under the reason they share, so a
+ * folder of one unsupported kind doesn't say so once per file.
+ */
+fun failureSummary(failures: List<ImportFailure>): String =
+    failures.groupBy { it.title to it.recovery }.entries.joinToString("\n\n") { (reason, files) ->
+        if (files.size == 1) listOfNotNull(files[0].fileName, reason.first, reason.second).joinToString("\n")
+        else (listOfNotNull(reason.first, reason.second) + "" + files.map { it.fileName }.sortedWith(NaturalOrder)).joinToString("\n")
+    }
+
+/**
+ * What became of the files someone added: how many became books, which
+ * couldn't be added and why, and which were already here, each under the
+ * reason it shares with others. [added] and [already] are the words for
+ * the first and the last of those.
+ */
+fun reportSummary(report: ImportReport, added: String, already: String): String = listOfNotNull(
+    added.takeIf { report.added > 0 },
+    failureSummary(report.failures).takeIf { it.isNotEmpty() },
+    failureSummary(report.alreadyHere.map { ImportFailure(it, already, null) }).takeIf { it.isNotEmpty() },
+).joinToString("\n\n")
+
+/**
  * What became of the files someone added, wherever the import started:
- * which couldn't be added and why, and which were already here. Shown once,
- * after the last file, and not at all when every file was simply added.
+ * which couldn't be added and why, and which were already here. Shown once
+ * the last file is done, or once none has finished for a while, and not at
+ * all when every file was simply added.
  */
 @Composable
 fun ImportFailureDialog() {
     val library = LocalApp.current.library
     val report by library.report.collectAsStateWithLifecycle()
-    val imports by library.imports.collectAsStateWithLifecycle()
-    if (!report.needsShowing || imports.isNotEmpty()) return
+    val shown by library.reportShown.collectAsStateWithLifecycle()
+    if (!shown || !report.needsShowing) return
     val title = when {
         report.failures.isEmpty() -> stringResource(R.string.import_result_already_title)
         report.failures.size == 1 -> stringResource(R.string.import_result_failed_one)
         else -> stringResource(R.string.import_result_failed_many)
     }
-    val parts = buildList {
-        if (report.added > 0) add(pluralStringResource(R.plurals.import_result_added, report.added, report.added))
-        for (failure in report.failures) {
-            add(listOf(failure.fileName, stringResource(failure.problem.title), stringResource(failure.problem.recovery)).joinToString("\n"))
-        }
-        for (name in report.alreadyHere) add(name + "\n" + stringResource(R.string.import_result_already))
-    }
+    val summary = reportSummary(
+        report,
+        added = pluralStringResource(R.plurals.import_result_added, report.added, report.added),
+        already = stringResource(R.string.import_result_already),
+    )
     AlertDialog(
         onDismissRequest = library::dismissReport,
         confirmButton = { TextButton(onClick = library::dismissReport) { Text(stringResource(R.string.import_result_ok)) } },
         title = { Text(title) },
         // Many files can fail at once, so the list scrolls.
-        text = { Text(parts.joinToString("\n\n"), Modifier.verticalScroll(rememberScrollState())) },
+        text = { Text(summary, Modifier.verticalScroll(rememberScrollState())) },
     )
 }
 

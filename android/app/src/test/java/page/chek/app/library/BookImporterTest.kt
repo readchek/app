@@ -256,4 +256,35 @@ class BookImporterTest {
         assertTrue("some were added ($added)", added > 100)
         assertTrue("some were refused ($refused)", refused > 100)
     }
+
+    @Test fun aFileStalledWhereItComesFromHoldsBackNoOther() {
+        // The first file's copy never ends while the others are fetched and added.
+        val release = java.util.concurrent.CountDownLatch(1)
+        val stalledBytes = comic(seed = 9)
+        val stalled = java.util.concurrent.Executors.newSingleThreadExecutor().submit<StagedFile> {
+            BookImporter.stage("Stalled.cbz", { release.await(); stalledBytes.inputStream() }, staging)
+        }
+        assertTrue(add("one.cbz", comic(seed = 1)) is ImportOutcome.Added)
+        assertTrue(add("two.cbz", comic(seed = 2)) is ImportOutcome.Added)
+        assertFalse(stalled.isDone)
+        assertEquals(2, root.list()!!.size)
+
+        release.countDown()
+        val staged = stalled.get(10, java.util.concurrent.TimeUnit.SECONDS)
+        val outcome = BookImporter.finish(staged, root, books)
+        assertTrue(outcome is ImportOutcome.Added)
+        assertNothingLeft(bookFolders = 3)
+    }
+
+    @Test fun twoCopiesFetchedAtOnceStillMakeOneBook() {
+        val bytes = comic(seed = 4)
+        // Both are fetched before either becomes a book, as when picked together.
+        val first = BookImporter.stage("Saga.cbz", { bytes.inputStream() }, staging)
+        val second = BookImporter.stage("Saga copy.cbz", { bytes.inputStream() }, staging)
+        val added = BookImporter.finish(first, root, books) as ImportOutcome.Added
+        books += added.book
+        val again = BookImporter.finish(second, root, books) as ImportOutcome.AlreadyHere
+        assertEquals(added.book, again.book)
+        assertNothingLeft(bookFolders = 1)
+    }
 }
