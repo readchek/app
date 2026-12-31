@@ -160,6 +160,8 @@ struct LibraryBenchmarkTests {
         #expect(first > screen * 20)
 
         var steps: [Double] = []
+        /// The steps on which more books arrived.
+        var growthSteps: [Double] = []
         var jumpsBack = 0
         var growths = 0
         var height = first
@@ -176,6 +178,7 @@ struct LibraryBenchmarkTests {
             steps.append((clock.now - start).milliseconds)
             if scroll.contentOffset.y < target - 1 { jumpsBack += 1 }
             if scroll.contentSize.height > height * 1.5 {
+                growthSteps.append(steps[steps.count - 1])
                 growths += 1
                 height = scroll.contentSize.height
             }
@@ -186,6 +189,10 @@ struct LibraryBenchmarkTests {
         #expect(scroll.contentSize.height > first * 3.5)
         let sorted = steps.sorted()
         report("library.scroll-step", sorted[sorted.count / 2], first: sorted[sorted.count - 1], rows: steps.count)
+        report("library.scroll-step.first", steps[0])
+        report("library.scroll-step.second-worst", sorted[sorted.count - 2])
+        report("library.scroll-step.fetching-second-thousand", growthSteps[0])
+        report("library.scroll-step.fetching-next-two-thousand", growthSteps[1])
         report("library.scroll.height-over-first", scroll.contentSize.height / first)
     }
 
