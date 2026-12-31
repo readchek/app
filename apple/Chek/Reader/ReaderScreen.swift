@@ -421,6 +421,9 @@ private struct ReaderContent: View {
                             } else {
                                 await session.controller.goBackward()
                             }
+                            // The page past the chapter's end counts as shown
+                            // once its turn has finished moving.
+                            try? await Task.sleep(for: .milliseconds(400))
                             AccessibilityNotification.PageScrolled(ReaderPlace(session: session).label.spoken).post()
                         }
                     }

@@ -95,13 +95,18 @@ private struct ReaderKeys: ViewModifier {
         content
             .background {
                 Button(session.isShowingControls ? "Close" : "Show Controls") {
-                    if session.isShowingControls {
+                    // An open panel is what Escape closes first. Appearance
+                    // leaves the page behind it live, so this hears the key.
+                    if session.panel != nil {
+                        session.panel = nil
+                    } else if session.isShowingControls {
                         router.closeReader()
                     } else {
                         session.toggleControls()
                     }
                 }
                 .keyboardShortcut(.escape, modifiers: [])
+                .disabled(session.isSigningIn)
                 .opacity(0)
                 .accessibilityHidden(true)
             }

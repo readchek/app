@@ -376,7 +376,8 @@ struct ReaderPlace {
     var position: Double {
         // Reflowing text's last screen can sit on an earlier position than
         // the last, which would leave the thumb short of the end at 100%.
-        let isAtEnd = (controller.location?.locations.totalProgression ?? 0) >= ReadingStatus.finishedThreshold
+        // Pages are exact, and page 399 of 400 is past the threshold too.
+        let isAtEnd = !showsPages && (controller.location?.locations.totalProgression ?? 0) >= ReadingStatus.finishedThreshold
         return isAtEnd && count > 1 ? Double(count) : Double(controller.location?.locations.position ?? 1)
     }
 
