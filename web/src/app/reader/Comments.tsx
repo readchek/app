@@ -371,7 +371,7 @@ export function CommentsPanel(props: { comments: Comments }) {
                 </Button>
               </div>
             </Match>
-            <Match when={items().length === 0}>
+            <Match when={items().length === 0 && !next()}>
               <p class="px-8 pt-24 text-center text-sm text-muted-foreground">No comments yet.</p>
             </Match>
             <Match when={true}>

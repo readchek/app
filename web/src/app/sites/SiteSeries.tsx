@@ -111,12 +111,21 @@ export function SiteSeries() {
   )
 }
 
+interface GroupOption {
+  value: string
+  /** The group to ask for, or null for whichever release is best. */
+  name: string | null
+  label: string
+}
+
 function SeriesBody(props: { account: Account; extensionId: string; series: RemoteSeries }) {
   const server = accountKey(props.account)
   const [info] = createResource(() => siteInfo(props.account, props.extensionId))
   const [order, setOrder] = createSignal<ChapterOrder>("asc")
   const [counts, setCounts] = createSignal<{ total: number; chapterCount: number | null }>()
   const [preferred, setPreferred] = createSignal<string | null>(null)
+  // The group the server has, to go back to when choosing another fails.
+  let saved: string | null = null
   // Bumped when the preferred group changes, so the list is asked for again.
   const [picks, setPicks] = createSignal(0)
   const [expanded, setExpanded] = createSignal(false)
@@ -133,6 +142,7 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
         signal,
         (page) => {
           setCounts({ total: page.total, chapterCount: page.chapterCount })
+          saved = page.preferredGroup
           setPreferred(page.preferredGroup)
         },
       ),
@@ -185,23 +195,30 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
     }
     return [...names].sort((a, b) => a.localeCompare(b))
   })
-  const groupOptions = () => [
-    { value: "", label: "Best release" },
-    ...groups().map((name) => ({ value: name, label: name })),
+  // The select shows nothing for an empty value, so every option has one.
+  const groupOptions = (): GroupOption[] => [
+    { value: "best", name: null, label: "Best release" },
+    ...groups().map((name) => ({ value: `group:${name}`, name, label: name })),
   ]
   const [groupFailed, setGroupFailed] = createSignal(false)
-  const chooseGroup = async (name: string) => {
+  let lastPick = 0
+  const chooseGroup = async (name: string | null) => {
     // The select shows the choice at once, and goes back if it wasn't saved.
-    const before = preferred()
+    const ticket = ++lastPick
     setGroupFailed(false)
-    setPreferred(name || null)
+    setPreferred(name)
+    let failed = false
     try {
-      await setReleaseGroup(props.account, props.extensionId, props.series.id, name || null)
+      await setReleaseGroup(props.account, props.extensionId, props.series.id, name)
+      saved = name
     } catch {
-      setPreferred(before)
-      setGroupFailed(true)
-      return
+      failed = true
     }
+    // Another choice made since has the last word.
+    if (ticket !== lastPick) return
+    setPreferred(saved)
+    setGroupFailed(failed)
+    // Asked for even after a failure, since an earlier choice may have saved.
     setPicks((n) => n + 1)
   }
 
@@ -322,13 +339,13 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
         </h2>
         <div class="flex items-center gap-2">
           <Show when={groups().length > 1}>
-            <Select<{ value: string; label: string }>
+            <Select<GroupOption>
               class="max-w-52"
               options={groupOptions()}
               optionValue="value"
               optionTextValue="label"
-              value={groupOptions().find((option) => option.value === (preferred() ?? ""))}
-              onChange={(option) => option && void chooseGroup(option.value)}
+              value={groupOptions().find((option) => option.name === (preferred() ?? null))}
+              onChange={(option) => option && void chooseGroup(option.name)}
               disallowEmptySelection
               gutter={6}
               itemComponent={(item) => (
@@ -337,9 +354,7 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
             >
               <SelectLabel class="sr-only">Releases from</SelectLabel>
               <SelectTrigger>
-                <SelectValue<{ value: string; label: string }>>
-                  {(state) => state.selectedOption().label}
-                </SelectValue>
+                <SelectValue<GroupOption>>{(state) => state.selectedOption().label}</SelectValue>
               </SelectTrigger>
               <SelectContent />
             </Select>

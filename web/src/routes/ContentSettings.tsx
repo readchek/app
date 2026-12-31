@@ -88,9 +88,11 @@ export function ContentSettings() {
         if (current) await forget()
         remember(opened)
       } catch (error) {
+        // Never leave another server's settings showing for this link.
+        if (current && !isServer(server, current.server)) await forget()
         setNotice(
           error instanceof ApiError && error.status === 400
-            ? "This link has expired or was already used. Open it again from the Chek app, or sign in below."
+            ? `This link has expired or was already used. Open it again from the Chek app${session() ? "" : ", or sign in below"}.`
             : message(error),
         )
       }
@@ -113,6 +115,12 @@ export function ContentSettings() {
         <Match when={session()}>
           {(current) => (
             <div class="grid gap-8">
+              <Show when={notice()}>
+                <Alert variant="destructive">
+                  <AlertCircle />
+                  <p>{notice()}</p>
+                </Alert>
+              </Show>
               <p class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[15px] text-muted-foreground">
                 <span>
                   Signed in as{" "}
