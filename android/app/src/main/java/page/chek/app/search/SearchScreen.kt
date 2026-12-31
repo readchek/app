@@ -453,7 +453,7 @@ private fun SiteShelf(site: SiteResults, items: List<SourceSeriesItem>, onHeader
 }
 
 /** Books on this device whose title, author or series has every word typed. */
-private fun matching(books: List<Book>, query: String, filter: KindFilter): List<Book> {
+internal fun matching(books: List<Book>, query: String, filter: KindFilter): List<Book> {
     val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     if (words.isEmpty()) return emptyList()
     return books.filter { book ->
@@ -462,7 +462,12 @@ private fun matching(books: List<Book>, query: String, filter: KindFilter): List
                 book.authors.contains(word, ignoreCase = true) ||
                 book.seriesTitle?.contains(word, ignoreCase = true) == true
         }
-    }.sortedBy { it.title.lowercase() }.take(50)
+    }
+        // Each title is lowercased once, not once per comparison: one letter can match most of a large library.
+        .map { it.title.lowercase() to it }
+        .sortedBy { it.first }
+        .take(50)
+        .map { it.second }
 }
 
 @Composable

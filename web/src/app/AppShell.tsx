@@ -175,7 +175,16 @@ export function Screen(props: {
       )}
     >
       {props.back}
-      <Show when={props.title}>
+      <Show
+        when={props.title}
+        fallback={
+          // Holds the title's place while its name loads, so the page below
+          // doesn't move. Detail screens draw a title of their own.
+          <Show when={!props.detail}>
+            <div aria-hidden="true" class="mb-8 h-[34px] sm:h-10" />
+          </Show>
+        }
+      >
         <header class="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div class="min-w-0">
             <h1 class="text-[34px] leading-none tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[40px]">

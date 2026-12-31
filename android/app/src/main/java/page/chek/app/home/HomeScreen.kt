@@ -114,7 +114,7 @@ import page.chek.app.ui.components.Cover
 import page.chek.app.ui.components.EmptyState
 
 /** One cover on a Home shelf, from the device or a server. */
-private sealed interface HomeItem {
+internal sealed interface HomeItem {
     val key: String
     val title: String
     val subtitle: String?
@@ -292,7 +292,7 @@ fun HomeScreen() {
 }
 
 /** Books here and server publications by when you last read them. */
-private fun continueReading(
+internal fun continueReading(
     books: List<Book>,
     positions: Map<String, SavedPosition>,
     servers: HomeServers,

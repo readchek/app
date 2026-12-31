@@ -88,3 +88,22 @@ dependencies {
     implementation(libs.androidx.work)
     testImplementation(libs.junit)
 }
+
+// The big-library benchmark, which only runs when asked for:
+//   ./gradlew :app:testDebugUnitTest --tests '*LibraryBenchmark*' -Pbench
+val bench = providers.gradleProperty("bench").isPresent
+val benchItems = providers.gradleProperty("bench.items").orNull
+val benchSeed = providers.gradleProperty("bench.seed").isPresent
+val benchSeedFolder = layout.buildDirectory.dir("bench/seed").get().asFile.path
+tasks.withType<Test>().configureEach {
+    if (bench) {
+        systemProperty("chek.bench", "true")
+        benchItems?.let { systemProperty("chek.bench.items", it) }
+        if (benchSeed) systemProperty("chek.bench.seed", benchSeedFolder)
+        maxHeapSize = "2g"
+        testLogging.showStandardStreams = true
+        // Timings are the point, so a run is never taken from the cache.
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+    }
+}

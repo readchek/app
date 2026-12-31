@@ -96,6 +96,7 @@ so in the PR rather than guessing.
   - Don't use soft-deprecated APIs such as `NavigationView` or the old `onChange`.
 - **Web data loading.** In `web/`, import `createResource` from `src/lib/resource.ts`, never from `solid-js`. Solid's own resources suspend the router's transition, so a screen would stay hidden until every request on it answered. Show placeholders while a resource is undefined instead.
 - **Web accessibility.** In `web/`, every screen's content is in the `main` that `ScreenFocus` moves focus to. Leave focus outlines to the one rule in `styles.css`. When a button repeats down a list, finish its name with `sr-only` text rather than an `aria-label`, so what's seen stays in its name.
+- **Web grids that can grow long.** In `web/`, a cover grid fed by a paged list uses `LongCoverGrid` from `src/app/Shelf.tsx`, which draws only the rows near the screen once the list passes 240 items. `CoverGrid` is for grids that stay short.
 - **Localization.** User-facing strings go through `Localizable.xcstrings`.
 - **Style.** Four-space indentation, one type per file where practical, and comments that explain why rather than what.
 

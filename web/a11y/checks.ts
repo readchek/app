@@ -197,6 +197,45 @@ test.concurrent("a new screen takes focus and is announced, and Back returns to 
     await page.waitForFunction(() => document.activeElement?.textContent?.includes("Night Ferry"))
   }))
 
+// A long grid draws only the rows near the screen, so the rest must turn up
+// as the keyboard or a screen reader gets to them.
+test.concurrent("a long grid can be read, tabbed through and come back to", () =>
+  on("/shared/chek.test/libraries/1", {}, async (page) => {
+    await page.route(/\/libraries\/1\/series/, (route) => {
+      const start = Number(new URL(route.request().url()).searchParams.get("cursor") ?? 0)
+      const items = Array.from({ length: Math.min(100, 400 - start) }, (_, index) => ({
+        id: start + index + 1,
+        libraryId: 1,
+        title: `Long Run ${start + index + 1}.`,
+        publicationCount: 1,
+        coverPublicationId: null,
+      }))
+      const next = start + items.length
+      return route.fulfill({ json: { items, nextCursor: next < 400 ? String(next) : null } })
+    })
+    await page.reload({ waitUntil: "networkidle" })
+    const card = (number: number) => page.locator("main li a", { hasText: `Long Run ${number}.` })
+    for (let tries = 0; tries < 40 && !(await card(400).count()); tries++) {
+      await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+      await page.waitForTimeout(150)
+    }
+    await card(400).waitFor()
+    expect(await card(1).count()).toBe(0)
+    expect(await violations(page)).toEqual([])
+    // Shift+Tab goes back through every card, past the rows drawn at first.
+    await card(400).focus()
+    for (let number = 399; number >= 300; number--) {
+      await page.keyboard.press("Shift+Tab")
+      await page.waitForTimeout(30)
+      expect(await focused(page)).toContain(`Long Run ${number}.`)
+    }
+    await page.keyboard.press("Enter")
+    await page.waitForURL(/series\/300/)
+    await page.waitForFunction(() => document.activeElement?.id === "main")
+    await page.goBack()
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes("Long Run 300."))
+  }))
+
 for (const path of readers) {
   test.concurrent(`reader controls answer the keyboard: ${screens[path]}`, () =>
     on(path, {}, async (page) => {
