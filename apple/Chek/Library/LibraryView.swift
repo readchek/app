@@ -10,6 +10,8 @@ struct LibraryView: View {
     @AppStorage("library.layout") private var layout = LibraryLayout.grid
     /// The books chosen while selecting, nil when not.
     @State private var selection: Set<UUID>?
+    /// How many books the screen fetches, which grows as you scroll.
+    @State private var limit = LibraryWindow.first
     /// One book at most, only to know whether there's anything to select.
     @Query private var anyBook: [Book]
 
@@ -23,7 +25,10 @@ struct LibraryView: View {
         NavigationStack {
             // Searching is the Search tab's, which covers this library too,
             // so there's one place to search rather than two side by side.
-            LibraryContent(sort: sort, filter: filter, layout: layout, selection: $selection)
+            LibraryContent(sort: sort, filter: filter, layout: layout, limit: $limit, selection: $selection)
+                // A new order or filter starts from its own first books.
+                .onChange(of: sort) { limit = LibraryWindow.first }
+                .onChange(of: filter) { limit = LibraryWindow.first }
                 .demoBanner()
                 .navigationTitle(selection.map { $0.isEmpty ? Text("Select Items") : Text("^[\($0.count) Selected](inflect: true)") } ?? Text(filter.navigationTitle))
                 .toolbar {
@@ -111,20 +116,26 @@ private struct LibraryOptionsMenu: View {
 
 /// The books matching the current options. Its query is built from them,
 /// so changing an option swaps the query rather than filtering in memory.
+/// It fetches the first `limit` of them; see ``LibraryWindow``.
 private struct LibraryContent: View {
+    let sort: LibrarySort
     let filter: LibraryFilter
     let layout: LibraryLayout
+    @Binding var limit: Int
     @Binding var selection: Set<UUID>?
     @Query private var books: [Book]
     @State private var bookToRemove: Book?
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.modelContext) private var context
     @Environment(LibraryStore.self) private var library
 
-    init(sort: LibrarySort, filter: LibraryFilter, layout: LibraryLayout, selection: Binding<Set<UUID>?>) {
+    init(sort: LibrarySort, filter: LibraryFilter, layout: LibraryLayout, limit: Binding<Int>, selection: Binding<Set<UUID>?>) {
+        self.sort = sort
         self.filter = filter
         self.layout = layout
+        _limit = limit
         _selection = selection
-        _books = Query(filter: Book.predicate(kind: filter.kind, search: "", finishedOnly: filter == .finished), sort: sort.descriptors, animation: .default)
+        _books = Query(LibraryWindow.descriptor(sort: sort, filter: filter, limit: limit.wrappedValue), animation: .default)
     }
 
     var body: some View {
@@ -132,14 +143,37 @@ private struct LibraryContent: View {
             .toolbar {
                 if let selection {
                     ToolbarItem(placement: .topBarLeading) {
-                        SelectionActions(books: books.filter { selection.contains($0.id) }, all: books, selection: $selection)
+                        SelectionActions(
+                            books: books.filter { selection.contains($0.id) },
+                            // Fewer than asked for means every book is here.
+                            isEverythingSelected: books.count < limit && selection.count >= books.count,
+                            selectAll: selectAll,
+                            selection: $selection
+                        )
                     }
                 }
             }
     }
 
+    /// Selects every book the options match, not only those fetched so
+    /// far, and fetches them all so what's done next reaches each one.
+    private func selectAll() {
+        let everything = (try? context.fetch(LibraryWindow.descriptor(sort: sort, filter: filter, limit: LibraryWindow.everything))) ?? books
+        limit = LibraryWindow.everything
+        selection = Set(everything.map(\.id))
+    }
+
+    /// Fetches more when `book` is the one near the end of what's here.
+    private func fetchMore(at book: Book, trigger: UUID?) {
+        if book.id == trigger {
+            limit = LibraryWindow.next(after: limit)
+        }
+    }
+
     private var content: some View {
-        Group {
+        // The book whose appearing means the end of what's fetched is near.
+        let trigger = LibraryWindow.triggerIndex(count: books.count, limit: limit).map { books[$0].id }
+        return Group {
             if books.isEmpty, !library.imports.isEmpty {
                 // The first books are on their way in, which the empty
                 // library's invitation to add some shouldn't sit over.
@@ -165,21 +199,24 @@ private struct LibraryContent: View {
                         LazyVGrid(columns: Metrics.gridColumns(regular: sizeClass == .regular), spacing: Metrics.gridRowSpacing) {
                             ForEach(books) { book in
                                 let item = PublicationItem(book)
-                                if selection != nil {
-                                    PublicationCell(item: item)
-                                        .selectable(book.id, in: $selection)
-                                } else {
-                                    PublicationCell(item: item)
-                                        .contextMenu {
-                                            BookActions(book: book, bookToRemove: $bookToRemove)
-                                        } preview: {
-                                            // The cover alone lifts, as in Books,
-                                            // rather than the cell and its caption.
-                                            CoverView(source: item.cover, title: item.title, isFramed: false)
-                                                .frame(width: 240)
-                                        }
-                                        .removeBookConfirmation(book: removal(of: book))
+                                Group {
+                                    if selection != nil {
+                                        PublicationCell(item: item)
+                                            .selectable(book.id, in: $selection)
+                                    } else {
+                                        PublicationCell(item: item)
+                                            .contextMenu {
+                                                BookActions(book: book, bookToRemove: $bookToRemove)
+                                            } preview: {
+                                                // The cover alone lifts, as in Books,
+                                                // rather than the cell and its caption.
+                                                CoverView(source: item.cover, title: item.title, isFramed: false)
+                                                    .frame(width: 240)
+                                            }
+                                            .removeBookConfirmation(book: removal(of: book))
+                                    }
                                 }
+                                .onAppear { fetchMore(at: book, trigger: trigger) }
                             }
                         }
                         .padding(.horizontal, Metrics.margin)
@@ -204,6 +241,7 @@ private struct LibraryContent: View {
                                 .tint(.red)
                             }
                             .removeBookConfirmation(book: removal(of: book))
+                            .onAppear { fetchMore(at: book, trigger: trigger) }
                     }
                     .listStyle(.plain)
                     .environment(\.editMode, .constant(selection == nil ? .inactive : .active))
@@ -226,17 +264,16 @@ private struct LibraryContent: View {
 /// What can be done with the selected books, all at once.
 private struct SelectionActions: View {
     let books: [Book]
-    let all: [Book]
+    let isEverythingSelected: Bool
+    let selectAll: () -> Void
     @Binding var selection: Set<UUID>?
     @Environment(LibraryStore.self) private var library
     @State private var isConfirmingRemoval = false
 
     var body: some View {
         Menu("More", systemImage: "ellipsis") {
-            if books.count < all.count {
-                Button("Select All", systemImage: "checkmark.circle") {
-                    selection = Set(all.map(\.id))
-                }
+            if !isEverythingSelected {
+                Button("Select All", systemImage: "checkmark.circle", action: selectAll)
             } else {
                 Button("Deselect All", systemImage: "circle") {
                     selection = []

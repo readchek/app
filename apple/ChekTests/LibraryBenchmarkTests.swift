@@ -52,7 +52,7 @@ struct LibraryBenchmarkTests {
         let progress = ProgressStore(context: container.mainContext)
         let book = try #require(try container.mainContext.fetch(HomeQueries.startedBooks).first)
         let screens: [(String, FetchDescriptor<Book>)] = [
-            ("library", FetchDescriptor<Book>(predicate: Book.predicate(kind: nil, search: ""), sortBy: LibrarySort.recent.descriptors)),
+            ("library", LibraryWindow.descriptor(sort: .recent, filter: .all, limit: LibraryWindow.first)),
             ("home.continue-reading", HomeQueries.startedBooks),
             ("home.recently-added", HomeQueries.newBooks),
             ("now-reading-bar", HomeQueries.latestBook),
@@ -91,24 +91,29 @@ struct LibraryBenchmarkTests {
     /// covering both. It says which screens are brought up to date on a
     /// page turn while they can't be seen, and how long the main thread
     /// takes over it.
-    @Test func pageTurnsUnderTheReader() throws {
+    @Test(arguments: [0, 1]) func pageTurnsUnderTheReader(from tab: Int) throws {
+        let name = tab == 0 ? "from-home" : "from-library"
         let container = try library()
         let progress = ProgressStore(context: container.mainContext)
         let book = try #require(try container.mainContext.fetch(HomeQueries.startedBooks).first)
         let stage = StageModel()
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let window = Self.window()
         window.rootViewController = UIHostingController(rootView: Stage(model: stage).modelContainer(container))
         window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
         spin(until: { stage.home.bodies > 0 })
         stage.tab = 1
         spin(until: { stage.library.bodies > 0 })
-        stage.tab = 0
+        stage.tab = tab
         settle()
         stage.isReading = true
         spin(until: { stage.isReaderShown })
         settle()
-        report("under-reader.stage", 0, rows: (scene == nil ? 0 : 1) + (stage.isReaderShown ? 10 : 0) + (stage.library.bodies > 0 ? 100 : 0))
+        // Without the reader up and the Library visited, the numbers below mean something else.
+        #expect(stage.isReaderShown && stage.library.bodies > 0)
 
         var times: [Double] = []
         let before = (stage.home.bodies, stage.library.bodies)
@@ -129,11 +134,88 @@ struct LibraryBenchmarkTests {
             }
             times.append((last - start).milliseconds)
         }
-        report("under-reader.page-turn-main-thread", times.sorted()[times.count / 2])
-        report("under-reader.home-updates-in-7-turns", Double(stage.home.bodies - before.0), rows: stage.home.rows)
-        report("under-reader.library-updates-in-7-turns", Double(stage.library.bodies - before.1), rows: stage.library.rows)
-        window.isHidden = true
-        window.rootViewController = nil
+        report("under-reader.\(name).page-turn-main-thread", times.sorted()[times.count / 2])
+        report("under-reader.\(name).home-updates-in-7-turns", Double(stage.home.bodies - before.0), rows: stage.home.rows)
+        report("under-reader.\(name).library-updates-in-7-turns", Double(stage.library.bodies - before.1), rows: stage.library.rows)
+    }
+
+    /// The real Library screen over the 10,000 books, scrolled down a
+    /// screen at a time: it fetches more as the end of what it has nears,
+    /// never jumps back, and each step's time on the main thread is kept.
+    @Test func theLibraryFetchesMoreAsYouScroll() throws {
+        let container = try library()
+        let defaults = try #require(UserDefaults(suiteName: "chek-bench-\(UUID().uuidString)"))
+        let app = AppDependencies(container: container, defaults: defaults)
+        let window = Self.window()
+        window.rootViewController = UIHostingController(rootView: LibraryView().appEnvironment(app).modelContainer(container))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        settle()
+        let scroll = try #require(Self.scrollView(in: window))
+        let screen = scroll.bounds.height
+        let first = scroll.contentSize.height
+        #expect(first > screen * 20)
+
+        var steps: [Double] = []
+        var jumpsBack = 0
+        var growths = 0
+        var height = first
+        // Far enough to pass the end of the first thousand twice.
+        while steps.count < 1_500, growths < 2 {
+            let target = min(scroll.contentOffset.y + screen * 0.9, scroll.contentSize.height - screen)
+            let clock = ContinuousClock()
+            let start = clock.now
+            scroll.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+            scroll.layoutIfNeeded()
+            for _ in 0..<3 {
+                RunLoop.main.run(mode: .default, before: Date.now.addingTimeInterval(0.001))
+            }
+            steps.append((clock.now - start).milliseconds)
+            if scroll.contentOffset.y < target - 1 { jumpsBack += 1 }
+            if scroll.contentSize.height > height * 1.5 {
+                growths += 1
+                height = scroll.contentSize.height
+            }
+        }
+        #expect(growths == 2)
+        #expect(jumpsBack == 0)
+        // Twice the books, then twice again, is about four times the height.
+        #expect(scroll.contentSize.height > first * 3.5)
+        let sorted = steps.sorted()
+        report("library.scroll-step", sorted[sorted.count / 2], first: sorted[sorted.count - 1], rows: steps.count)
+        report("library.scroll.height-over-first", scroll.contentSize.height / first)
+    }
+
+    @Test func theWindowGrowsOnlyWhileThereMayBeMore() {
+        #expect(LibraryWindow.triggerIndex(count: 0, limit: 1_000) == nil)
+        #expect(LibraryWindow.triggerIndex(count: 999, limit: 1_000) == nil)
+        #expect(LibraryWindow.triggerIndex(count: 1_000, limit: 1_000) == 800)
+        #expect(LibraryWindow.triggerIndex(count: 50, limit: 50) == 0)
+        #expect(LibraryWindow.triggerIndex(count: 10_000, limit: LibraryWindow.everything) == nil)
+        #expect(LibraryWindow.next(after: 1_000) == 2_000)
+        #expect(LibraryWindow.next(after: LibraryWindow.everything) == LibraryWindow.everything)
+        #expect(LibraryWindow.next(after: LibraryWindow.everything / 2 + 1) == LibraryWindow.everything)
+    }
+
+    private static func window() -> UIWindow {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        return scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    }
+
+    /// The tallest scroll view under `view`, which is the grid's.
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        var found: UIScrollView?
+        var waiting = [view]
+        while let next = waiting.popLast() {
+            if let scroll = next as? UIScrollView, scroll.contentSize.height > (found?.contentSize.height ?? 0) {
+                found = scroll
+            }
+            waiting.append(contentsOf: next.subviews)
+        }
+        return found
     }
 
     /// Lets animations and anything queued finish.
@@ -156,23 +238,26 @@ struct LibraryBenchmarkTests {
         let container = try library()
 
         // Library: each order, then each filter, as LibraryContent asks.
+        // `open` is what the screen fetches when it appears and again on
+        // each change to a book; `everything` is the whole library, which
+        // Select All fetches and scrolling to the end works up to.
         for sort in LibrarySort.allCases {
-            let all = try time("library.fetch.\(sort.rawValue)", container) { context in
-                try context.fetch(FetchDescriptor<Book>(predicate: Book.predicate(kind: nil, search: ""), sortBy: sort.descriptors))
+            _ = try time("library.open.\(sort.rawValue)", container) { context in
+                try context.fetch(LibraryWindow.descriptor(sort: sort, filter: .all, limit: LibraryWindow.first))
+            }
+            let all = try time("library.everything.\(sort.rawValue)", container) { context in
+                try context.fetch(LibraryWindow.descriptor(sort: sort, filter: .all, limit: LibraryWindow.everything))
             }
             #expect(all == Self.bookCount)
         }
         for filter in [LibraryFilter.books, .comics, .finished] {
-            _ = try time("library.fetch.filter-\(filter.rawValue)", container) { context in
-                try context.fetch(FetchDescriptor<Book>(
-                    predicate: Book.predicate(kind: filter.kind, search: "", finishedOnly: filter == .finished),
-                    sortBy: LibrarySort.recent.descriptors
-                ))
+            _ = try time("library.open.filter-\(filter.rawValue)", container) { context in
+                try context.fetch(LibraryWindow.descriptor(sort: .recent, filter: filter, limit: LibraryWindow.first))
             }
         }
-        // A grid needs every book's id before it draws its first row.
-        _ = try timeCount("library.fetch-and-read-ids", container) { context in
-            let books = try context.fetch(FetchDescriptor<Book>(sortBy: LibrarySort.recent.descriptors))
+        // A grid needs the id of every book it's given before it draws its first row.
+        _ = try timeCount("library.open-and-read-ids", container) { context in
+            let books = try context.fetch(LibraryWindow.descriptor(sort: .recent, filter: .all, limit: LibraryWindow.first))
             return Set(books.map(\.id)).count
         }
 
@@ -249,7 +334,7 @@ struct LibraryBenchmarkTests {
 
     private func report(_ name: String, _ median: Double, first: Double? = nil, rows: Int? = nil) {
         var line = "BENCH ios \(name) median=\(String(format: "%.2f", median))"
-        if let first { line += " first=\(String(format: "%.2f", first))" }
+        if let first { line += " first-or-worst=\(String(format: "%.2f", first))" }
         if let rows { line += " rows=\(rows)" }
         print(line)
     }
@@ -355,10 +440,7 @@ private struct Stage: View {
                 }
             }
             Tab("Library", systemImage: "books.vertical", value: 1) {
-                QueryProbe(
-                    FetchDescriptor<Book>(predicate: Book.predicate(kind: nil, search: ""), sortBy: LibrarySort.recent.descriptors),
-                    counter: model.library
-                )
+                QueryProbe(LibraryWindow.descriptor(sort: .recent, filter: .all, limit: LibraryWindow.first), counter: model.library)
             }
         }
         .fullScreenCover(isPresented: $model.isReading) {

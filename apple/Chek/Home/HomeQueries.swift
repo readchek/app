@@ -1,30 +1,46 @@
 import Foundation
 import SwiftData
 
-/// What Home and the Now Reading bar ask the library for, kept in one
-/// place so `LibraryBenchmarkTests` times the same queries the screens run.
+/// What Home and the Now Reading bar ask the library for.
+///
+/// These screens stay alive under the reader, and SwiftData runs their
+/// queries again each time a page turn saves your place. So each asks for
+/// no more than it shows: without a limit, every page turn read thousands
+/// of books in a large library to draw twenty covers nobody could see.
+/// `LibraryBenchmarkTests` times these same queries.
 enum HomeQueries {
-    /// Books you've opened and not finished, latest first.
+    /// How many covers a Home shelf shows.
+    static let shelfLength = 20
+
+    /// The books you opened last and haven't finished, latest first.
+    /// Continue Reading shows `shelfLength` items from every source, so
+    /// it never needs more books than that.
     static var startedBooks: FetchDescriptor<Book> {
-        FetchDescriptor(
+        var descriptor = FetchDescriptor(
             predicate: #Predicate<Book> { $0.lastOpenedAt != nil && $0.finishedAt == nil },
             sortBy: [SortDescriptor(\.recentAt, order: .reverse)]
         )
+        descriptor.fetchLimit = shelfLength
+        return descriptor
     }
 
-    /// Books never opened, newest first, for Recently Added.
+    /// The newest books never opened, for Recently Added.
     static var newBooks: FetchDescriptor<Book> {
-        FetchDescriptor(
+        var descriptor = FetchDescriptor(
             predicate: #Predicate<Book> { $0.lastOpenedAt == nil },
             sortBy: [SortDescriptor(\.addedAt, order: .reverse)]
         )
+        descriptor.fetchLimit = shelfLength
+        return descriptor
     }
 
     /// The book you opened last and haven't finished, for the Now Reading bar.
     static var latestBook: FetchDescriptor<Book> {
-        FetchDescriptor(
+        var descriptor = FetchDescriptor(
             predicate: #Predicate<Book> { $0.lastOpenedAt != nil && $0.finishedAt == nil },
             sortBy: [SortDescriptor(\.lastOpenedAt, order: .reverse)]
         )
+        descriptor.fetchLimit = 1
+        return descriptor
     }
 }

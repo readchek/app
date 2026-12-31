@@ -73,7 +73,7 @@ private struct HomeContent: View {
                     }
                     FollowingShelf()
                     if !newBooks.isEmpty {
-                        Shelf(title: "Recently Added", items: newBooks.prefix(20).map(PublicationItem.init))
+                        Shelf(title: "Recently Added", items: newBooks.map(PublicationItem.init))
                             .shelfRow()
                     }
                     // A shelf per shared library, headed by its name and
@@ -143,7 +143,7 @@ private struct HomeContent: View {
             let cover = servers.cover(of: publication.id, on: publication.server)
             dated.append((PublicationItem(publication, status: elsewhere.status, cover: cover), elsewhere.date))
         }
-        return dated.sorted { $0.1 > $1.1 }.prefix(20).map(\.0)
+        return dated.sorted { $0.1 > $1.1 }.prefix(HomeQueries.shelfLength).map(\.0)
     }
 }
 
