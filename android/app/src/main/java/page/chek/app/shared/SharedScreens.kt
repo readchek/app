@@ -160,11 +160,11 @@ fun ServerRow(
             },
             headlineContent = { Text(account.name) },
             supportingContent = {
-                // The demo is a temporary account, which its row says rather
-                // than naming a user nobody signed in as.
+                // The demo has no user of yours to name, so its row says how
+                // long it's there.
                 Text(
                     when {
-                        account.isDemo -> "Temporary"
+                        account.isDemo -> "Stays until you close it"
                         !signedIn -> "Signed Out"
                         else -> "${account.userName} · ${hostOf(account)}"
                     },

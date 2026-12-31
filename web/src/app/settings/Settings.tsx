@@ -51,7 +51,8 @@ export function Settings() {
           <section id="servers" class="scroll-mt-10">
             <h2 class="mb-1 text-sm font-semibold">Servers</h2>
             <p class="mb-3 text-[15px] text-muted-foreground">
-              Reading Now shows what's on every server you sign in to.
+              Reading Now shows what's on every server you sign in to. Open a server to connect the
+              Chek apps, an AI assistant or an OPDS reader to it.
             </p>
             <ul class="divide-y border-y">
               <For each={accounts()}>

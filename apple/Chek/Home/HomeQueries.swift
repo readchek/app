@@ -24,10 +24,10 @@ enum HomeQueries {
         return descriptor
     }
 
-    /// The newest books never opened, for Recently Added.
+    /// The newest books never opened or marked finished, for Recently Added.
     static var newBooks: FetchDescriptor<Book> {
         var descriptor = FetchDescriptor(
-            predicate: #Predicate<Book> { $0.lastOpenedAt == nil },
+            predicate: #Predicate<Book> { $0.lastOpenedAt == nil && $0.finishedAt == nil },
             sortBy: [SortDescriptor(\.addedAt, order: .reverse)]
         )
         descriptor.fetchLimit = shelfLength

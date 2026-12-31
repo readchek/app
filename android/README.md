@@ -10,7 +10,7 @@ back gesture.
 
 - JDK 21 to run Gradle. The app compiles to Java 17 bytecode.
 - The Android SDK with platform 37.2 (`platforms;android-37.2`) and build
-  tools 37.0.0. Point `ANDROID_HOME` at it, or set `sdk.dir` in
+  tools 36.0.0 (the release workflow also installs 37.0.0). Point `ANDROID_HOME` at it, or set `sdk.dir` in
   `local.properties`.
 - Runs on Android 9 (API 28) or later.
 
@@ -94,6 +94,17 @@ the same split as `apple/Chek`:
 | `ui` | The brand theme and components shared across screens |
 
 `AppContainer.kt` holds the app's single stores. Each package adds its own.
+
+## Libraries at home
+
+Most home libraries have no certificate, so Chek reaches them over `http://`.
+Android can only allow that for every address or none. The manifest allows it,
+and `LocalOnlyCleartext` refuses any `http://` request that leaves the local
+network, redirects included. Make every request with `AppContainer.http`, which
+carries it.
+
+From Android 17, reaching the local network needs a permission. Screens that
+connect to a library ask with `rememberLocalNetworkAccess()`.
 
 ## How books are read
 

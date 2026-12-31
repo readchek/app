@@ -62,6 +62,14 @@ import page.chek.app.search.SearchScreen
 import page.chek.app.settings.SettingsScreen
 import page.chek.app.settings.appearance
 import page.chek.app.LocalApp
+import page.chek.app.incomingFiles
+import page.chek.app.library.ImportFailureDialog
+import page.chek.app.library.library
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.first
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import page.chek.app.shared.AddServerScreen
 import page.chek.app.shared.SeriesScreen
 import page.chek.app.shared.ServerHomeScreen
@@ -95,6 +103,25 @@ fun AppRoot() {
         val nav = rememberNavController()
         val router = remember(nav) { AppRouter(nav) }
         CompositionLocalProvider(LocalRouter provides router) {
+            // Files opened or shared from other apps go to the library, where
+            // they can be seen arriving, whatever was on screen.
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            LaunchedEffect(router, lifecycle) {
+                // The tabs have to be there before one can be chosen.
+                nav.currentBackStackEntryFlow.first()
+                // Another app can open Chek in a window of its own, so only the
+                // one on screen takes the files.
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    app.incomingFiles.collect { uris ->
+                        if (uris.isNotEmpty()) {
+                            app.incomingFiles.value = emptyList()
+                            router.closeReader()
+                            router.select(AppTab.Library)
+                            app.library.importBooks(uris)
+                        }
+                    }
+                }
+            }
             Box(Modifier.fillMaxSize()) {
                 val entry by nav.currentBackStackEntryAsState()
                 val newChapters by app.newChapterCount().collectAsStateWithLifecycle()
@@ -216,6 +243,7 @@ fun AppRoot() {
                         ReaderScreen(item = item, onClose = { router.closeReader() })
                     }
                 }
+                ImportFailureDialog()
                 router.openingFailure?.let { (title, message) ->
                     AlertDialog(
                         onDismissRequest = { router.openingFailure = null },

@@ -1,5 +1,8 @@
 package page.chek.app.data.api
 
+import page.chek.app.data.servers.InsecureAddressException
+import page.chek.app.data.servers.isLocalNetwork
+import kotlinx.serialization.Serializable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -117,9 +120,36 @@ class ChekClient(
 
     // Core calls every area uses.
 
-    suspend fun health(): Boolean = runCatching {
-        execute(Request.Builder().url(url("health")).build()).use { it.isSuccessful }
-    }.getOrDefault(false)
+    @Serializable
+    private data class Health(val status: String = "")
+
+    /**
+     * Checks that a Chek server answers here, and not something else. Returns
+     * the address it answered at, which a redirect from http:// to https://
+     * makes different: signing in there directly keeps the redirect from
+     * turning the request into another kind. An `https://` address that
+     * leads to `http://` is refused, since a password would follow it there.
+     */
+    suspend fun checkHealth(): HttpUrl = execute(Request.Builder().url(url("health")).build()).use { response ->
+        check(response)
+        val text = withContext(Dispatchers.IO) { runCatching { response.peekBody(64 * 1024).string() }.getOrDefault("") }
+        val health = runCatching { ChekJson.decodeFromString<Health>(text) }.getOrNull()
+        if (health?.status != "ok") throw ChekError.InvalidResponse
+        val answered = response.request.url
+        if (baseUrl.isHttps && !answered.isHttps) throw ChekError.Offline(InsecureAddressException(answered.host))
+        if (answered.pathSegments.last() != "health") baseUrl
+        else answered.newBuilder().setPathSegment(answered.pathSize - 1, "").query(null).build()
+    }
+
+    @Serializable
+    private data class ServerInfo(val setupRequired: Boolean = false)
+
+    /** Whether nobody has made the first account yet. Older servers can't say. */
+    suspend fun needsSetup(): Boolean = try {
+        get<ServerInfo>("api/v1/server").setupRequired
+    } catch (e: ChekError) {
+        false
+    }
 
     suspend fun me(): ChekApi.User = get("api/v1/me")
 
@@ -132,13 +162,29 @@ class ChekClient(
     companion object {
         val JSON = "application/json".toMediaType()
 
-        /** Parses what someone typed as a server address. */
-        fun parseAddress(text: String): HttpUrl? {
-            val trimmed = text.trim().trimEnd('/')
-            if (trimmed.isEmpty()) return null
-            val withScheme = if ("://" in trimmed) trimmed else "https://$trimmed"
-            return runCatching { "$withScheme/".toHttpUrl() }.getOrNull()
-                ?.takeIf { it.scheme == "http" || it.scheme == "https" }
+        /**
+         * The addresses to try for what someone typed, best first; none when
+         * it isn't an address. Without a scheme it's HTTPS, except on this
+         * device or the local network, where servers usually run without TLS:
+         * there HTTP comes first and HTTPS second.
+         */
+        fun parseAddress(text: String): List<HttpUrl> {
+            val trimmed = text.trim()
+            if ("://" in trimmed) return listOfNotNull(trimmed.toHttpUrlOrNull()?.let(::serverRoot))
+            val secure = "https://$trimmed".toHttpUrlOrNull() ?: return emptyList()
+            if (!isLocalNetwork(secure.host)) return listOf(serverRoot(secure))
+            return listOfNotNull("http://$trimmed".toHttpUrlOrNull(), secure).map(::serverRoot)
+        }
+
+        /** The server's own address, from any address on it. */
+        private fun serverRoot(typed: HttpUrl): HttpUrl {
+            // The address is often copied from the browser, where it leads
+            // to a page of the server's rather than to the server.
+            val path = typed.pathSegments.filter { it.isNotEmpty() }.takeWhile { it != "admin" }
+            return typed.newBuilder().encodedPath("/").query(null).fragment(null).apply {
+                path.forEach { addPathSegment(it) }
+                if (path.isNotEmpty()) addPathSegment("")
+            }.build()
         }
     }
 }

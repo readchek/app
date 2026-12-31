@@ -89,7 +89,10 @@ export async function request<T>(
       body,
     )
   }
-  return (response.status === 204 ? undefined : await response.json()) as T
+  // Some answers have no body, such as 204 and the 202 of a scan that was
+  // started; an empty body isn't JSON.
+  const text = await response.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 // The server's messages are lowercase phrases, written to be embedded.

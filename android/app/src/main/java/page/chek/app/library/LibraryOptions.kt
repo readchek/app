@@ -20,6 +20,15 @@ enum class LibraryFilter(val title: String, val navigationTitle: String) {
             Comics -> PublicationKind.Comic
             All, Finished -> null
         }
+
+    /** Whether a book that was just added shows under this filter. */
+    fun showsNew(book: Book): Boolean = when (this) {
+        All -> true
+        Finished -> false
+        // Books here means anything read as text: EPUB, PDF and plain text.
+        Books -> book.kind != PublicationKind.Comic
+        Comics -> book.kind == PublicationKind.Comic
+    }
 }
 
 /** Covers in a grid, or rows in a list. */
