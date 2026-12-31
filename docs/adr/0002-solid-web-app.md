@@ -7,7 +7,7 @@ the next.
 
 **Decision.** The web app is SolidJS with TanStack Router, never React. Components
 come from solid-ui's source, restyled with the brand tokens, with animations cut
-to a short fade and a slight scale. Solid stays on 1.9 while Kobalte 2 is in
-alpha.
+to a short fade and a slight scale. Solid stays on 1.9 until Kobalte 2 is stable,
+as decided on 2026-10-28.
 
 **Consequences.** Copy a missing component from solid-ui rather than writing one.

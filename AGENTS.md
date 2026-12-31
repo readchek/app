@@ -10,7 +10,7 @@ The native Chek apps for iPhone, iPad and Android. Chek is a reader for books an
 
 - **Reading goes through Chek Reader.** Opening, laying out and paging publications belong to [readchek/chek-reader](https://github.com/readchek/chek-reader). When the app needs something the reader can't do, change the package rather than working around it here, since other apps use it too.
 - **Local reading needs no account or server.** Server sources are added alongside the on-device library, not in place of it.
-- **App identity.** Chek replaces Chibi Manga on the App Store, so it keeps Chibi Manga's bundle id `run.chibi.manga` and team `KZX5HZ32P9`, and its version and build stay above Chibi Manga's last builds (1.6, build 13); the next build after 2.0 (12) is 14. Chek's SwiftData store is named `Chek` so it never opens the default store Chibi Manga left on updated devices. The books Chibi Manga imported (`Documents/imports`, listed in `.library.json`) move into Chek's library on first launch, keeping each one's page.
+- **App identity.** Chek replaces Chibi Manga on the App Store, so it keeps Chibi Manga's bundle id `run.chibi.manga` and team `KZX5HZ32P9`, and its version and build stay above Chibi Manga's last builds (1.6, build 13); every new build number is higher than the last one in the Xcode project. Chek's SwiftData store is named `Chek` so it never opens the default store Chibi Manga left on updated devices. The books Chibi Manga imported (`Documents/imports`, listed in `.library.json`) move into Chek's library on first launch, keeping each one's page.
 - **Platforms.** Build with Xcode 27 and Swift 6.4, and deploy to iOS and iPadOS 26 or later. Put 27-only APIs behind `if #available`.
 - **SwiftUI and SwiftData.** Books are `Book` models; each book's file and cover live in their own folder under Application Support, found by the book's id, because the app container's path changes between installs.
 - **Mature content is turned on only on the web.** Under App Review Guideline 1.2, adult content from a web service must be off by default and turned on through a website. The iOS app offers Everyone and Teen and links to the web app in `web/` (app.chek.page), where adults turn on Mature after confirming their age. Don't add a way to turn it on in the app.
@@ -48,7 +48,7 @@ use `xcodebuild build` with `-destination 'generic/platform=iOS Simulator'`.
 Android needs JDK 21 and the Android SDK with `platforms;android-37.2`. In `android/`:
 
 ```sh
-./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
+./gradlew :app:assembleDebug :app:assembleRelease
 ```
 
 The web app, in `web/`:
@@ -61,9 +61,9 @@ bun run dev            # http://localhost:18358
 bun run dev:demo       # the demo, with no server
 ```
 
-CI checks the iOS app and `web/`. It doesn't build Android, except when the
-Android release workflow runs for a pull request that changes `android/`, so
-build it yourself.
+Android has no unit tests yet. CI checks the iOS app and `web/`. A pull request
+that changes `android/` also gets a release build from the Android release
+workflow.
 
 Before you push, build what you changed and run the tests. Tests cover logic that
 doesn't need a screen: address parsing, titles, statuses, settings, decoding. Add
