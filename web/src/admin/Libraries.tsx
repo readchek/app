@@ -1,4 +1,4 @@
-import { For, Match, Switch, createEffect, onCleanup } from "solid-js"
+import { For, Match, Switch, createEffect, createMemo, onCleanup } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
 import { AlertCircle, ChevronRight, Spinner } from "../components/icons.tsx"
@@ -89,32 +89,39 @@ export function Libraries() {
         <Match when={list()}>
           {(items) => (
             <ul class="divide-y border-y">
-              <For each={items()}>
-                {(library) => (
-                  <li>
-                    <Link
-                      to="/admin/libraries/$libraryId"
-                      params={{ libraryId: String(library.id) }}
-                      class="-mx-3 flex items-center gap-4 rounded-xl px-3 py-4 transition-colors hover:bg-muted/60"
-                    >
-                      <span class="grid min-w-0 flex-1 gap-0.5">
-                        <span class="truncate font-semibold">{library.name}</span>
-                        <span class="truncate text-[15px] text-muted-foreground">
-                          {origin(library)}
+              {/* By id, so a row and a list open on it stay put when a scan's progress is asked for again. */}
+              <For each={items().map((library) => library.id)}>
+                {(id) => {
+                  const library = createMemo<Library>(
+                    (before) => items().find((item) => item.id === id) ?? before,
+                    items().find((item) => item.id === id)!,
+                  )
+                  return (
+                    <li>
+                      <Link
+                        to="/admin/libraries/$libraryId"
+                        params={{ libraryId: String(library().id) }}
+                        class="-mx-3 flex items-center gap-4 rounded-xl px-3 py-4 transition-colors hover:bg-muted/60"
+                      >
+                        <span class="grid min-w-0 flex-1 gap-0.5">
+                          <span class="truncate font-semibold">{library().name}</span>
+                          <span class="truncate text-[15px] text-muted-foreground">
+                            {origin(library())}
+                          </span>
+                          <span class="sm:hidden">
+                            <ScanStatus library={library()} />
+                          </span>
                         </span>
-                        <span class="sm:hidden">
-                          <ScanStatus library={library} />
+                        <span class="hidden sm:block">
+                          <ScanStatus library={library()} />
                         </span>
-                      </span>
-                      <span class="hidden sm:block">
-                        <ScanStatus library={library} />
-                      </span>
-                      <ChevronRight />
-                    </Link>
-                    {/* Beside the row's link, not in it: a link can't hold a button. */}
-                    <ScanFailures library={library} class="-mt-2 mb-4 block" />
-                  </li>
-                )}
+                        <ChevronRight />
+                      </Link>
+                      {/* Beside the row's link, not in it: a link can't hold a button. */}
+                      <ScanFailures library={library()} class="-mt-2 mb-4 block" />
+                    </li>
+                  )
+                }}
               </For>
             </ul>
           )}

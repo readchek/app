@@ -56,35 +56,16 @@ class ImportFilesTest {
 
     @Test fun clearsWhatAnInterruptedImportLeft() {
         val staging = temp.newFolder("importing")
-        val root = temp.newFolder("books")
         File(staging, "half/incoming").apply { parentFile!!.mkdirs(); writeText("half a book") }
-        val kept = book(root, "kept", "a book".toByteArray())
-        // An earlier version copied straight into the books folder.
-        File(root, "leftover/incoming").apply { parentFile!!.mkdirs(); writeText("half") }
 
-        ImportFiles.clearInterrupted(staging, root, setOf(kept.id))
+        ImportFiles.clearInterrupted(staging)
 
         assertTrue(staging.exists())
         assertEquals(emptyList<String>(), staging.list()!!.toList())
-        assertEquals(listOf("kept"), root.list()!!.toList())
-        assertEquals("a book", kept.file(root).readText())
     }
 
-    @Test fun keepsEveryFolderWhenTheListOfBooksCouldNotBeRead() {
-        val staging = temp.newFolder("importing")
-        val root = temp.newFolder("books")
-        File(staging, "half").mkdirs()
-        book(root, "one", "a".toByteArray())
-        book(root, "two", "b".toByteArray())
-
-        ImportFiles.clearInterrupted(staging, root, null)
-
-        assertEquals(emptyList<String>(), staging.list()!!.toList())
-        assertEquals(setOf("one", "two"), root.list()!!.toSet())
-    }
-
-    @Test fun clearingFoldersThatAreNotThereDoesNothing() {
-        ImportFiles.clearInterrupted(File(temp.root, "none"), File(temp.root, "nothing"), emptySet())
+    @Test fun clearingAFolderThatIsNotThereDoesNothing() {
+        ImportFiles.clearInterrupted(File(temp.root, "none"))
     }
 
     @Test fun namesAFullDiskAndNothingElse() {

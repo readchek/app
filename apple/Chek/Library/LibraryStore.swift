@@ -1,3 +1,4 @@
+import ChekReader
 import Foundation
 import Observation
 import SwiftData
@@ -161,7 +162,9 @@ final class LibraryStore {
     private enum Stored {
         /// It's a book now. `saved` is whether it's safely stored already.
         case added(ImportedBook, saved: Bool)
-        case alreadyInLibrary
+        /// The book with this id has the same bytes. `place` is what was
+        /// read from the file that wasn't added, with where it would start.
+        case alreadyInLibrary(UUID, place: ImportedBook)
     }
 
     /// Makes a book of a staged file. A couple are read at a time, and
@@ -184,8 +187,8 @@ final class LibraryStore {
         case .added(let imported):
             context.insert(make(imported))
             return .added(imported, saved: save())
-        case .alreadyInLibrary:
-            return .alreadyInLibrary
+        case .alreadyInLibrary(let id):
+            return .alreadyInLibrary(id, place: read.book)
         }
     }
 
@@ -227,6 +230,11 @@ final class LibraryStore {
             } catch {
                 // Said once, like a failed import, rather than vanishing.
                 report(ImportFailure(fileName: entry.fileName, error: DisplayError(importing: error)))
+                // A file that isn't a book never will be. Anything else,
+                // such as a full disk, can go better at the next launch.
+                if !(error is ReaderError || error is ImportError) {
+                    everyBookIsStored = false
+                }
                 continue
             }
             switch stored {
@@ -239,15 +247,39 @@ final class LibraryStore {
                 } else {
                     everyBookIsStored = false
                 }
-            case .alreadyInLibrary:
-                // Carried over before, just as the app was closed.
-                try? FileManager.default.removeItem(at: source)
+            case .alreadyInLibrary(let id, let place):
+                // Carried over before, just as the app was closed, or kept
+                // twice in Chibi Manga: the place read furthest is kept.
+                if let book = book(id) {
+                    keepFurthest(place, of: entry, in: book)
+                }
+                // The book it matches may not be stored yet either.
+                if save() {
+                    try? FileManager.default.removeItem(at: source)
+                } else {
+                    everyBookIsStored = false
+                }
             }
         }
         // The list is what the next launch reads to carry over again, so
         // it stays while a book on it isn't stored.
         if everyBookIsStored {
             ChibiMangaLibrary.finish(in: folder)
+        }
+    }
+
+    /// Moves `book` on to where another copy of it was left, unless it's
+    /// already as far.
+    private func keepFurthest(_ place: ImportedBook, of entry: ChibiMangaLibrary.Entry, in book: Book) {
+        guard entry.currentPage > 0, book.finishedAt == nil else { return }
+        if let progress = place.progress, progress > (book.progress ?? 0) {
+            book.location = place.location
+            book.progress = progress
+        }
+        if book.lastOpenedAt == nil {
+            let opened = entry.lastReadAt ?? .now
+            book.lastOpenedAt = opened
+            book.recentAt = max(book.recentAt, opened)
         }
     }
 

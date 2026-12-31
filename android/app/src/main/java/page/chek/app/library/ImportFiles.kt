@@ -80,16 +80,12 @@ internal object ImportFiles {
     /**
      * Removes what an import left behind when the app was closed partway:
      * everything in [staging], where files are copied before they become
-     * books, and the folders in [root] that belong to no book in [bookIds].
-     * Pass null for [bookIds] when the list of books couldn't be read, so
-     * no book's folder is taken for a leftover.
+     * books. A book's own folder is never cleared, even when the list of
+     * books doesn't name it: a list that was lost and started again names
+     * none of the books from before, and their files are all that's left.
      */
-    fun clearInterrupted(staging: File, root: File, bookIds: Set<String>?) {
+    fun clearInterrupted(staging: File) {
         staging.listFiles()?.forEach { it.deleteRecursively() }
-        if (bookIds == null) return
-        root.listFiles()?.forEach { folder ->
-            if (folder.isDirectory && folder.name !in bookIds) folder.deleteRecursively()
-        }
     }
 
     /** What to tell someone about a failure nobody planned for. */

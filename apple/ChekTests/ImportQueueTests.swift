@@ -161,6 +161,41 @@ struct ImportQueueTests {
         #expect(!library.isShowingFailures)
     }
 
+    @Test func aBookKeptTwiceKeepsThePlaceReadFurthest() async throws {
+        let picked = Picked()
+        let folder = picked.folder.appending(path: "imports", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let words = Data("Kept twice, \(UUID().uuidString)".utf8)
+        for name in ["Twice.txt", "Twice copy.txt"] {
+            try words.write(to: folder.appending(path: name))
+        }
+        let list = #"[{"fileName": "Twice.txt", "currentPage": 0}, {"fileName": "Twice copy.txt", "currentPage": 12, "lastReadAt": 1000}]"#
+        try Data(list.utf8).write(to: folder.appending(path: ".library.json"))
+        let container = try ModelContainer.chek(inMemory: true)
+        await LibraryStore(context: container.mainContext).carryOverChibiMangaLibrary(from: folder)
+        let added = try books(in: container)
+        defer { removeFiles(of: added) }
+        #expect(added.count == 1)
+        // Text has no pages to map to, so being read is what's carried over.
+        #expect(added.first?.lastOpenedAt == Date(timeIntervalSinceReferenceDate: 1000))
+    }
+
+    @Test func theOriginalStaysWhileTheBookItMatchesIsNotStored() async throws {
+        struct StoreIsFull: Error {}
+        let picked = Picked()
+        let chibi = try chibiMangaLibrary(in: picked)
+        let container = try ModelContainer.chek(inMemory: true)
+        defer { removeFiles(of: (try? books(in: container)) ?? []) }
+        for _ in 0..<2 {
+            // The second launch finds the book, still unsaved, already here.
+            let failing = LibraryStore(context: container.mainContext, persist: { _ in throw StoreIsFull() })
+            await failing.carryOverChibiMangaLibrary(from: chibi.folder)
+        }
+        #expect(try books(in: container).count == 1)
+        #expect(FileManager.default.fileExists(atPath: chibi.book.path))
+        #expect(ChibiMangaLibrary.pendingEntries(in: chibi.folder).count == 1)
+    }
+
     /// A store whose "Stalled.txt" waits where it comes from until `resume` finishes.
     private func storeWithAStalledFile(_ container: ModelContainer) -> (library: LibraryStore, resume: AsyncStream<Void>.Continuation) {
         let (stalled, resume) = AsyncStream.makeStream(of: Void.self)

@@ -9,6 +9,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 
 class StoreFilesTest {
     @get:Rule val temp = TemporaryFolder()
@@ -36,5 +38,23 @@ class StoreFilesTest {
         // The folder the file belongs in is a file itself.
         val blocker = temp.newFile("not-a-folder")
         assertThrows(IOException::class.java) { StoreFiles.write(File(blocker, "library.json"), "new") }
+    }
+
+    /** A queued write that has read its value must not land over a newer one. */
+    @Test fun aQueuedWriteNeverLandsOverANewerOne() {
+        val file = File(temp.root, "library.json")
+        var value = "old"
+        val reading = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        StoreFiles.writeLater(file) { value.also { reading.countDown(); resume.await() } }
+        reading.await()
+        value = "new"
+        val direct = thread { StoreFiles.write(file) { value } }
+        // Long enough for the direct write to go ahead, if nothing held it.
+        direct.join(200)
+        resume.countDown()
+        direct.join()
+        StoreFiles.flush()
+        assertEquals("new", file.readText())
     }
 }

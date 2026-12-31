@@ -45,11 +45,6 @@ class LibraryStore(private val app: AppContainer) {
     /** Where a file is copied and checked before its folder moves into [root]. */
     private val staging: File = File(context.filesDir, "importing").apply { mkdirs() }
     private val file = File(context.filesDir, "library.json")
-    /**
-     * Whether the list of books was there and could be read. Only then is a
-     * folder the list doesn't name taken for a leftover and cleared.
-     */
-    private var listRead = false
     private val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
 
     private val _books = MutableStateFlow(load())
@@ -77,15 +72,14 @@ class LibraryStore(private val app: AppContainer) {
     val options: StateFlow<LibraryOptions> = _options.asStateFlow()
 
     /**
-     * Clears what an import left behind when the app was closed partway: a
-     * half-copied file, or a folder no book owns. Imports wait for it, so
-     * it never takes a file that's just arriving for a leftover.
+     * Clears the half-copied files an import left behind when the app was
+     * closed partway. Imports wait for it, so it never takes a file that's
+     * just arriving for a leftover.
      */
     private val cleared = scope.launch {
-        val ids = if (listRead) _books.value.map { it.id }.toSet() else null
         withContext(Dispatchers.IO) {
             try {
-                ImportFiles.clearInterrupted(staging, root, ids)
+                ImportFiles.clearInterrupted(staging)
             } catch (e: Exception) {
                 // Leftovers only take space; they're cleared at the next start.
             }
@@ -193,7 +187,7 @@ class LibraryStore(private val app: AppContainer) {
     private fun load(): List<Book> {
         if (!file.exists()) return emptyList()
         return try {
-            ChekJson.decodeFromString<StoredLibrary>(file.readText()).books.also { listRead = true }
+            ChekJson.decodeFromString<StoredLibrary>(file.readText()).books
         } catch (e: Exception) {
             // The next save writes a new list over this one. Keep what was
             // there, since it's the only record of the books on the device.
@@ -219,15 +213,14 @@ class LibraryStore(private val app: AppContainer) {
     /**
      * Adds an imported book to the list and waits until the list is
      * written. A book that's only in memory would be lost at the next
-     * start, and its folder cleared as a leftover, so an import isn't
-     * called done before this. Throws when the list can't be written, and
+     * start, so an import isn't called done before this. Throws when the list can't be written, and
      * the book is off the list again.
      */
     private suspend fun saveAdded(book: Book) {
         _books.value = _books.value + book
         try {
             withContext(Dispatchers.IO) {
-                StoreFiles.write(file, ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = _books.value)))
+                StoreFiles.write(file) { ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = _books.value)) }
             }
         } catch (e: IOException) {
             save(_books.value.filterNot { it.id == book.id })
