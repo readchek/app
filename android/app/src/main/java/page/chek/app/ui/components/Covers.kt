@@ -1,5 +1,6 @@
 package page.chek.app.ui.components
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -56,7 +57,9 @@ fun Cover(
         modifier
             .aspectRatio(CoverAspect)
             .clip(CoverShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            // The title is always written beside a cover, so one that draws it too would say it twice.
+            .clearAndSetSemantics {},
     ) {
         if (request != null) {
             SubcomposeAsyncImage(

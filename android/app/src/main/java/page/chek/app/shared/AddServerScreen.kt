@@ -65,6 +65,8 @@ import page.chek.app.nav.LocalRouter
 import page.chek.app.nav.Routes
 import page.chek.app.ui.components.ChekTopBar
 import page.chek.app.ui.components.EmptyState
+import page.chek.app.ui.theme.LocalChekColors
+import page.chek.app.ui.theme.filledButtonColors
 
 /** A failure shown under the fields it's about. */
 data class FormFailure(val title: String, val message: String? = null, val opensSettings: Boolean = false) {
@@ -352,11 +354,12 @@ private fun ConnectButton(phase: FormPhase, label: String, enabled: Boolean, onC
         onClick = onClick,
         enabled = enabled || connecting,
         shapes = ButtonDefaults.shapes(),
+        colors = filledButtonColors(),
         contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = ButtonDefaults.MediumContainerHeight),
     ) {
         AnimatedContent(connecting, label = "connect") { busy ->
-            if (busy) LoadingIndicator(Modifier.size(28.dp), color = MaterialTheme.colorScheme.onPrimary)
+            if (busy) LoadingIndicator(Modifier.size(28.dp), color = LocalChekColors.current.onFill)
             else Text(label, style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
         }
     }

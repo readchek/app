@@ -2,6 +2,9 @@
 
 package page.chek.app.sources
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -706,9 +709,11 @@ private fun InstalledRow(
                 isChanging -> LoadingIndicator(Modifier.size(32.dp))
                 !canChange -> Icon(Icons.Outlined.Check, "Added", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> Row {
-                    if (canUpdate) FilledTonalButton(onClick = onUpdate, shapes = ButtonDefaults.shapes()) { Text("Update") }
+                    if (canUpdate) FilledTonalButton(onClick = onUpdate, shapes = ButtonDefaults.shapes()) {
+                        Text("Update", Modifier.semantics { contentDescription = "Update ${site.name}" })
+                    }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More for ${site.name}") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
                                 // Destructive, so it reads in the error color as iOS's destructive role does.
@@ -752,7 +757,7 @@ internal fun LazyListScope.header(title: String) {
             title,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
         )
     }
 }

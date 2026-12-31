@@ -184,6 +184,7 @@ private struct SeriesHeader: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .filledButtonTint()
                 }
                 if !comics.isEmpty {
                     downloadsMenu

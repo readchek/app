@@ -292,6 +292,13 @@ declare module "@tanstack/solid-router" {
   }
 }
 
+declare global {
+  interface Window {
+    /** Set by public/recover.js. */
+    chekRecover?: () => boolean
+  }
+}
+
 // The demo build answers the API itself, so that starts before any screen asks.
 const ready =
   import.meta.env.MODE === "demo"
@@ -304,16 +311,17 @@ void ready.then(() =>
 
 // A tab left open across a release asks for screens' code by the old
 // release's names, which no longer exist. Loading the page again picks up
-// the new release; the mark keeps a missing file from reloading forever.
-addEventListener("vite:preloadError", (event) => {
-  try {
-    if (sessionStorage.getItem("chek.reloaded") === location.href) return
-    sessionStorage.setItem("chek.reloaded", location.href)
-  } catch {
-    return
-  }
-  event.preventDefault()
-  location.reload()
+// the new release (public/recover.js). A link that was only hovered waits
+// until something is opened, so nobody loses what they were doing.
+let outdated = false
+addEventListener("vite:preloadError", () => {
+  const opening = router.state.status === "pending" || !router.state.resolvedLocation
+  const reading = /^\/(read|chapter)\//.test(location.pathname)
+  if (opening || reading) window.chekRecover?.()
+  else if (navigator.onLine) outdated = true
+})
+router.subscribe("onBeforeLoad", ({ pathChanged }) => {
+  if (outdated && pathChanged) window.chekRecover?.()
 })
 
 // Installed, the app opens without a connection. Only built apps register

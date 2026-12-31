@@ -3,9 +3,8 @@
 // serves the demo build for everything else. The demo build itself never
 // calls it, since it answers its own requests in the browser.
 
+import { type Env, serveFile } from "../files.ts"
 import { type Catalog, answer } from "./answer.ts"
-
-type Env = { ASSETS: { fetch(request: Request): Promise<Response> } }
 
 // The account is shared by every visitor, so like the server's demo users
 // it keeps no reading positions.
@@ -45,7 +44,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname !== "/health" && !url.pathname.startsWith("/api/")) {
-      return env.ASSETS.fetch(request)
+      return serveFile(request, env)
     }
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors })
     catalog ??= env.ASSETS.fetch(new Request(new URL("/demo-data/catalog.json", url)))

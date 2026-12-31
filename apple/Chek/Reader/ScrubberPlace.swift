@@ -25,4 +25,22 @@ nonisolated enum ScrubberPlace: Equatable {
         }
         return .none
     }
+
+    /// The same, in words for VoiceOver.
+    var spoken: String {
+        switch self {
+        case .page(let position, let count): String(localized: "\(position) of \(count)")
+        case .progress(let progress): progress.formatted(.percent.precision(.fractionLength(0)))
+        case .finished: String(localized: "Finished")
+        case .none: ""
+        }
+    }
+
+    /// Where one VoiceOver swipe up or down on the slider goes: a page, or
+    /// in text about a hundredth of the book, since a single position there
+    /// can leave the percentage it says unchanged.
+    static func stepped(from position: Int, forward: Bool, count: Int, showsPages: Bool) -> Int {
+        let step = showsPages ? 1 : max(1, Int((Double(count) / 100).rounded(.up)))
+        return min(max(position + (forward ? step : -step), 1), max(count, 1))
+    }
 }
