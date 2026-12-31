@@ -7,6 +7,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,11 +17,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import page.chek.app.LocalApp
+import page.chek.app.R
 import page.chek.app.reader.ReadingStatus
 import kotlin.math.roundToInt
 
@@ -64,19 +69,35 @@ fun rememberBookPicker(): () -> Unit {
     return { launcher.launch(BookMimeTypes) }
 }
 
-/** Files that couldn't be added, wherever the import started. */
+/**
+ * What became of the files someone added, wherever the import started:
+ * which couldn't be added and why, and which were already here. Shown once,
+ * after the last file, and not at all when every file was simply added.
+ */
 @Composable
 fun ImportFailureDialog() {
     val library = LocalApp.current.library
-    val failures by library.failures.collectAsStateWithLifecycle()
-    if (failures.isEmpty()) return
+    val report by library.report.collectAsStateWithLifecycle()
+    val imports by library.imports.collectAsStateWithLifecycle()
+    if (!report.needsShowing || imports.isNotEmpty()) return
+    val title = when {
+        report.failures.isEmpty() -> stringResource(R.string.import_result_already_title)
+        report.failures.size == 1 -> stringResource(R.string.import_result_failed_one)
+        else -> stringResource(R.string.import_result_failed_many)
+    }
+    val parts = buildList {
+        if (report.added > 0) add(pluralStringResource(R.plurals.import_result_added, report.added, report.added))
+        for (failure in report.failures) {
+            add(listOf(failure.fileName, stringResource(failure.problem.title), stringResource(failure.problem.recovery)).joinToString("\n"))
+        }
+        for (name in report.alreadyHere) add(name + "\n" + stringResource(R.string.import_result_already))
+    }
     AlertDialog(
-        onDismissRequest = library::dismissFailures,
-        confirmButton = { TextButton(onClick = library::dismissFailures) { Text("OK") } },
-        title = { Text(if (failures.size == 1) "Couldn't Add This File" else "Couldn't Add Some Files") },
-        text = {
-            Text(failures.joinToString("\n\n") { f -> listOfNotNull(f.fileName, f.title, f.recovery).joinToString("\n") })
-        },
+        onDismissRequest = library::dismissReport,
+        confirmButton = { TextButton(onClick = library::dismissReport) { Text(stringResource(R.string.import_result_ok)) } },
+        title = { Text(title) },
+        // Many files can fail at once, so the list scrolls.
+        text = { Text(parts.joinToString("\n\n"), Modifier.verticalScroll(rememberScrollState())) },
     )
 }
 

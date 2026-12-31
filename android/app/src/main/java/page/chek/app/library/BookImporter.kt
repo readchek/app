@@ -10,14 +10,13 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
+import page.chek.app.R
 import page.chek.app.data.api.PublicationKind
 import java.io.File
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.zip.ZipFile
-
-/** Why a file couldn't be added, in the words the alert shows. */
-class ImportException(val title: String, val recovery: String?) : Exception(title)
 
 /**
  * Copies a file into the library and reads what the grid needs from it:
@@ -26,47 +25,65 @@ class ImportException(val title: String, val recovery: String?) : Exception(titl
 internal object BookImporter {
     private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "heic", "bmp")
     private const val MAX_COVER_BYTES = 64L * 1024 * 1024
+    private const val MAX_XML_BYTES = 16L * 1024 * 1024
 
-    fun import(context: Context, uri: Uri, root: File): Book {
-        val displayName = displayName(context, uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Book"
+    /** Adds the file another app or the picker handed over as [uri]. */
+    fun import(context: Context, uri: Uri, displayName: String, root: File, staging: File, books: List<Book>): ImportOutcome =
+        importFile(displayName, { context.contentResolver.openInputStream(uri) }, root, staging, books)
+
+    /**
+     * Adds the file [open] reads, named [displayName] where it came from.
+     *
+     * The file is copied and checked in a folder of its own under [staging],
+     * which becomes the book's folder in [root] only once everything about
+     * it is ready. So a copy that fails, a file that can't be read or an
+     * app closed partway leaves no half-made book. A file whose bytes are
+     * already one of [books] isn't added again.
+     *
+     * Throws [ImportException], and nothing else, when the file can't be added.
+     */
+    fun importFile(displayName: String, open: () -> InputStream?, root: File, staging: File, books: List<Book>): ImportOutcome {
         val id = UUID.randomUUID().toString()
-        val folder = File(root, id).apply { mkdirs() }
+        val folder = File(staging, id)
         try {
+            folder.mkdirs()
             val extension = displayName.substringAfterLast('.', "").lowercase()
-            val staging = File(folder, "incoming")
-            val input = context.contentResolver.openInputStream(uri)
-                ?: throw ImportException("Couldn't Open the File", "It may have been moved or deleted. Try adding it again.")
-            input.use { inp -> staging.outputStream().use { inp.copyTo(it) } }
-            val format = detectFormat(extension, staging)
-                ?: throw ImportException(
-                    "Chek Can't Read This Kind of File",
-                    "Chek reads EPUB, PDF, CBZ, CBT, plain text and Markdown files.",
-                )
+            val incoming = File(folder, ImportFiles.INCOMING)
+            // Another app's file can be gone, or no longer ours to read, by the time it's opened.
+            val input = try { open() } catch (e: Exception) { throw ImportException(ImportProblem.CantOpen, e) }
+                ?: throw ImportException(ImportProblem.CantOpen)
+            input.use { inp -> incoming.outputStream().use { inp.copyTo(it) } }
+            if (incoming.length() == 0L) throw ImportException(ImportProblem.Empty)
+            ImportFiles.duplicateOf(incoming, books, root)?.let { return ImportOutcome.AlreadyHere(it) }
+            val format = detectFormat(extension, incoming) ?: throw ImportException(ImportProblem.Unsupported)
             val fileName = "book.$format"
             val file = File(folder, fileName)
-            if (!staging.renameTo(file)) throw ImportException("Couldn't Add the File", "There may not be enough space on this device.")
+            if (!incoming.renameTo(file)) throw ImportException(ImportProblem.Other)
 
             val fallbackTitle = displayName.substringBeforeLast('.').replace('_', ' ').trim().ifEmpty { "Untitled" }
             val kind = kindOf(format)
             val coverFile = File(folder, Book.COVER_NAME)
             var meta = Metadata(fallbackTitle)
             when (format) {
-                "epub" -> meta = readEpub(file, coverFile) ?: throw ImportException(
-                    "This Book Can't Be Opened",
-                    "The EPUB file is damaged or isn't a valid EPUB.",
-                )
+                "epub" -> meta = readEpub(file, coverFile) ?: throw ImportException(ImportProblem.DamagedBook)
                 "cbz" -> {
                     val names = runCatching { ZipFile(file).use { zip -> zip.entries().toList().filter { !it.isDirectory }.map { it.name } } }
-                        .getOrElse { throw ImportException("This Comic Can't Be Opened", "The file is damaged or isn't a valid CBZ.") }
+                        .getOrElse { throw ImportException(ImportProblem.DamagedComic, it) }
                     val first = names.filter { isImage(it) && !it.startsWith("__MACOSX") }.sortedWith(NaturalOrder).firstOrNull()
-                        ?: throw ImportException("This Comic Has No Pages", "Chek couldn't find any images in it.")
-                    ZipFile(file).use { zip -> zip.getEntry(first)?.let { e -> zip.getInputStream(e).use { saveCover(it.readBytes(), coverFile) } } }
-                    meta = meta.copy(hasCover = coverFile.exists())
+                        ?: throw ImportException(ImportProblem.NoPages)
+                    // A cover is a nicety: a first page that can't be drawn shouldn't block the import.
+                    runCatching {
+                        ZipFile(file).use { zip ->
+                            zip.getEntry(first)?.let { e -> zip.getInputStream(e).use { ImportFiles.readCapped(it, MAX_COVER_BYTES) } }
+                        }?.let { saveCover(it, coverFile) }
+                    }.onFailure { coverFile.delete() }
+                    meta = meta.copy(hasCover = coverFile.exists() && coverFile.length() > 0)
                 }
                 "cbt" -> {
-                    tarFirstImage(file)?.let { saveCover(it, coverFile) }
-                        ?: throw ImportException("This Comic Has No Pages", "Chek couldn't find any images in it.")
-                    meta = meta.copy(hasCover = coverFile.exists())
+                    val image = runCatching { tarFirstImage(file) }.getOrElse { throw ImportException(ImportProblem.DamagedComic, it) }
+                        ?: throw ImportException(ImportProblem.NoPages)
+                    runCatching { saveCover(image, coverFile) }.onFailure { coverFile.delete() }
+                    meta = meta.copy(hasCover = coverFile.exists() && coverFile.length() > 0)
                 }
                 "pdf" -> {
                     // The magic bytes already say it's a PDF. A cover is a nicety: a renderer
@@ -75,7 +92,7 @@ internal object BookImporter {
                     meta = meta.copy(hasCover = coverFile.exists() && coverFile.length() > 0)
                 }
             }
-            return Book(
+            val book = Book(
                 id = id,
                 title = meta.title.ifBlank { fallbackTitle },
                 authors = meta.authors.joinToString(", "),
@@ -87,9 +104,15 @@ internal object BookImporter {
                 fileSize = file.length(),
                 hasCover = meta.hasCover,
             )
+            // Only a finished folder is ever seen among the books.
+            root.mkdirs()
+            if (!folder.renameTo(File(root, id))) throw ImportException(ImportProblem.Other)
+            return ImportOutcome.Added(book)
         } catch (e: Throwable) {
+            throw e as? ImportException ?: ImportException(ImportFiles.problemOf(e), e)
+        } finally {
+            // Gone already when it became the book's folder.
             folder.deleteRecursively()
-            throw e as? ImportException ?: ImportException("Couldn't Add the File", e.message)
         }
     }
 
@@ -100,17 +123,20 @@ internal object BookImporter {
         else -> PublicationKind.Comic
     }
 
-    private fun displayName(context: Context, uri: Uri): String? = runCatching {
+    /** The file's name where it came from, for titles and for saying what became of it. */
+    fun displayName(context: Context, uri: Uri): String = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
-    }.getOrNull()
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+        ?: context.getString(R.string.import_unnamed_file)
 
     /**
      * The format by extension, checked against the file's first bytes, since
      * files from other apps often arrive with no name or the wrong one.
      */
-    private fun detectFormat(extension: String, file: File): String? {
+    internal fun detectFormat(extension: String, file: File): String? {
         val head = ByteArray(560)
         val read = file.inputStream().use { it.read(head) }
         if (read <= 0) return null
@@ -146,7 +172,7 @@ internal object BookImporter {
         ZipFile(file).use { zip ->
             val container = zip.getEntry("META-INF/container.xml") ?: return null
             var opfPath: String? = null
-            parse(zip.getInputStream(container).readBytes()) { p ->
+            parse(zip.getInputStream(container).use { ImportFiles.readCapped(it, MAX_XML_BYTES) } ?: return null) { p ->
                 if (p.eventType == XmlPullParser.START_TAG && p.name == "rootfile" && opfPath == null) {
                     opfPath = p.getAttributeValue(null, "full-path")
                 }
@@ -162,7 +188,7 @@ internal object BookImporter {
             val items = mutableListOf<Item>()
             var textTarget: String? = null
             val text = StringBuilder()
-            parse(zip.getInputStream(opfEntry).readBytes()) { p ->
+            parse(zip.getInputStream(opfEntry).use { ImportFiles.readCapped(it, MAX_XML_BYTES) } ?: return null) { p ->
                 when (p.eventType) {
                     XmlPullParser.START_TAG -> when (p.name.substringAfter(':')) {
                         "title" -> if (title == null) { textTarget = "title"; text.clear() }
@@ -205,10 +231,13 @@ internal object BookImporter {
             var hasCover = false
             if (cover != null) {
                 val path = resolve(base, cover.href)
-                zip.getEntry(path)?.takeIf { it.size in 0..MAX_COVER_BYTES }?.let { entry ->
-                    zip.getInputStream(entry).use { saveCover(it.readBytes(), coverFile) }
-                    hasCover = coverFile.exists()
-                }
+                // A cover is a nicety: one that can't be read or drawn shouldn't block the import.
+                runCatching {
+                    zip.getEntry(path)?.let { entry ->
+                        zip.getInputStream(entry).use { ImportFiles.readCapped(it, MAX_COVER_BYTES) }?.let { saveCover(it, coverFile) }
+                    }
+                }.onFailure { coverFile.delete() }
+                hasCover = coverFile.exists() && coverFile.length() > 0
             }
             Metadata(title ?: "", authors, series, seriesIndex, hasCover)
         }
@@ -233,8 +262,8 @@ internal object BookImporter {
         while (parser.next() != XmlPullParser.END_DOCUMENT) onEvent(parser)
     }
 
-    /** The first image in a tar, by natural order of names. */
-    private fun tarFirstImage(file: File): ByteArray? = RandomAccessFile(file, "r").use { raf ->
+    /** The first image in a tar, by natural order of names, or null when it has none. Throws for a file that isn't a tar. */
+    internal fun tarFirstImage(file: File): ByteArray? = RandomAccessFile(file, "r").use { raf ->
         val images = mutableListOf<Triple<String, Long, Long>>()
         val header = ByteArray(512)
         var offset = 0L
@@ -245,7 +274,7 @@ internal object BookImporter {
             if (header.all { it == 0.toByte() }) break
             val name = cString(header, 0, 100)
             val prefix = if (String(header, 257, 5, Charsets.US_ASCII) == "ustar") cString(header, 345, 155) else ""
-            val size = cString(header, 124, 12).trim().toLongOrNull(8) ?: return@use null
+            val size = cString(header, 124, 12).trim().toLongOrNull(8) ?: throw java.io.IOException("not a tar archive")
             if (size < 0 || offset + 512 + size > raf.length()) break
             val type = header[156].toInt().toChar()
             val data = offset + 512
@@ -262,7 +291,8 @@ internal object BookImporter {
             offset = data + (size + 511) / 512 * 512
         }
         val first = images.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }.firstOrNull() ?: return@use null
-        if (first.third > MAX_COVER_BYTES) return@use null
+        // Too large to make a cover from, but still a comic with pages.
+        if (first.third > MAX_COVER_BYTES) return@use ByteArray(0)
         ByteArray(first.third.toInt()).also { raf.seek(first.second); raf.readFully(it) }
     }
 

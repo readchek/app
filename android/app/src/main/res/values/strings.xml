@@ -5,4 +5,32 @@
     <string name="tab_library">Library</string>
     <string name="tab_shared">Shared</string>
     <string name="tab_search">Search</string>
+
+    <!-- What became of the files someone added: shown once, after the last one. -->
+    <string name="import_result_failed_one">Couldn\'t Add This File</string>
+    <string name="import_result_failed_many">Couldn\'t Add Some Files</string>
+    <string name="import_result_already_title">Already in Your Library</string>
+    <string name="import_result_already">Already in your library.</string>
+    <plurals name="import_result_added">
+        <item quantity="one">%d book added.</item>
+        <item quantity="other">%d books added.</item>
+    </plurals>
+    <string name="import_result_ok">OK</string>
+    <string name="import_unnamed_file">File</string>
+    <string name="import_cant_open">Couldn\'t Open the File</string>
+    <string name="import_cant_open_recovery">It may have been moved or deleted. Try adding it again.</string>
+    <string name="import_empty">This File Is Empty</string>
+    <string name="import_empty_recovery">It may not have finished downloading. Download it again, then add it.</string>
+    <string name="import_unsupported">Chek Can\'t Read This Kind of File</string>
+    <string name="import_unsupported_recovery">Chek reads EPUB, PDF, CBZ, CBT, plain text and Markdown files.</string>
+    <string name="import_damaged_book">This Book Can\'t Be Opened</string>
+    <string name="import_damaged_book_recovery">The EPUB file is damaged or isn\'t a valid EPUB.</string>
+    <string name="import_damaged_comic">This Comic Can\'t Be Opened</string>
+    <string name="import_damaged_comic_recovery">The file is damaged or isn\'t a valid comic archive.</string>
+    <string name="import_no_pages">This Comic Has No Pages</string>
+    <string name="import_no_pages_recovery">Chek couldn\'t find any images in it.</string>
+    <string name="import_no_space">Not Enough Space</string>
+    <string name="import_no_space_recovery">Free up space on this device, then add the file again.</string>
+    <string name="import_failed">Couldn\'t Add the File</string>
+    <string name="import_failed_recovery">Try adding it again.</string>
 </resources>

@@ -2,6 +2,7 @@ package page.chek.app.library
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,10 +22,8 @@ import page.chek.app.reader.ProgressStore
 import page.chek.app.reader.SavedPosition
 import page.chek.app.reader.progress
 import java.io.File
+import java.io.IOException
 import java.util.UUID
-
-/** A file that couldn't be added to the library, and why. */
-data class ImportFailure(val fileName: String, val title: String, val recovery: String?)
 
 /**
  * Owns every change to the on-device library: importing, removing and
@@ -35,10 +34,16 @@ class LibraryStore(private val app: AppContainer) {
     private val progress: ProgressStore get() = app.progress
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writeLock = Mutex()
+    /** Files are added one at a time, so each sees the books added before it. */
+    private val importLock = Mutex()
 
     /** Where each book's folder lives. */
     val root: File = File(context.filesDir, "books").apply { mkdirs() }
+    /** Where a file is copied and checked before its folder moves into [root]. */
+    private val staging: File = File(context.filesDir, "importing").apply { mkdirs() }
     private val file = File(context.filesDir, "library.json")
+    /** False when the list of books is there but couldn't be read, so nothing is cleared on its word. */
+    private var listReadable = true
     private val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
 
     private val _books = MutableStateFlow(load())
@@ -48,9 +53,9 @@ class LibraryStore(private val app: AppContainer) {
     private val _imports = MutableStateFlow<Map<String, String>>(emptyMap())
     val imports: StateFlow<Map<String, String>> = _imports.asStateFlow()
 
-    /** Files that couldn't be added since they were last shown. */
-    private val _failures = MutableStateFlow<List<ImportFailure>>(emptyList())
-    val failures: StateFlow<List<ImportFailure>> = _failures.asStateFlow()
+    /** What became of the files added since the result was last shown. */
+    private val _report = MutableStateFlow(ImportReport())
+    val report: StateFlow<ImportReport> = _report.asStateFlow()
 
     private val _options = MutableStateFlow(
         LibraryOptions(
@@ -62,6 +67,20 @@ class LibraryStore(private val app: AppContainer) {
     val options: StateFlow<LibraryOptions> = _options.asStateFlow()
 
     init {
+        // An import the app was closed in the middle of left a half-copied
+        // file behind. This takes the lock before any import can.
+        scope.launch {
+            importLock.withLock {
+                val ids = if (listReadable) _books.value.map { it.id }.toSet() else null
+                withContext(Dispatchers.IO) {
+                    try {
+                        ImportFiles.clearInterrupted(staging, root, ids)
+                    } catch (e: Exception) {
+                        // Leftovers only take space; they're cleared at the next start.
+                    }
+                }
+            }
+        }
         // Files shared to Chek from other apps arrive here whatever screen is up.
         scope.launch {
             app.incomingFiles.collect { uris ->
@@ -80,17 +99,18 @@ class LibraryStore(private val app: AppContainer) {
             .putString("layout", new.layout.name).apply()
     }
 
-    /** Copies each file into the library. Files that can't be read leave nothing behind. */
+    /**
+     * Copies each file into the library, one after another. A file that
+     * can't be read leaves nothing behind and doesn't stop the rest, and one
+     * that's already here isn't added twice. [report] says what became of each.
+     */
     fun importBooks(uris: List<Uri>) {
-        for (uri in uris) {
-            val job = UUID.randomUUID().toString()
-            _imports.update { it + (job to (uri.lastPathSegment ?: "")) }
-            scope.launch {
+        val jobs = uris.map { UUID.randomUUID().toString() to it }
+        _imports.update { imports -> imports + jobs.map { (job, uri) -> job to (uri.lastPathSegment ?: "") } }
+        scope.launch {
+            for ((job, uri) in jobs) {
                 try {
-                    val book = withContext(Dispatchers.IO) { BookImporter.import(context, uri, root) }
-                    writeLock.withLock { save(_books.value + book) }
-                } catch (e: ImportException) {
-                    _failures.update { it + ImportFailure(fileNameOf(uri), e.title, e.recovery) }
+                    importLock.withLock { import(uri) }
                 } finally {
                     _imports.update { it - job }
                 }
@@ -98,8 +118,33 @@ class LibraryStore(private val app: AppContainer) {
         }
     }
 
-    fun dismissFailures() {
-        _failures.value = emptyList()
+    private suspend fun import(uri: Uri) {
+        val name = withContext(Dispatchers.IO) { BookImporter.displayName(context, uri) }
+        try {
+            val outcome = withContext(Dispatchers.IO) { BookImporter.import(context, uri, name, root, staging, _books.value) }
+            when (outcome) {
+                is ImportOutcome.Added -> {
+                    try {
+                        writeLock.withLock { save(_books.value + outcome.book) }
+                    } catch (e: IOException) {
+                        // Not on the list, so not a book: its folder goes too.
+                        withContext(Dispatchers.IO) { File(root, outcome.book.id).deleteRecursively() }
+                        throw ImportException(ImportFiles.problemOf(e), e)
+                    }
+                    _report.update { it.copy(added = it.added + 1) }
+                }
+                is ImportOutcome.AlreadyHere -> _report.update { it.copy(alreadyHere = it.alreadyHere + name) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Whatever went wrong, this file is named and the next one still gets its turn.
+            _report.update { it.copy(failures = it.failures + ImportFailure(name, ImportFiles.problemOf(e))) }
+        }
+    }
+
+    fun dismissReport() {
+        _report.value = ImportReport()
     }
 
     fun book(id: String): Book? = _books.value.firstOrNull { it.id == id }
@@ -107,9 +152,30 @@ class LibraryStore(private val app: AppContainer) {
     fun remove(books: Collection<Book>) {
         val ids = books.map { it.id }.toSet()
         scope.launch {
-            writeLock.withLock { save(_books.value.filterNot { it.id in ids }) }
+            // With no space left the list can't be written, and removing
+            // books is how space is made: they go all the same, and the
+            // list is written again once their files are gone.
+            val saved = writeLock.withLock {
+                val kept = _books.value.filterNot { it.id in ids }
+                try {
+                    save(kept)
+                    true
+                } catch (e: IOException) {
+                    _books.value = kept
+                    false
+                }
+            }
             for (id in ids) progress.remove("local/$id")
             withContext(Dispatchers.IO) { ids.forEach { File(root, it).deleteRecursively() } }
+            if (!saved) {
+                writeLock.withLock {
+                    try {
+                        save(_books.value)
+                    } catch (e: IOException) {
+                        // Still in memory, and written with the next change.
+                    }
+                }
+            }
         }
     }
 
@@ -131,25 +197,33 @@ class LibraryStore(private val app: AppContainer) {
     /** The space the library's files take. */
     suspend fun size(): Long = withContext(Dispatchers.IO) { root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
-    private fun fileNameOf(uri: Uri): String = runCatching {
-        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
+    private fun load(): List<Book> {
+        if (!file.exists()) return emptyList()
+        return try {
+            ChekJson.decodeFromString<StoredLibrary>(file.readText()).books
+        } catch (e: Exception) {
+            // The next save writes a new list over this one. Keep what was
+            // there, since it's the only record of the books on the device.
+            listReadable = false
+            try {
+                file.copyTo(File(file.parentFile, "library.json.unreadable"), overwrite = false)
+            } catch (e: Exception) {
+                // An earlier copy is already kept, or there's no room for one.
+            }
+            emptyList()
         }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "File"
+    }
 
-    private fun load(): List<Book> = runCatching {
-        ChekJson.decodeFromString<StoredLibrary>(file.readText()).books
-    }.getOrDefault(emptyList())
-
+    /** Writes the list, then shows it. Throws when it can't be written, and the books shown stay as they were. */
     private suspend fun save(books: List<Book>) {
-        _books.value = books
         val text = ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = books))
         withContext(Dispatchers.IO) {
             // Written beside and renamed, so a crash mid-write never loses the library.
             val temp = File(file.parentFile, "library.json.tmp")
             temp.writeText(text)
-            temp.renameTo(file)
+            if (!temp.renameTo(file)) throw IOException("couldn't replace library.json")
         }
+        _books.value = books
     }
 }
 

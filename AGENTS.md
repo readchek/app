@@ -38,8 +38,10 @@ xcodebuild test -project apple/Chek.xcodeproj -scheme Chek \
 For `android/`, run this there:
 
 ```sh
-./gradlew :app:assembleDebug :app:assembleRelease
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
+
+The unit tests in `android/app/src/test` run on the JVM with no device; CI runs them on every pull request.
 
 For `web/`, run `bun run typecheck`, `bun run lint`, `bun run format:check`, `bun run test` and `bun run build` there; CI runs them too.
 

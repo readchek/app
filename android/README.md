@@ -22,6 +22,7 @@ Run these in `android/`:
 ./gradlew :app:assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:installDebug      # onto a connected device or emulator
+./gradlew :app:testDebugUnitTest # the unit tests in app/src/test, which need no device
 ```
 
 Release builds run R8 with resource shrinking. The rules are in
