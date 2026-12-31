@@ -21,24 +21,34 @@ import UIKit
 @Suite(.serialized)
 struct LibraryBenchmarkTests {
     static let bookCount = 10_000
+    /// This run's stores, which the other test may still be using.
+    private static var folders: Set<String> = []
 
     /// A store on disk holding the 10,000 books, and the folder to delete after.
-    private func library() throws -> (ModelContainer, URL) {
-        let folder = URL.temporaryDirectory.appending(path: "chek-bench-\(UUID().uuidString)", directoryHint: .isDirectory)
+    private func library() throws -> ModelContainer {
+        // Stores from earlier runs go now rather than when their test
+        // ends: a window can still hold a container open then, and
+        // deleting the file under it fills the log with errors.
+        let temporary = URL.temporaryDirectory
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: temporary.path(percentEncoded: false))) ?? [] where name.hasPrefix("chek-bench-") && !Self.folders.contains(name) {
+            try? FileManager.default.removeItem(at: temporary.appending(path: name))
+        }
+        let name = "chek-bench-\(UUID().uuidString)"
+        Self.folders.insert(name)
+        let folder = temporary.appending(path: name, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let schema = Schema(versionedSchema: ChekSchema.self)
         let configuration = ModelConfiguration(schema: schema, url: folder.appending(path: "Chek.store"))
         let container = try ModelContainer(for: schema, migrationPlan: ChekMigrationPlan.self, configurations: configuration)
         try Self.seed(container)
-        return (container, folder)
+        return container
     }
 
     /// The screens behind the reader stay alive while you read, and each
     /// holds a query. This turns pages with one such screen in a window
     /// and times how long the main thread is busy bringing it up to date.
     @Test func pageTurnsWithAScreenBehindTheReader() throws {
-        let (container, folder) = try library()
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let container = try library()
         let progress = ProgressStore(context: container.mainContext)
         let book = try #require(try container.mainContext.fetch(HomeQueries.startedBooks).first)
         let screens: [(String, FetchDescriptor<Book>)] = [
@@ -76,6 +86,64 @@ struct LibraryBenchmarkTests {
         }
     }
 
+    /// The same, in the app's own arrangement: Home's three queries on the
+    /// selected tab, the Library on a tab visited earlier, and the reader
+    /// covering both. It says which screens are brought up to date on a
+    /// page turn while they can't be seen, and how long the main thread
+    /// takes over it.
+    @Test func pageTurnsUnderTheReader() throws {
+        let container = try library()
+        let progress = ProgressStore(context: container.mainContext)
+        let book = try #require(try container.mainContext.fetch(HomeQueries.startedBooks).first)
+        let stage = StageModel()
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = UIHostingController(rootView: Stage(model: stage).modelContainer(container))
+        window.makeKeyAndVisible()
+        spin(until: { stage.home.bodies > 0 })
+        stage.tab = 1
+        spin(until: { stage.library.bodies > 0 })
+        stage.tab = 0
+        settle()
+        stage.isReading = true
+        spin(until: { stage.isReaderShown })
+        settle()
+        report("under-reader.stage", 0, rows: (scene == nil ? 0 : 1) + (stage.isReaderShown ? 10 : 0) + (stage.library.bodies > 0 ? 100 : 0))
+
+        var times: [Double] = []
+        let before = (stage.home.bodies, stage.library.bodies)
+        for page in 1...7 {
+            let clock = ContinuousClock()
+            let start = clock.now
+            var last = start
+            var seen = stage.home.bodies + stage.library.bodies
+            progress.record(Locator(href: "under-\(page)", mediaType: "image/jpeg"), in: book.ref)
+            // Until nothing has been brought up to date for 50 ms.
+            while clock.now - last < .milliseconds(50), clock.now - start < .seconds(2) {
+                RunLoop.main.run(mode: .default, before: Date.now.addingTimeInterval(0.001))
+                let now = stage.home.bodies + stage.library.bodies
+                if now != seen {
+                    seen = now
+                    last = clock.now
+                }
+            }
+            times.append((last - start).milliseconds)
+        }
+        report("under-reader.page-turn-main-thread", times.sorted()[times.count / 2])
+        report("under-reader.home-updates-in-7-turns", Double(stage.home.bodies - before.0), rows: stage.home.rows)
+        report("under-reader.library-updates-in-7-turns", Double(stage.library.bodies - before.1), rows: stage.library.rows)
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
+    /// Lets animations and anything queued finish.
+    private func settle() {
+        let deadline = Date.now.addingTimeInterval(0.8)
+        while Date.now < deadline {
+            RunLoop.main.run(mode: .default, before: Date.now.addingTimeInterval(0.01))
+        }
+    }
+
     /// Lets the main run loop work until `done`, for half a second at most.
     private func spin(until done: () -> Bool) {
         let deadline = Date.now.addingTimeInterval(0.5)
@@ -85,8 +153,7 @@ struct LibraryBenchmarkTests {
     }
 
     @Test func tenThousandBooks() throws {
-        let (container, folder) = try library()
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let container = try library()
 
         // Library: each order, then each filter, as LibraryContent asks.
         for sort in LibrarySort.allCases {
@@ -260,6 +327,44 @@ private struct QueryProbe: View {
         counter.bodies += 1
         counter.rows = books.count
         return Text(verbatim: "\(books.count)")
+    }
+}
+
+/// What the stage shows, and what its screens have done.
+@MainActor
+@Observable
+private final class StageModel {
+    var tab = 0
+    var isReading = false
+    @ObservationIgnored var isReaderShown = false
+    @ObservationIgnored let home = BodyCounter()
+    @ObservationIgnored let library = BodyCounter()
+}
+
+/// The app's shape in small: two tabs and a reader over them.
+private struct Stage: View {
+    @Bindable var model: StageModel
+
+    var body: some View {
+        TabView(selection: $model.tab) {
+            Tab("Home", systemImage: "house", value: 0) {
+                VStack {
+                    QueryProbe(HomeQueries.startedBooks, counter: model.home)
+                    QueryProbe(HomeQueries.newBooks, counter: model.home)
+                    QueryProbe(HomeQueries.latestBook, counter: model.home)
+                }
+            }
+            Tab("Library", systemImage: "books.vertical", value: 1) {
+                QueryProbe(
+                    FetchDescriptor<Book>(predicate: Book.predicate(kind: nil, search: ""), sortBy: LibrarySort.recent.descriptors),
+                    counter: model.library
+                )
+            }
+        }
+        .fullScreenCover(isPresented: $model.isReading) {
+            Text(verbatim: "Reader")
+                .onAppear { model.isReaderShown = true }
+        }
     }
 }
 
