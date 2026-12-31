@@ -21,6 +21,9 @@ struct ChekApp: App {
             // so failing here means the device's storage is unusable.
             fatalError("Couldn't open the library: \(error)")
         }
+        #if DEBUG
+        BenchmarkLibrary.fillIfAsked(app.container)
+        #endif
         FollowRefresh.register(follows: app.follows)
         notifications = NotificationOpener(router: app.router)
     }
