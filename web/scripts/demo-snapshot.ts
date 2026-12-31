@@ -26,15 +26,15 @@ const siteChapterLimit = 3
 // Some hosts turn away requests that don't name a browser.
 const agent = "Mozilla/5.0 (Chek demo snapshot)"
 
-const token = (
-  (await (
-    await fetch(`${server}/api/v1/auth/sign-in`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "User-Agent": agent },
-      body: JSON.stringify({ name, password, device: "Demo snapshot" }),
-    })
-  ).json()) as { token: string }
-).token
+const signedIn = await fetch(`${server}/api/v1/auth/sign-in`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "User-Agent": agent },
+  body: JSON.stringify({ name, password, device: "Demo snapshot" }),
+})
+if (!signedIn.ok) {
+  throw new Error(`Couldn't sign in to ${server} (${signedIn.status}): ${await signedIn.text()}`)
+}
+const { token } = (await signedIn.json()) as { token: string }
 
 async function answer(path: string): Promise<Response> {
   for (let attempt = 1; ; attempt++) {

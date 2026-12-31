@@ -346,7 +346,12 @@ async function site(
       // `desc` answers the chapter before.
       if (params.get("order") === "desc") items = [...items].reverse()
       const after = params.get("after")
-      if (after) items = items.slice(items.findIndex((item) => item.id === after) + 1)
+      if (after) {
+        const at = items.findIndex((item) => item.id === after)
+        // As the server does, rather than starting the list over.
+        if (at < 0) return error(404, "not_found", "the source has no such chapter")
+        items = items.slice(at + 1)
+      }
       const offset = Number(params.get("offset") ?? 0) || 0
       const limit = Number(params.get("limit") ?? 100) || 100
       const next = offset + limit

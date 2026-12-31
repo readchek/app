@@ -9,7 +9,7 @@ import { announce, refocus } from "../../lib/announce.ts"
 import { type Account, host } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { Failure } from "../shared/Library.tsx"
-import { routeAccount } from "../shared/data.ts"
+import { accountProblem, routeAccount } from "../shared/data.ts"
 import {
   type ContentFormat,
   availableExtensions,
@@ -63,12 +63,7 @@ export function ManageSites() {
       back={<Breadcrumbs trail={[{ label: "Sites", to: { to: "/sites" } }]} />}
       narrow
     >
-      <Show
-        when={account()}
-        fallback={
-          <Failure error={new Error("You're not signed in to this server. Add it in Settings.")} />
-        }
-      >
+      <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
         {(current) => <SiteList account={current()} />}
       </Show>
     </Screen>

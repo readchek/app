@@ -174,7 +174,7 @@ function Welcome() {
   const search = useSearch({ strict: false }) as () => { server?: string }
   const here = bundled ? location.origin : undefined
   const [server, setServer] = createSignal<string | undefined>(here)
-  const [info] = createResource(server, serverInfo)
+  const [info, { refetch }] = createResource(server, serverInfo)
   const [error, setError] = createSignal("")
 
   const find = (event: SubmitEvent) => {
@@ -182,7 +182,10 @@ function Welcome() {
     setError("")
     const form = new FormData(event.currentTarget as HTMLFormElement)
     try {
-      setServer(serverAddress(String(form.get("server"))))
+      const address = serverAddress(String(form.get("server")))
+      // The same address again asks again; setting it changes nothing.
+      if (address === server()) void refetch()
+      else setServer(address)
     } catch (failure) {
       setError(message(failure))
     }
@@ -220,7 +223,11 @@ function Welcome() {
       <Match when={true}>
         <Heading title="Admin" lead="Manage your Chek server's libraries, people and extensions." />
         <form class="grid gap-4" onSubmit={find}>
-          <TextField name="server" defaultValue={search().server ?? lastServer()} required>
+          <TextField
+            name="server"
+            defaultValue={server() ?? search().server ?? lastServer()}
+            required
+          >
             <TextFieldLabel>Server address</TextFieldLabel>
             <TextFieldInput
               placeholder="chek.example.com"
