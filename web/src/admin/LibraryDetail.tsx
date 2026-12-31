@@ -145,7 +145,10 @@ export function LibraryDetail() {
               <Section title="Who can read it">
                 <p class="text-[15px] leading-relaxed text-muted-foreground">
                   Every admin, and{" "}
-                  <Show when={readers().length > 0} fallback="no readers yet">
+                  <Show
+                    when={readers().length > 0}
+                    fallback={people.error ? "readers that couldn't be loaded" : "no readers yet"}
+                  >
                     {count(readers().length, "reader", "readers")}:{" "}
                     <span class="text-foreground">
                       {readers()

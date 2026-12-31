@@ -135,10 +135,11 @@ export function SiteReader() {
     >
       <Switch>
         <Match when={!account() || account()?.expired}>
-          <Message text="Sign in to this site's server to read it." />
+          <Message title="Sign in to read" text="Sign in to this site's server to read it." />
         </Match>
         <Match when={opened.error}>
           <Message
+            title="Chapter didn't open"
             text={
               opened.error instanceof Error
                 ? opened.error.message
@@ -184,7 +185,7 @@ export function SiteReader() {
                   )}
                 </Match>
                 <Match when={true}>
-                  <Message text={laterFormat} />
+                  <Message title="Chapter didn't open" text={laterFormat} />
                 </Match>
               </Switch>
             )

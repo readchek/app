@@ -63,7 +63,7 @@ export function Series() {
   const progressOf = (publication: PublicationSummary) =>
     reading()?.find((item) => item.publication.id === publication.id)?.progress
   const nextUp = () => reading()?.[0]?.publication ?? books.items()[0]
-  useTitle(title)
+  useTitle(() => (!account() || info.error ? "Series didn't open" : title()))
 
   const trail = (): Crumb[] => {
     const found = library()

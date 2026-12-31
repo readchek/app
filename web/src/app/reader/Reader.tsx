@@ -21,6 +21,7 @@ import {
   seriesPublications,
 } from "../client.ts"
 import { loadFile } from "../files.ts"
+import { useTitle } from "../title.ts"
 import { publicationTitle, seriesTitle } from "../titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
 import { loadImage } from "../images.ts"
@@ -86,10 +87,11 @@ export function Reader() {
     >
       <Switch>
         <Match when={!account() || account()?.expired}>
-          <Message text="Sign in to this book's server to read it." />
+          <Message title="Sign in to read" text="Sign in to this book's server to read it." />
         </Match>
         <Match when={opened.error}>
           <Message
+            title="Book didn't open"
             text={
               opened.error instanceof Error ? opened.error.message : "This book couldn't be opened."
             }
@@ -111,7 +113,7 @@ export function Reader() {
                 {(pdf) => <ComicReader book={publicationPdf(book, pdf, openNext)} />}
               </Match>
               <Match when={true}>
-                <Message text={laterFormat} />
+                <Message title="Book didn't open" text={laterFormat} />
               </Match>
             </Switch>
           )}
@@ -296,7 +298,8 @@ export async function openBook(
 }
 
 /** Says why the reader can't open something, with the way back. */
-export function Message(props: { text: string }) {
+export function Message(props: { title: string; text: string }) {
+  useTitle(() => props.title)
   createReaderKeys({ close: useCloseReader() })
   return (
     <div class="mx-auto flex h-full max-w-md flex-col items-start justify-center gap-6 px-6">

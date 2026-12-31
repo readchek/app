@@ -60,7 +60,7 @@ export function SiteSeries() {
     ({ account, id, seriesId }) => siteSeries(account, id, seriesId),
   )
 
-  useTitle(() => series()?.title)
+  useTitle(() => (!account() || series.error ? "Series didn't open" : series()?.title))
 
   return (
     <Screen

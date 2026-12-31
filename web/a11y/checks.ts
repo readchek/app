@@ -4,7 +4,7 @@
 // on the checklist instead.
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import type { Browser, Page } from "playwright-core"
+import type { Browser, Page, Route } from "playwright-core"
 import { type Options, launch, open } from "./browser.ts"
 import { reading } from "./server.ts"
 
@@ -352,6 +352,44 @@ test.concurrent("a slow screen is announced by its own name", () =>
     await page.waitForTimeout(3500)
     expect(await heard()).toEqual(["Night Ferry · Chek", "Comics · Chek"])
   }))
+
+for (const [from, link, request, title] of [
+  ["/shared/chek.test/books/1", /^(Read|Continue)/, /publications\/1\/pages/, "Book didn't open"],
+  ["/shared/chek.test/libraries/1", /Night Ferry/, /\/series\/1$/, "Series didn't open"],
+  ["/shared/chek.test/series/2", /The Lighthouse/, /publications\/\d+$/, "Book didn't open"],
+  [`${site}/series?id=ferry`, /Crossing 2/, /\/content/, "Chapter didn't open"],
+] as const) {
+  test.concurrent(`a screen that fails is announced as such, from ${screens[from]}`, () =>
+    on(from, {}, async (page) => {
+      const heard = await listen(page, "Chek$")
+      await page.route(request, (route) => route.fulfill({ status: 404, json: {} }))
+      await page.getByRole("main").getByRole("link", { name: link }).first().click()
+      await page.getByRole("alert").first().waitFor()
+      await page.waitForTimeout(1500)
+      expect(await heard()).toEqual([`${title} · Chek`])
+    }))
+}
+
+for (const [path, name] of Object.entries(screens)) {
+  test.concurrent(`any one failed request leaves the screen up: ${name}`, () =>
+    on(path, {}, async (page) => {
+      const asked = new Set<string>()
+      page.on("request", (request) => {
+        if (request.url().startsWith("https://chek.test/")) asked.add(request.url())
+      })
+      await page.reload({ waitUntil: "networkidle" })
+      const broken: string[] = []
+      for (const url of asked) {
+        const fail = (route: Route) => route.fulfill({ status: 500, json: {} })
+        await page.route(url, fail)
+        await page.reload({ waitUntil: "networkidle" })
+        // What the router puts in place of a screen that threw.
+        if (await page.getByText("Show Error").count()) broken.push(url)
+        await page.unroute(url, fail)
+      }
+      expect(broken).toEqual([])
+    }))
+}
 
 test.concurrent("a screen named like the last one is announced at once", () =>
   on("/shared/chek.test/series/2", {}, async (page) => {
