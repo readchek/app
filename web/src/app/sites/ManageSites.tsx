@@ -1,9 +1,9 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
-import { useParams } from "@tanstack/solid-router"
+import { Link, useParams } from "@tanstack/solid-router"
 import { Spinner } from "../../components/icons.tsx"
 import { Badge } from "../../components/ui/badge.tsx"
-import { Button } from "../../components/ui/button.tsx"
+import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { announce, refocus } from "../../lib/announce.ts"
 import { type Account, host } from "../accounts.ts"
@@ -148,9 +148,20 @@ function SiteList(props: { account: Account }) {
               when={list().length > 0}
               fallback={
                 <p class="text-[15px] text-muted-foreground">
-                  {props.account.user.role === "admin"
-                    ? "No sites to add yet. Add an extension repository in the admin panel, and its sites show up here."
-                    : "No sites to add yet. Your server's admin adds the repositories they come from."}
+                  <Show
+                    when={props.account.user.role === "admin"}
+                    fallback="No sites to add yet. Your server's admin adds the repositories they come from."
+                  >
+                    No sites to add yet. Sites come from extension repositories.{" "}
+                    <Link
+                      to="/admin/extensions"
+                      search={{ server: props.account.server }}
+                      class={buttonVariants({ variant: "link", size: "inline" })}
+                    >
+                      Check your repositories
+                    </Link>{" "}
+                    in the admin panel, and their sites show up here.
+                  </Show>
                 </p>
               }
             >

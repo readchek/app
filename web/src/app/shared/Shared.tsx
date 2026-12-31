@@ -3,6 +3,7 @@ import { createResource } from "../../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
 import { AlertCircle, Books, ChevronRight } from "../../components/icons.tsx"
 import { Alert } from "../../components/ui/alert.tsx"
+import { buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { type Account, accountKey, accounts, host } from "../accounts.ts"
 import { Screen, row } from "../AppShell.tsx"
@@ -46,8 +47,20 @@ function ServerLibraries(props: { account: Account; showHost: boolean }) {
               when={libraries().length > 0}
               fallback={
                 <p class="mt-2 text-[15px] text-muted-foreground">
-                  No libraries yet. They show up here once the server's admin adds one and gives you
-                  access.
+                  <Show
+                    when={props.account.user.role === "admin"}
+                    fallback="No libraries yet. They show up here once the server's admin adds one and gives you access."
+                  >
+                    No libraries yet.{" "}
+                    <Link
+                      to="/admin/libraries/new"
+                      search={{ server: props.account.server }}
+                      class={buttonVariants({ variant: "link", size: "inline" })}
+                    >
+                      Add a library
+                    </Link>{" "}
+                    in the admin panel, and it shows up here.
+                  </Show>
                 </p>
               }
             >

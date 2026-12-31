@@ -96,6 +96,8 @@ fun BookReader(
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     loader.shouldInterceptRequest(request.url)
+                        // The app may use http:// on the local network; a book never may.
+                        ?: if (request.url.scheme == "http") WebResourceResponse(null, null, 403, "Forbidden", emptyMap(), null) else null
 
                 // Publication content never makes requests or navigates away. Book frames
                 // can load blob: and about: documents, which this also hears, and those stay.

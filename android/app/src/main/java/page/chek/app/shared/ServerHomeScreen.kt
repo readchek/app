@@ -1,5 +1,11 @@
 package page.chek.app.shared
 
+import page.chek.app.data.api.ChekError
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +63,7 @@ import page.chek.app.data.api.recentlyAdded
 import page.chek.app.data.servers.DemoMode
 import page.chek.app.data.servers.withSession
 import page.chek.app.nav.LocalRouter
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import page.chek.app.nav.Routes
 import page.chek.app.ui.components.ChekLargeTopBar
 import androidx.compose.foundation.layout.widthIn
@@ -147,7 +154,7 @@ class ServerHomeModel(private val app: AppContainer, private val accountId: Stri
 }
 
 /** What's on one server: where you are, what's new, and its libraries. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ServerHomeScreen(route: Routes.Server) {
     val app = LocalApp.current
@@ -159,6 +166,7 @@ fun ServerHomeScreen(route: Routes.Server) {
     var editing by remember { mutableStateOf<ServerEdit?>(null) }
     var menu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val uri = LocalUriHandler.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val downloadStates by app.downloads.states.collectAsStateWithLifecycle()
     // Re-read whenever a download finishes or is removed.
@@ -172,6 +180,24 @@ fun ServerHomeScreen(route: Routes.Server) {
     // Signing back in, or in as someone else, loads the home again.
     LaunchedEffect(route.accountId, signedIn, account?.userName) {
         if (signedIn) model.loadIfNeeded(account?.userName) else model.forget()
+    }
+
+    // On Android 17 a library at home can't be reached until you allow it,
+    // and one added before then has never asked.
+    val localNetwork = rememberLocalNetworkAccess()
+    val unreachable = (model.state as? LoadState.Failed)?.error ?: model.staleError
+    var networkRefused by remember { mutableStateOf(false) }
+    LaunchedEffect(unreachable) {
+        val host = account?.baseUrl?.toHttpUrlOrNull()?.host
+        val missing = unreachable is ChekError.Offline && host != null && localNetwork.isMissing(host)
+        // Asked once; after a no, the screen says where to change it.
+        if (missing && !networkRefused && localNetwork.ask()) model.load() else networkRefused = missing
+    }
+
+    // Back from Android's settings, where it may have been allowed.
+    LifecycleResumeEffect(networkRefused) {
+        if (networkRefused && localNetwork.isGranted) model.load()
+        onPauseOrDispose {}
     }
 
     Scaffold(
@@ -221,7 +247,7 @@ fun ServerHomeScreen(route: Routes.Server) {
                     PlaceholderShelf(featured = true)
                     PlaceholderShelf()
                 }
-                is LoadState.Failed -> ErrorState(state.error, onRetry = { model.load() }, modifier = modifier)
+                is LoadState.Failed -> if (networkRefused) LocalNetworkRefused(localNetwork::openSettings, modifier) else ErrorState(state.error, onRetry = { model.load() }, modifier = modifier)
                 is LoadState.Loaded -> ExpressiveRefreshBox(
                     isRefreshing = model.isRefreshing,
                     onRefresh = { model.load() },
@@ -230,7 +256,12 @@ fun ServerHomeScreen(route: Routes.Server) {
                     val content = state.value
                     val client = app.servers.client(account.id)
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.bottomOnly(24.dp)) {
-                        model.staleError?.let { error -> item("stale") { StaleNotice(error, Modifier.animateItem()) } }
+                        model.staleError?.let { error ->
+                            item("stale") {
+                                if (networkRefused) LocalNetworkRefused(localNetwork::openSettings, Modifier.animateItem().fillMaxWidth().height(240.dp))
+                                else StaleNotice(error, Modifier.animateItem())
+                            }
+                        }
                         if (content.continueReading.isNotEmpty()) {
                             item("continue") {
                                 PublicationShelf("Continue Reading", account.id, client, content.continueReading, content.serverProgress, style = ShelfStyle.Featured, onOpen = open)
@@ -251,12 +282,24 @@ fun ServerHomeScreen(route: Routes.Server) {
                         item("collections") { ShelfHeader("Collections", Modifier.startAlignedReadableWidth().padding(top = 20.dp, bottom = 8.dp)) }
                         if (content.libraries.isEmpty()) {
                             item("no-collections") {
-                                Text(
-                                    "No collections are shared with you yet. Ask the library's administrator for access.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
+                                Column(Modifier.startAlignedReadableWidth()) {
+                                    Text(
+                                        // Whoever runs the library is the one to add some, so telling
+                                        // them to ask themselves would be a dead end.
+                                        if (account.isAdmin) "This library is empty. Add a folder of books on its web page, and they appear here."
+                                        else "No collections are shared with you yet. Ask the library's administrator for access.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                    if (account.isAdmin) {
+                                        TextButton(
+                                            onClick = { runCatching { uri.openUri(account.baseUrl.trimEnd('/') + "/admin") } },
+                                            shapes = ButtonDefaults.shapes(),
+                                            modifier = Modifier.padding(horizontal = 4.dp),
+                                        ) { Text("Open Web Page") }
+                                    }
+                                }
                             }
                         }
                         itemsIndexed(content.libraries, key = { _, it -> "library-${it.id}" }) { index, library ->

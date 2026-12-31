@@ -21,6 +21,7 @@ import { Heading, adminSession } from "./AdminShell.tsx"
 import { FolderPicker } from "./FolderPicker.tsx"
 import { type NewLibrary, addLibrary } from "./api.ts"
 import { call, message } from "./util.ts"
+import { folderError } from "./words.ts"
 
 type Kind = "folder" | "komga" | "kavita"
 type KomgaSignIn = "key" | "password"
@@ -77,7 +78,9 @@ export function AddLibrary() {
         params: { libraryId: String(added.id) },
       })
     } catch (failure) {
-      setError(message(failure))
+      setError(
+        kind() === "folder" ? folderError(message(failure), path().trim()) : message(failure),
+      )
     } finally {
       setBusy(false)
     }

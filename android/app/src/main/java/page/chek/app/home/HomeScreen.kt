@@ -91,7 +91,6 @@ import page.chek.app.data.api.ChekApi
 import page.chek.app.data.api.ChekClient
 import page.chek.app.data.api.asChekError
 import page.chek.app.library.Book
-import page.chek.app.library.ImportFailureDialog
 import page.chek.app.library.Metrics
 import page.chek.app.library.PublicationCell
 import page.chek.app.library.library
@@ -291,7 +290,6 @@ fun HomeScreen() {
             }
         }
     }
-    ImportFailureDialog()
 }
 
 /** Books here and server publications by when you last read them. */

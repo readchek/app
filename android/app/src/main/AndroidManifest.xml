@@ -2,9 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Libraries on the same network as this device. Android 17 asks for it, and only once one is added. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- New chapters in followed series. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Home servers rarely have a certificate, so http:// is allowed here and LocalOnlyCleartext keeps it to the local network. -->
     <application
         android:name=".ChekApplication"
         android:allowBackup="true"
@@ -13,6 +16,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Chek">
         <activity
             android:name=".MainActivity"
@@ -33,6 +37,8 @@
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="application/vnd.comicbook+zip" />
                 <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="application/vnd.comicbook+tar" />
+                <data android:mimeType="application/x-cbt" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/markdown" />
             </intent-filter>

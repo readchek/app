@@ -17,7 +17,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as ChekApplication).container
         // After a rotation or process restore the launching intent comes back; its files were already taken.
-        if (savedInstanceState == null) handle(intent, container)
+        // So does one reopened from Recents, long after.
+        val reopened = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !reopened) handle(intent, container)
         setContent {
             CompositionLocalProvider(LocalApp provides container) {
                 AppRoot()

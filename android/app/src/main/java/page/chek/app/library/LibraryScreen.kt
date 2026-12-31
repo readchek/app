@@ -360,7 +360,6 @@ fun LibraryScreen() {
         )
     }
     details?.let { book -> BookDetailsSheet(book, positions[book.ref.storageKey]) { details = null } }
-    ImportFailureDialog()
 }
 
 /** The books matching the options, in their order. */

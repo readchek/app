@@ -14,14 +14,20 @@ struct BrowseView: View {
         NavigationStack(path: $router.browsePath) {
             Group {
                 if accounts.isEmpty {
-                    EmptyState(
-                        "[Add a library](chek-action://add) someone shares with you to read its books and comics here, or [open the sample library](chek-action://sample) to look around.",
-                        systemImage: "person.2",
-                        actions: [
-                            "add": { router.sheet = .addServer },
-                            "sample": { isOpeningSample = true },
-                        ]
-                    )
+                    ZStack {
+                        if isOpeningSample {
+                            OpeningSampleView()
+                        } else {
+                            EmptyState(
+                                "[Add a library](chek-action://add) someone shares with you to read its books and comics here, or [open the sample library](chek-action://sample) to look around.",
+                                systemImage: "person.2",
+                                actions: [
+                                    "add": { router.sheet = .addServer },
+                                    "sample": { isOpeningSample = true },
+                                ]
+                            )
+                        }
+                    }
                     .sampleLibraryOpener(isOpening: $isOpeningSample)
                 } else {
                     List {

@@ -50,7 +50,7 @@ final class ServerStore {
     /// Connects the demo server, as a temporary account.
     func startDemo() async throws(DisplayError) {
         if isDemo { return }
-        let session = try await signIn(at: DemoMode.baseURL, name: DemoMode.user, password: DemoMode.password)
+        let session = try await signIn(at: try await locate([DemoMode.baseURL]), name: DemoMode.user, password: DemoMode.password)
         let account = ServerAccount(
             id: DemoMode.accountID,
             kind: .chek,
@@ -172,9 +172,7 @@ final class ServerStore {
     /// `displayName` is what the server is called in Chek; when empty it
     /// starts as the server's host name.
     func connect(address: String, displayName: String = "", name: String, password: String) async throws(DisplayError) -> ServerAccount {
-        guard let baseURL = Self.baseURL(from: address) else {
-            throw DisplayError(title: String(localized: "Check the Address"), message: String(localized: "Enter the address you were given, such as books.example.com."))
-        }
+        let baseURL = try await locate(Self.addresses(from: address))
         if let existing = accounts().first(where: { $0.baseURL == baseURL && $0.userName.caseInsensitiveCompare(name) == .orderedSame }) {
             try await signIn(existing, as: name, password: password)
             return existing
@@ -205,10 +203,11 @@ final class ServerStore {
         if let other = otherAccount(on: account, named: name) {
             throw Self.alreadyAdded(as: name, in: other)
         }
-        let session = try await signIn(at: account.baseURL, name: name, password: password)
+        let baseURL = try await locate([account.baseURL])
+        let session = try await signIn(at: baseURL, name: name, password: password)
         // The server's own spelling, in case it matches names loosely.
         if let other = otherAccount(on: account, named: session.user.name) {
-            await ChekClient(baseURL: account.baseURL, token: session.token).signOut()
+            await ChekClient(baseURL: baseURL, token: session.token).signOut()
             throw Self.alreadyAdded(as: session.user.name, in: other)
         }
         // Taken before the new session replaces it, so it can be ended.
@@ -219,6 +218,11 @@ final class ServerStore {
             account.userID = session.user.id
             try? context.save()
             contentRatingsChanged(on: account.id)
+        }
+        // Where it answers now, if it has since moved to https://.
+        if account.baseURL != baseURL {
+            account.baseURL = baseURL
+            try? context.save()
         }
         keep(session, for: account)
         await previous?.signOut()
@@ -335,13 +339,15 @@ final class ServerStore {
 
     private func signIn(at baseURL: URL, name: String, password: String) async throws(DisplayError) -> ChekAPI.Session {
         do {
-            try await ChekClient.checkHealth(at: baseURL)
-        } catch {
-            throw DisplayError(title: String(localized: "Couldn't Find a Library"), message: String(localized: "Check the address and your internet connection."))
-        }
-        do {
             return try await ChekClient.signIn(at: baseURL, name: name, password: password, device: UIDevice.current.name)
         } catch .unauthorized {
+            // A server nobody has set up yet refuses every password.
+            if await ChekClient.needsSetup(at: baseURL) {
+                throw DisplayError(
+                    title: String(localized: "This Library Isn't Set Up Yet"),
+                    message: String(localized: "Open \(baseURL.appending(path: "admin").absoluteString) in a browser to make its first account, then sign in here.")
+                )
+            }
             throw DisplayError(title: String(localized: "Incorrect User Name or Password"))
         } catch .server(status: 429, _) {
             throw DisplayError(title: String(localized: "Too Many Attempts"), message: String(localized: "Wait a minute, then try again."))
@@ -350,23 +356,81 @@ final class ServerStore {
         }
     }
 
-    /// The server's base address from what someone typed: a scheme is added
-    /// when it's missing, and paths, queries and trailing slashes go.
-    static func baseURL(from address: String) -> URL? {
-        var text = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-        if !text.contains("://") {
-            // HTTPS unless the host is on this machine or the local
-            // network, where servers usually run without TLS.
-            let host = URLComponents(string: "https://" + text)?.host ?? ""
-            text = (isLocalNetwork(host) ? "http://" : "https://") + text
+    /// The first of `addresses` a library answers at, or why none does. An
+    /// address copied from a browser is often a page of the library's, so
+    /// when something else answers there, those above it are tried too.
+    func locate(_ addresses: [URL]) async throws(DisplayError) -> URL {
+        var failure: DisplayError?
+        var refusedCertificate: DisplayError?
+        for address in addresses {
+            var next: URL? = address
+            while let candidate = next {
+                do {
+                    return try await Self.checkHealth(at: candidate)
+                } catch {
+                    let reason = DisplayError(connectingTo: candidate, error)
+                    failure = failure ?? reason
+                    if case .offline(let cause) = error {
+                        // Says more than whatever http:// at the same address did.
+                        if cause.isCertificate { refusedCertificate = refusedCertificate ?? reason }
+                        next = nil
+                    } else {
+                        next = candidate.path().split(separator: "/").isEmpty ? nil : Self.serverRoot(of: candidate.deletingLastPathComponent())
+                    }
+                }
+            }
         }
-        guard var components = URLComponents(string: text),
+        throw refusedCertificate ?? failure
+            ?? DisplayError(title: String(localized: "Check the Address"), message: String(localized: "Enter the address you were given, such as books.example.com."))
+    }
+
+    /// Checks `address`, once more if iOS stopped the first try to ask about
+    /// the local network: that try fails while the question is still up.
+    private static func checkHealth(at address: URL) async throws(ChekError) -> URL {
+        do {
+            return try await ChekClient.checkHealth(at: address)
+        } catch .offline(let reason) where reason.code == .notConnectedToInternet {
+            // Any name can lead home, so this isn't only for ones that look
+            // local. An alert from iOS makes the app inactive until it's answered.
+            try? await Task.sleep(for: .milliseconds(500))
+            while UIApplication.shared.applicationState == .inactive, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            return try await ChekClient.checkHealth(at: address)
+        }
+    }
+
+    /// The address to try first for what someone typed.
+    static func baseURL(from address: String) -> URL? {
+        addresses(from: address).first
+    }
+
+    /// The addresses to try for what someone typed, best first; none when it
+    /// isn't an address. Without a scheme it's HTTPS, except on this machine
+    /// or the local network, where servers usually run without TLS: there
+    /// HTTP comes first and HTTPS second.
+    static func addresses(from address: String) -> [URL] {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+        if text.contains("://") {
+            return [URL(string: text, encodingInvalidCharacters: false).flatMap(serverRoot(of:))].compactMap(\.self)
+        }
+        let isLocal = isLocalNetwork(URLComponents(string: "https://" + text)?.host ?? "")
+        return (isLocal ? ["http://", "https://"] : ["https://"])
+            .compactMap { URL(string: $0 + text, encodingInvalidCharacters: false).flatMap(serverRoot(of:)) }
+    }
+
+    /// The server's own address, from any address on it: queries, trailing
+    /// slashes and the admin page's path go, since an address is often
+    /// copied from the browser.
+    nonisolated static func serverRoot(of url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
               let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
               let host = components.host, !host.isEmpty
         else { return nil }
         components.scheme = scheme
-        components.path = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        let path = components.percentEncodedPath.split(separator: "/").prefix { $0 != "admin" }
+        components.percentEncodedPath = path.map { "/" + $0 }.joined()
         components.query = nil
         components.fragment = nil
         return components.url
@@ -375,10 +439,19 @@ final class ServerStore {
 
 /// Whether `host` is this machine or a private network address, judged
 /// from the whole host rather than its prefix, so `localhost.example.com`
-/// doesn't count.
+/// doesn't count. It has to match what iOS allows plain HTTP to, which
+/// leaves out Tailscale's 100.64.0.0/10 and names ending in `.lan`.
 nonisolated func isLocalNetwork(_ host: String) -> Bool {
-    let host = host.lowercased()
+    let host = host.lowercased().trimmingCharacters(in: ["[", "]"])
     if host == "localhost" || host == "::1" || host.hasSuffix(".local") {
+        return true
+    }
+    if host.contains(":") {
+        // IPv6: unique local (fc00::/7) and link-local (fe80::/10).
+        return host.prefixMatch(of: /f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:/) != nil
+    }
+    // A name with no dots, such as "nas", is one the home network gave it.
+    if !host.contains("."), host.contains(where: { !$0.isNumber }) {
         return true
     }
     let parts = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
@@ -386,6 +459,7 @@ nonisolated func isLocalNetwork(_ host: String) -> Bool {
     switch (parts[0], parts[1]) {
     case (127, _), (10, _), (192, 168): return true
     case (172, 16...31): return true
+    case (169, 254): return true
     default: return false
     }
 }

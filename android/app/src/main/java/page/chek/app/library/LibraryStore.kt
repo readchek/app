@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 import page.chek.app.AppContainer
 import page.chek.app.data.api.ChekJson
 import page.chek.app.data.api.Locator
-import page.chek.app.incomingFiles
 import page.chek.app.reader.ProgressStore
 import page.chek.app.reader.SavedPosition
 import page.chek.app.reader.progress
@@ -61,18 +60,6 @@ class LibraryStore(private val app: AppContainer) {
     )
     val options: StateFlow<LibraryOptions> = _options.asStateFlow()
 
-    init {
-        // Files shared to Chek from other apps arrive here whatever screen is up.
-        scope.launch {
-            app.incomingFiles.collect { uris ->
-                if (uris.isNotEmpty()) {
-                    app.incomingFiles.value = emptyList()
-                    importBooks(uris)
-                }
-            }
-        }
-    }
-
     fun setOptions(change: (LibraryOptions) -> LibraryOptions) {
         val new = change(_options.value)
         _options.value = new
@@ -89,6 +76,8 @@ class LibraryStore(private val app: AppContainer) {
                 try {
                     val book = withContext(Dispatchers.IO) { BookImporter.import(context, uri, root) }
                     writeLock.withLock { save(_books.value + book) }
+                    // A new book the filter hides would look like nothing was added.
+                    if (!_options.value.filter.showsNew(book)) setOptions { it.copy(filter = LibraryFilter.All) }
                 } catch (e: ImportException) {
                     _failures.update { it + ImportFailure(fileNameOf(uri), e.title, e.recovery) }
                 } finally {

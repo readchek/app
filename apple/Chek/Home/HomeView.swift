@@ -27,7 +27,7 @@ struct HomeView: View {
 private struct HomeContent: View {
     @Query(filter: #Predicate<Book> { $0.lastOpenedAt != nil && $0.finishedAt == nil }, sort: \Book.recentAt, order: .reverse)
     private var startedBooks: [Book]
-    @Query(filter: #Predicate<Book> { $0.lastOpenedAt == nil }, sort: \Book.addedAt, order: .reverse)
+    @Query(filter: #Predicate<Book> { $0.lastOpenedAt == nil && $0.finishedAt == nil }, sort: \Book.addedAt, order: .reverse)
     private var newBooks: [Book]
     @Query(filter: #Predicate<RemoteReadingState> { $0.lastOpenedAt != nil }, sort: \RemoteReadingState.updatedAt, order: .reverse)
     private var remoteStates: [RemoteReadingState]
@@ -35,17 +35,28 @@ private struct HomeContent: View {
     private var sourceStates: [SourceReadingState]
     @Query(sort: \ServerAccount.sortIndex) private var accounts: [ServerAccount]
     @Query private var follows: [FollowedSeries]
+    /// One book at most, only to know whether there are any.
+    @Query(HomeContent.oneBook) private var anyBook: [Book]
     @Environment(ServerStore.self) private var servers
     @Environment(ServerSync.self) private var sync
     @Environment(FollowStore.self) private var followStore
     @State private var model = HomeServersModel()
+
+    private static var oneBook: FetchDescriptor<Book> {
+        var descriptor = FetchDescriptor<Book>()
+        descriptor.fetchLimit = 1
+        return descriptor
+    }
 
     var body: some View {
         let continueReading = continueReadingItems()
         let signedOut = accounts.filter { servers.state(of: $0.id) == .signedOut }
         let hasShelves = !continueReading.isEmpty || !newBooks.isEmpty || !model.newOnServers.isEmpty || !model.sites.isEmpty || !follows.isEmpty
         Group {
-            if !hasShelves, accounts.isEmpty {
+            if !hasShelves, accounts.isEmpty, !anyBook.isEmpty {
+                // Finished books still count as a library, so no welcome.
+                CaughtUpView()
+            } else if !hasShelves, accounts.isEmpty {
                 HomeStartView()
             } else if !hasShelves, !signedOut.isEmpty {
                 // Everything here came from servers you're signed out of, so
@@ -382,6 +393,20 @@ private struct SignedOutHomeView: View {
             "shared": { router.tab = .browse },
             "add": { router.addBooks() },
         ]
+    }
+}
+
+/// Home when you've finished every book on the device and have no shared
+/// libraries.
+private struct CaughtUpView: View {
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        EmptyState(
+            "You've finished every book in your library. [Add more](chek-action://add) from Files.",
+            systemImage: "checkmark.circle",
+            actions: ["add": { router.addBooks() }]
+        )
     }
 }
 

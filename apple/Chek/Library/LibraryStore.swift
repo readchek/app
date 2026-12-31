@@ -15,28 +15,91 @@ final class LibraryStore {
 
     /// Imports that haven't finished, oldest first.
     private(set) var imports: [Import] = []
-    /// Files that couldn't be added since the last time they were shown.
-    var failures: [ImportFailure] = []
+    /// Files that couldn't be added and haven't been shown yet.
+    private(set) var failures: [ImportFailure] = []
+    /// The failures the alert shows. A copy, since an alert keeps the text
+    /// it opened with: files that fail while it's up get their own turn.
+    private(set) var shownFailures: [ImportFailure] = []
 
-    /// Whether ``failures`` are being shown. Dismissing them clears them.
+    /// Whether ``shownFailures`` are being shown. Dismissing them clears them.
     var isShowingFailures: Bool {
-        get { !failures.isEmpty }
-        set { if !newValue { failures = [] } }
+        get { !shownFailures.isEmpty }
+        set {
+            guard !newValue, !shownFailures.isEmpty else { return }
+            shownFailures = []
+            // The alert has to be gone before it can open again.
+            showFailures(after: .milliseconds(600))
+        }
     }
 
-    /// ``failures`` as one message.
-    var failureSummary: String {
-        failures.map { failure in
-            [failure.fileName, failure.error.title, failure.error.message].compactMap(\.self).joined(separator: "\n")
+    /// ``shownFailures`` as one message.
+    var failureSummary: String { Self.summary(of: shownFailures) }
+
+    /// Every file that couldn't be added, under the reason they share, so a
+    /// folder of one unsupported kind doesn't say so once per file.
+    static func summary(of failures: [ImportFailure]) -> String {
+        var reasons: [DisplayError] = []
+        for failure in failures where !reasons.contains(failure.error) {
+            reasons.append(failure.error)
+        }
+        return reasons.map { reason in
+            let files = failures.filter { $0.error == reason }.map(\.fileName)
+            let why = [reason.title, reason.message].compactMap(\.self)
+            return (files.count == 1 ? files + why : why + [""] + files.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+                .joined(separator: "\n")
         }
         .joined(separator: "\n\n")
+    }
+
+    /// The kinds of book added since the library last made sure they show.
+    private(set) var newKinds: Set<PublicationKind> = []
+
+    /// The library shows every new book, so its filter is yours again.
+    func newBooksAreShown() {
+        newKinds = []
     }
 
     private let context: ModelContext
     @ObservationIgnored private var hasCarriedOver = false
 
-    init(context: ModelContext) {
+    @ObservationIgnored private var showing: Task<Void, Never>?
+    private let patience: Duration
+    private let importBook: @Sendable (URL) async throws -> ImportedBook
+
+    /// `patience` is how long failures wait for the next import to finish,
+    /// so a file stalled in iCloud doesn't hold back the rest.
+    init(
+        context: ModelContext,
+        patience: Duration = .seconds(3),
+        importBook: @escaping @Sendable (URL) async throws -> ImportedBook = { try await BookImporter.importBook(from: $0) }
+    ) {
         self.context = context
+        self.patience = patience
+        self.importBook = importBook
+    }
+
+    /// Reports a file that couldn't be added. It's shown with any others
+    /// once the imports are done, or once none has finished for a while.
+    func report(_ failure: ImportFailure) {
+        failures.append(failure)
+        showFailures(after: imports.isEmpty ? .zero : patience)
+    }
+
+    private func finish(_ job: Import) {
+        imports.removeAll { $0.id == job.id }
+        showFailures(after: imports.isEmpty ? .zero : patience)
+    }
+
+    /// Shows the waiting failures after `delay`, counted afresh each time.
+    private func showFailures(after delay: Duration) {
+        showing?.cancel()
+        guard !failures.isEmpty else { return }
+        showing = Task {
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, shownFailures.isEmpty else { return }
+            shownFailures = failures
+            failures = []
+        }
     }
 
     /// Copies each file into the library. Files that can't be read are
@@ -46,13 +109,14 @@ final class LibraryStore {
             let job = Import(fileName: url.lastPathComponent)
             imports.append(job)
             Task {
-                defer { imports.removeAll { $0.id == job.id } }
+                defer { finish(job) }
                 do {
-                    let imported = try await BookImporter.importBook(from: url)
+                    let imported = try await importBook(url)
                     context.insert(Book(imported))
                     save()
+                    newKinds.insert(imported.kind)
                 } catch {
-                    failures.append(ImportFailure(fileName: job.fileName, error: DisplayError(error)))
+                    report(ImportFailure(fileName: job.fileName, error: DisplayError(importing: error)))
                 }
             }
         }
@@ -71,7 +135,7 @@ final class LibraryStore {
         imports.append(contentsOf: jobs)
         // One at a time, so a large library doesn't open every book at once.
         for (entry, job) in zip(entries, jobs) {
-            defer { imports.removeAll { $0.id == job.id } }
+            defer { finish(job) }
             let imported: ImportedBook
             do {
                 imported = try await BookImporter.importBook(
@@ -81,7 +145,7 @@ final class LibraryStore {
                 )
             } catch {
                 // Said once, like a failed import, rather than vanishing.
-                failures.append(ImportFailure(fileName: entry.fileName, error: DisplayError(error)))
+                report(ImportFailure(fileName: entry.fileName, error: DisplayError(importing: error)))
                 continue
             }
             let book = Book(imported, at: entry.lastReadAt ?? .now)

@@ -21,7 +21,7 @@
 </p>
 
 This repository holds the native Chek apps for iPhone, iPad and Android,
-and Chek on the web. Chek 2.2 is live on the App Store.
+and Chek on the web.
 
 ## What the app does
 
@@ -164,7 +164,7 @@ android/            The Android app
   app/src/main/java/page/chek/app/   Sources, one package per area
   app/src/main/assets/reader/        Chek Reader for the web, run in a WebView
 web/                Chek on the web, at app.chek.page
-docs/               Architecture notes
+docs/               Architecture, design, wording and decision records
 .github/workflows/  CI
 ```
 
