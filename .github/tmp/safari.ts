@@ -30,17 +30,17 @@ const ask = async (path: string, body?: unknown, method = "POST") => {
   return value
 }
 const s = await ask("", { capabilities: { alwaysMatch: { browserName: "safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceUDID": process.env.UDID } } })
-console.log("Safari", JSON.stringify(s.capabilities))
-const go = async (what: string, x: string, search: string) => {
-  extra = x; hits = []
-  await ask(`/${s.sessionId}/url`, { url: `${origin}/${search}` })
-  await Bun.sleep(5000)
-  console.log(what, await ask(`/${s.sessionId}/execute/sync`, { script: "return JSON.stringify(window.heard)", args: [] }), hits.join(" "))
+console.log("Safari", s.capabilities.browserVersion)
+const base = `/${s.sessionId}`
+const js = (script: string) => ask(`${base}/execute/sync`, { script, args: [] })
+await ask(`${base}/url`, { url: "https://demo.chek.page/" })
+await Bun.sleep(8000)
+await js(`document.querySelector('a[href="/read/demo.chek.page/54"]').click()`)
+await Bun.sleep(12000)
+console.log("address, live https site", await js("return location.href + ' frames ' + document.querySelectorAll('iframe').length"))
+for (const el of await ask(`${base}/elements`, { using: "css selector", value: "iframe" })) {
+  await ask(`${base}/frame`, { id: el })
+  console.log("address, frame", await js("return JSON.stringify([document.body.innerText.slice(0,80), !!window.chekReader])"))
+  await ask(`${base}/frame/parent`, {})
 }
-await go("self only              ", "", "?a")
-await go("address, same URL (304)", " " + origin, "?a")
-await go("address, new URL       ", " " + origin, "?b")
-await go("other address          ", " https://other.example", "?c")
-await ask(`/${s.sessionId}`, undefined, "DELETE")
-driver.kill()
 process.exit(0)

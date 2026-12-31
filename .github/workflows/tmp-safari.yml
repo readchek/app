@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ios: ["26-2", "26-4", "26-5"]
+        ios: ["26-2", "26-4"]
     runs-on: macos-26
     timeout-minutes: 15
     steps:
