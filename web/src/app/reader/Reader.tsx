@@ -24,6 +24,7 @@ import { loadFile } from "../files.ts"
 import { publicationTitle, seriesTitle } from "../titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
 import { loadImage } from "../images.ts"
+import { mainId } from "../ScreenFocus.tsx"
 import { type ComicBook, ComicReader, type SeriesEntry, serverPages } from "./ComicReader.tsx"
 import {
   type Neighbor,
@@ -78,7 +79,11 @@ export function Reader() {
     })
 
   return (
-    <div class="fixed inset-0 bg-background text-foreground">
+    <main
+      id={mainId}
+      tabindex={-1}
+      class="fixed inset-0 bg-background text-foreground outline-none"
+    >
       <Switch>
         <Match when={!account() || account()?.expired}>
           <Message text="Sign in to this book's server to read it." />
@@ -121,7 +126,7 @@ export function Reader() {
           </p>
         </Match>
       </Switch>
-    </div>
+    </main>
   )
 }
 

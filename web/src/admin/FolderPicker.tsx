@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createSignal } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createSignal, on } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { AlertCircle, ArrowUp, ChevronRight, Folder } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
@@ -11,13 +11,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog.tsx"
+import { refocus } from "../lib/announce.ts"
 import { Skeleton } from "../components/ui/skeleton.tsx"
 import { adminSession } from "./AdminShell.tsx"
 import { folders } from "./api.ts"
 import { call, message } from "./util.ts"
 
 const row =
-  "flex w-full items-center gap-3 py-3 text-start transition-colors hover:text-link focus-visible:text-link focus-visible:outline-none [&>svg]:size-[18px] [&>svg]:shrink-0"
+  "flex w-full items-center gap-3 py-3 text-start transition-colors hover:text-link [&>svg]:size-[18px] [&>svg]:shrink-0"
 
 /** Browses the server's folders, so a folder library's path is picked rather than typed. */
 export function FolderPicker(props: {
@@ -41,6 +42,17 @@ export function FolderPicker(props: {
     },
   )
 
+  // Opening a folder replaces the row that was pressed, so the keyboard goes
+  // to the new list instead of back to the top of the dialog.
+  let list: HTMLUListElement | undefined
+  createEffect(
+    on(
+      () => listing.latest?.path,
+      () => refocus(() => list),
+      { defer: true },
+    ),
+  )
+
   const close = (open: boolean) => {
     if (!open) setPath(undefined)
     props.onOpenChange(open)
@@ -57,7 +69,11 @@ export function FolderPicker(props: {
           </DialogDescription>
         </DialogHeader>
         <div class="grid gap-3">
-          <p class="truncate rounded-xl bg-muted px-3.5 py-2.5 font-mono text-[13px]" dir="ltr">
+          <p
+            class="truncate rounded-xl bg-muted px-3.5 py-2.5 font-mono text-[13px]"
+            dir="ltr"
+            role="status"
+          >
             {(listing.error ? path() : listing.latest?.path) ?? path() ?? props.start ?? "/"}
           </p>
           <Switch>
@@ -70,6 +86,9 @@ export function FolderPicker(props: {
             <Match when={listing.latest}>
               {(current) => (
                 <ul
+                  ref={(node) => (list = node)}
+                  tabindex={-1}
+                  aria-label="Folders"
                   class="max-h-[45dvh] divide-y overflow-y-auto border-y"
                   aria-busy={listing.loading}
                 >

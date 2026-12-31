@@ -6,6 +6,7 @@ import { Button } from "../components/ui/button.tsx"
 import { cn } from "../lib/cn.ts"
 import { accounts } from "./accounts.ts"
 import { SearchButton, SearchPalette } from "./SearchPalette.tsx"
+import { SkipLink, mainId } from "./ScreenFocus.tsx"
 import { Welcome } from "./SignIn.tsx"
 import { useTitle } from "./title.ts"
 
@@ -25,6 +26,7 @@ const places = [
 export function AppShell() {
   return (
     <Show when={accounts().length > 0} fallback={<Welcome />}>
+      <SkipLink />
       <div class="min-h-dvh md:grid md:grid-cols-[4.5rem_1fr] lg:grid-cols-[15rem_1fr]">
         <aside class="sticky top-0 hidden h-dvh flex-col border-e bg-card/40 px-3 pt-8 pb-6 md:flex lg:px-4">
           <Link
@@ -92,7 +94,7 @@ export function AppShell() {
  * as a website's does, lighting up a little wider than the list's lines.
  */
 export const row =
-  "flex items-center gap-3.5 rounded-lg transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none lg:-mx-3 lg:px-3"
+  "flex items-center gap-3.5 rounded-lg transition-colors hover:bg-muted lg:-mx-3 lg:px-3"
 
 /** A screen above this one, for the way back to it. */
 export type Crumb = { label: string; to: NavigateOptions }
@@ -132,10 +134,7 @@ export function Breadcrumbs(props: { trail: Crumb[] }) {
                     <Show when={index() > 0}>
                       <ChevronRight />
                     </Show>
-                    <Link
-                      {...crumb.to}
-                      class="rounded-sm transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
-                    >
+                    <Link {...crumb.to} class="rounded-sm transition-colors hover:text-foreground">
                       {crumb.label}
                     </Link>
                   </li>
@@ -168,8 +167,10 @@ export function Screen(props: {
   useTitle(() => props.title)
   return (
     <main
+      id={mainId}
+      tabindex={-1}
       class={cn(
-        "mx-auto w-full px-5 pt-8 pb-16 sm:px-8 lg:pt-10",
+        "mx-auto outline-none w-full px-5 pt-8 pb-16 sm:px-8 lg:pt-10",
         props.narrow ? "max-w-2xl" : props.detail ? "max-w-2xl lg:max-w-5xl" : "max-w-7xl",
       )}
     >

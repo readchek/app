@@ -20,6 +20,7 @@ import type { CommentSource } from "./Comments.tsx"
 import type { Neighbor, Neighbors, Positions } from "./shared.tsx"
 import { type ComicBook, ComicReader, type SeriesEntry, serverPages } from "./ComicReader.tsx"
 import { loadImage } from "../images.ts"
+import { mainId } from "../ScreenFocus.tsx"
 import { Message, laterFormat, openBook } from "./Reader.tsx"
 
 // A chapter's content asked for ahead of opening it, while the last pages
@@ -127,7 +128,11 @@ export function SiteReader() {
   )
 
   return (
-    <div class="fixed inset-0 bg-background text-foreground">
+    <main
+      id={mainId}
+      tabindex={-1}
+      class="fixed inset-0 bg-background text-foreground outline-none"
+    >
       <Switch>
         <Match when={!account() || account()?.expired}>
           <Message text="Sign in to this site's server to read it." />
@@ -195,7 +200,7 @@ export function SiteReader() {
           </p>
         </Match>
       </Switch>
-    </div>
+    </main>
   )
 }
 

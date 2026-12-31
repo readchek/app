@@ -49,7 +49,7 @@ const RadioGroupItem = <T extends ValidComponent = "div">(
       {...others}
     >
       <RadioGroupPrimitive.ItemInput class="peer" />
-      <RadioGroupPrimitive.ItemControl class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-input transition-colors group-data-[checked]:border-link group-data-[checked]:bg-link group-data-[disabled]:opacity-60 peer-focus-visible:ring-3 peer-focus-visible:ring-ring/35">
+      <RadioGroupPrimitive.ItemControl class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-control transition-colors group-data-[checked]:border-link group-data-[checked]:bg-link group-data-[disabled]:opacity-60 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring">
         <RadioGroupPrimitive.ItemIndicator class="size-2 rounded-full bg-background" />
       </RadioGroupPrimitive.ItemControl>
       <span class="grid min-w-0 flex-1 gap-0.5">{local.children}</span>

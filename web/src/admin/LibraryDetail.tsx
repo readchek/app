@@ -104,7 +104,7 @@ export function LibraryDetail() {
             <div class="grid gap-10">
               <Section title="Scan">
                 <div class="flex flex-wrap items-center justify-between gap-4">
-                  <div class="grid gap-1">
+                  <div class="grid gap-1" role="status">
                     <ScanStatus library={current()} />
                     <Show when={current().scan.status === "scanning"}>
                       <span class="text-[15px] text-muted-foreground">
@@ -182,7 +182,10 @@ export function LibraryDetail() {
 
               <Show when={status()}>
                 {(shownStatus) => (
-                  <Alert variant={shownStatus().ok ? "success" : "destructive"} role="status">
+                  <Alert
+                    variant={shownStatus().ok ? "success" : "destructive"}
+                    role={shownStatus().ok ? "status" : "alert"}
+                  >
                     {shownStatus().ok ? <CheckCircle /> : <AlertCircle />}
                     <p>{shownStatus().text}</p>
                   </Alert>

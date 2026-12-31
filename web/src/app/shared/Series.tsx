@@ -17,6 +17,7 @@ import {
 } from "../client.ts"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
+import { Loading } from "../Shelf.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, titleFromFileName } from "../titles.ts"
 import { readableLibraries } from "./data.ts"
@@ -256,16 +257,19 @@ export function Detail(props: {
 /** A `Detail` the shape of one that's loading. */
 export function DetailPlaceholder() {
   return (
-    <div
-      class="grid grid-cols-[8rem_minmax(0,1fr)] items-end gap-x-5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-7 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-x-10"
-      aria-hidden="true"
-    >
-      <Skeleton class="aspect-[2/3] w-full rounded-md" />
-      <div class="grid gap-3 pb-1 lg:pt-1">
-        <Skeleton class="h-8 w-48" />
-        <Skeleton class="h-4 w-20" />
+    <>
+      <Loading />
+      <div
+        class="grid grid-cols-[8rem_minmax(0,1fr)] items-end gap-x-5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-7 lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-x-10"
+        aria-hidden="true"
+      >
+        <Skeleton class="aspect-[2/3] w-full rounded-md" />
+        <div class="grid gap-3 pb-1 lg:pt-1">
+          <Skeleton class="h-8 w-48" />
+          <Skeleton class="h-4 w-20" />
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 

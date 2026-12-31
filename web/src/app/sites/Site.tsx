@@ -7,7 +7,7 @@ import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
-import { CoverGrid, GridItem, GridPlaceholder } from "../Shelf.tsx"
+import { CoverGrid, GridItem, GridPlaceholder, matchCount } from "../Shelf.tsx"
 import { Failure } from "../shared/Library.tsx"
 import { routeAccount } from "../shared/data.ts"
 import { siteInfo, siteSeriesPage } from "./data.ts"
@@ -104,13 +104,16 @@ export function Site() {
                 <GridPlaceholder />
               </Match>
               <Match when={series.items().length === 0}>
-                <p class="text-[15px] text-muted-foreground">
+                <p role="status" class="text-[15px] text-muted-foreground">
                   {query()
                     ? `Nothing on ${name()} matches “${query()}”.`
                     : `${name()} has nothing to show yet. Search it for a series.`}
                 </p>
               </Match>
               <Match when={true}>
+                <p class="sr-only" role="status">
+                  {query() && series.state() !== "loading" ? matchCount(series.items().length) : ""}
+                </p>
                 <CoverGrid>
                   <For each={series.items()}>
                     {(item) => (

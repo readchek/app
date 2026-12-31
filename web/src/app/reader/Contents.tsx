@@ -205,7 +205,7 @@ function TocButton(props: {
     <button
       type="button"
       class={cn(
-        "w-full rounded-lg px-2 py-2.5 text-start text-[15px] transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none",
+        "w-full rounded-lg px-2 py-2.5 text-start text-[15px] transition-colors hover:bg-muted",
         props.current === props.item && "font-semibold text-link",
       )}
       aria-current={props.current === props.item ? "location" : undefined}

@@ -277,10 +277,10 @@ function RepositoryRow(props: {
             <Show when={busy()}>
               <Spinner />
             </Show>
-            Check now
+            Check now<span class="sr-only">, {props.repository.name ?? host()}</span>
           </Button>
           <Button variant="ghost" size="sm" class="text-destructive" onClick={props.onRemove}>
-            Remove
+            Remove<span class="sr-only"> {props.repository.name ?? host()}</span>
           </Button>
         </div>
       </div>

@@ -5,6 +5,7 @@ import { Spinner } from "../../components/icons.tsx"
 import { Badge } from "../../components/ui/badge.tsx"
 import { Button } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
+import { announce, refocus } from "../../lib/announce.ts"
 import { type Account, host } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { Failure } from "../shared/Library.tsx"
@@ -32,6 +33,8 @@ type Row = {
   /** Why the site can't be added or updated until the server is, if that's so. */
   needsServer: string | null
 }
+
+const rowId = (row: Row) => `site-${row.repositoryId}-${row.id}`
 
 const needsChek = (release: string | undefined) =>
   release ? `needs Chek ${release} or newer` : "needs a newer Chek"
@@ -110,16 +113,21 @@ function SiteList(props: { account: Account }) {
   const [working, setWorking] = createSignal<string>()
   const [error, setError] = createSignal<unknown>()
 
-  const act = async (row: Row, action: () => Promise<unknown>) => {
+  const act = async (row: Row, done: string, action: () => Promise<unknown>) => {
     setWorking(`${row.repositoryId}/${row.id}`)
     setError(undefined)
     try {
       await action()
       await refetch()
+      announce(`${row.name} ${done}.`)
     } catch (failure) {
       setError(failure)
     } finally {
       setWorking(undefined)
+      // The button pressed gave way to another, which takes its place.
+      refocus(() =>
+        document.getElementById(rowId(row))?.querySelector<HTMLElement>("button:not(:disabled)"),
+      )
     }
   }
 
@@ -153,7 +161,7 @@ function SiteList(props: { account: Account }) {
                     const update = () =>
                       row.supported && row.installed !== null && row.installed !== row.version
                     return (
-                      <li class="flex items-center gap-4 py-4">
+                      <li id={rowId(row)} class="flex items-center gap-4 py-4">
                         <div class="min-w-0 flex-1">
                           <p class="flex items-center gap-2 text-[17px]">
                             <span class="truncate">{row.name}</span>
@@ -181,7 +189,7 @@ function SiteList(props: { account: Account }) {
                           <Switch>
                             <Match when={!row.installed && !row.supported}>
                               <Button size="sm" disabled>
-                                Add
+                                Add<span class="sr-only"> {row.name}</span>
                               </Button>
                             </Match>
                             <Match when={!row.installed}>
@@ -189,12 +197,12 @@ function SiteList(props: { account: Account }) {
                                 size="sm"
                                 disabled={working() !== undefined}
                                 onClick={() =>
-                                  void act(row, () =>
+                                  void act(row, row.installed ? "updated" : "added", () =>
                                     installExtension(props.account, row.id, row.repositoryId),
                                   )
                                 }
                               >
-                                Add
+                                Add<span class="sr-only"> {row.name}</span>
                               </Button>
                             </Match>
                             <Match when={true}>
@@ -203,12 +211,13 @@ function SiteList(props: { account: Account }) {
                                   size="sm"
                                   disabled={working() !== undefined}
                                   onClick={() =>
-                                    void act(row, () =>
+                                    void act(row, row.installed ? "updated" : "added", () =>
                                       installExtension(props.account, row.id, row.repositoryId),
                                     )
                                   }
                                 >
                                   Update to {row.version}
+                                  <span class="sr-only">, {row.name}</span>
                                 </Button>
                               </Show>
                               <Button
@@ -216,10 +225,12 @@ function SiteList(props: { account: Account }) {
                                 variant="outline"
                                 disabled={working() !== undefined}
                                 onClick={() =>
-                                  void act(row, () => uninstallExtension(props.account, row.id))
+                                  void act(row, "removed", () =>
+                                    uninstallExtension(props.account, row.id),
+                                  )
                                 }
                               >
-                                Remove
+                                Remove<span class="sr-only"> {row.name}</span>
                               </Button>
                             </Match>
                           </Switch>

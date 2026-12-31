@@ -12,6 +12,7 @@ import {
   onCleanup,
 } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
+import { refocus } from "../../lib/announce.ts"
 import { cn } from "../../lib/cn.ts"
 import { ArrowUpRight, Bubble, Close, Ellipsis } from "../../components/icons.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
@@ -283,8 +284,12 @@ export function CommentsPanel(props: { comments: Comments }) {
         class="max-sm:max-h-[60dvh]"
         // Reading on doesn't close it; only its close button and Escape do.
         onInteractOutside={(event) => event.preventDefault()}
-        // The page keeps the keyboard: opening the panel doesn't take it.
-        onOpenAutoFocus={(event) => event.preventDefault()}
+        // Opened with a click or a tap, the page keeps the keyboard. Opened
+        // with the keyboard, the panel takes it, since it's a long way to
+        // Tab to and nothing else would say it's there.
+        onOpenAutoFocus={(event) => {
+          if (!document.activeElement?.matches(":focus-visible")) event.preventDefault()
+        }}
         // Escape closes only the panel. Marking it handled keeps the reader
         // from also taking it as "leave the chapter".
         onEscapeKeyDown={(event) => {
@@ -483,9 +488,10 @@ function Row(props: { comment: Comment; source: CommentSource; extra?: JSX.Eleme
             variant="link"
             size="sm"
             class="h-auto px-0 text-[13px] font-semibold"
+            ref={(node: HTMLElement) => refocus(() => node)}
             onClick={() => hideCommenter(props.source.extensionId, name(), false)}
           >
-            Show
+            Show<span class="sr-only"> comments from {name()}</span>
           </Button>
           <Show when={props.extra}>
             <span class="basis-full">{props.extra}</span>
@@ -521,7 +527,11 @@ function Row(props: { comment: Comment; source: CommentSource; extra?: JSX.Eleme
           </Show>
           <div class="mt-1.5 flex items-center gap-4 text-[13px] text-muted-foreground">
             <Show when={props.comment.score !== null}>
-              <span aria-label={`${props.comment.score} upvotes`}>▲ {props.comment.score}</span>
+              <span>
+                <span aria-hidden="true">▲ </span>
+                {props.comment.score}
+                <span class="sr-only"> upvotes</span>
+              </span>
             </Show>
             {props.extra}
           </div>
@@ -534,7 +544,11 @@ function Row(props: { comment: Comment; source: CommentSource; extra?: JSX.Eleme
 /** The comment's text, with its spoilers covered until asked for. */
 function Body(props: { comment: Comment }) {
   const [revealed, setRevealed] = createSignal(false)
-  const reveal = () => setRevealed(true)
+  let text: HTMLParagraphElement | undefined
+  const reveal = () => {
+    setRevealed(true)
+    refocus(() => text)
+  }
   return (
     <Show
       when={!props.comment.spoiler || revealed()}
@@ -548,7 +562,11 @@ function Body(props: { comment: Comment }) {
         </button>
       }
     >
-      <p class="mt-1 text-[15px] leading-[1.45] break-words whitespace-pre-line">
+      <p
+        ref={(node) => (text = node)}
+        tabindex={-1}
+        class="mt-1 text-[15px] leading-[1.45] break-words whitespace-pre-line outline-none"
+      >
         <Show when={props.comment.replyTo}>
           {(to) => <span class="text-muted-foreground">@{to()} </span>}
         </Show>
@@ -681,7 +699,11 @@ function CommentImage(props: { account: Account; path: string }) {
   return (
     <Show when={url.state === "ready" && url()}>
       {(src) => (
-        <img src={src()} alt="" class="max-h-48 max-w-[60%] rounded-lg border object-contain" />
+        <img
+          src={src()}
+          alt="Attached to the comment"
+          class="max-h-48 max-w-[60%] rounded-lg border object-contain"
+        />
       )}
     </Show>
   )
@@ -735,7 +757,7 @@ export function CommentSettings(props: { source: CommentSource }) {
                     class="h-auto px-0 text-[13px] font-semibold"
                     onClick={() => hideCommenter(props.source.extensionId, name, false)}
                   >
-                    Show
+                    Show<span class="sr-only"> comments from {name}</span>
                   </Button>
                 </li>
               )}

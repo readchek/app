@@ -14,6 +14,8 @@ import {
   TextFieldInput,
   TextFieldLabel,
 } from "../components/ui/text-field.tsx"
+import { SkipLink, mainId } from "../app/ScreenFocus.tsx"
+import { useTitle } from "../app/title.ts"
 import { cn } from "../lib/cn.ts"
 import { type ServerInfo, serverInfo, setUp } from "./api.ts"
 import { message } from "./util.ts"
@@ -48,6 +50,9 @@ function rememberServer(server: string) {
 function Frame(props: { nav?: boolean; children: JSX.Element }) {
   return (
     <div class="mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-5 sm:px-6">
+      <Show when={props.nav}>
+        <SkipLink />
+      </Show>
       <header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 pt-6 sm:pt-10">
         <span class="flex items-center gap-2.5">
           <a href="https://chek.page" aria-label="Chek" class="inline-block text-link">
@@ -74,7 +79,9 @@ function Frame(props: { nav?: boolean; children: JSX.Element }) {
           </nav>
         </Show>
       </header>
-      <main class="flex-1 pt-10 pb-16 sm:pt-14">{props.children}</main>
+      <main id={mainId} tabindex={-1} class="flex-1 pt-10 pb-16 outline-none sm:pt-14">
+        {props.children}
+      </main>
       <footer class="flex flex-wrap justify-between gap-x-6 gap-y-1 pb-8 text-sm text-muted-foreground">
         <span>For the love of the next chapter.</span>
         <span>
@@ -93,6 +100,7 @@ function Frame(props: { nav?: boolean; children: JSX.Element }) {
 
 /** A screen's title and the line under it, in the type of the content settings page. */
 export function Heading(props: { title: string; lead?: JSX.Element; children?: JSX.Element }) {
+  useTitle(() => (props.title === "Admin" ? props.title : `${props.title} · Admin`))
   return (
     <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div class="min-w-0">

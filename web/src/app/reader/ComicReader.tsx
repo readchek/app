@@ -56,6 +56,7 @@ import {
   type Neighbor,
   type Neighbors,
   PageButtons,
+  PageStatus,
   type Positions,
   TopBar,
   arriveBy,
@@ -263,7 +264,13 @@ export function ComicReader(props: { book: ComicBook }) {
         if (event.pointerType === "mouse" && (event.movementX || event.movementY)) controls.moved()
       }}
     >
-      <div ref={(node) => (element = node)} class="absolute inset-0" aria-label="Pages" />
+      <div
+        ref={(node) => (element = node)}
+        class="absolute inset-0"
+        role="group"
+        aria-label="Pages"
+      />
+      <PageStatus>{scrub() === undefined && pageLabel()}</PageStatus>
 
       <Show when={neighbors && ends.after}>
         <Portal mount={ends.after} ref={(node) => (node.style.height = "100%")}>
@@ -389,7 +396,6 @@ export function ComicReader(props: { book: ComicBook }) {
           minValue={0}
           maxValue={Math.max(count() - 1, 1)}
           inverted={rtl()}
-          getValueLabel={(params) => `Page ${params.values[0]! + 1} of ${count()}`}
           onChange={(values) => setScrub(values[0]!)}
           onChangeEnd={(values) => view?.goTo(values[0]!)}
           disabled={count() < 2}
@@ -397,13 +403,11 @@ export function ComicReader(props: { book: ComicBook }) {
           <SliderLabel class="sr-only">Page</SliderLabel>
           <SliderTrack>
             <SliderFill />
-            <SliderThumb />
+            <SliderThumb aria-valuetext={`Page ${shownPage() + 1} of ${count()}`} />
           </SliderTrack>
         </Slider>
         <ChapterButtons neighbors={neighbors} rtl={rtl()} go={(neighbor) => go(neighbor)}>
-          <p class="text-center text-[13px] text-muted-foreground tabular-nums" aria-live="polite">
-            {pageLabel()}
-          </p>
+          <p class="text-center text-[13px] text-muted-foreground tabular-nums">{pageLabel()}</p>
         </ChapterButtons>
       </BottomBar>
 

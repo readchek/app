@@ -12,6 +12,7 @@ import {
 } from "../../components/ui/dialog.tsx"
 import { cn } from "../../lib/cn.ts"
 import type { Progress } from "../client.ts"
+import { singleKeys } from "../keys.ts"
 import type { createKeeper } from "./keeper.ts"
 import { useTitle } from "../title.ts"
 
@@ -149,8 +150,9 @@ export function useCloseReader(): () => void {
 export type ReaderKeys = { close(): void; larger?(): void; smaller?(): void }
 
 /**
- * Escape closes the reader, and + and − make the page bigger or smaller. Returns
- * the handler for keys the book's page passes on, since its frame keeps
+ * Escape closes the reader, and + and − make the page bigger or smaller,
+ * unless single-key shortcuts are off. Returns the handler for keys the
+ * book's page passes on, since its frame keeps
  * them from this document.
  */
 export function createReaderKeys(keys: ReaderKeys): (key: string) => boolean {
@@ -158,11 +160,13 @@ export function createReaderKeys(keys: ReaderKeys): (key: string) => boolean {
     const action =
       key === "Escape"
         ? keys.close
-        : key === "+" || key === "="
-          ? keys.larger
-          : key === "-" || key === "_"
-            ? keys.smaller
-            : undefined
+        : !singleKeys()
+          ? undefined
+          : key === "+" || key === "="
+            ? keys.larger
+            : key === "-" || key === "_"
+              ? keys.smaller
+              : undefined
     action?.()
     return action !== undefined
   }
@@ -220,8 +224,8 @@ export function createControls(options: { hidden?: boolean } = {}) {
     show()
   }
   mouse.addEventListener("change", followDevice)
-  // Tab reaches the controls even while they're hidden, and they stay up
-  // while the keyboard moves the slider. Other keys read on.
+  // Tab brings the controls up, and they stay while the keyboard moves the
+  // slider. Other keys read on.
   const keydown = (event: KeyboardEvent) => {
     if (event.key === "Tab" || document.activeElement?.closest("[role=slider]")) show()
   }
@@ -297,13 +301,24 @@ export function createControls(options: { hidden?: boolean } = {}) {
         },
         true,
       )
+      // The keyboard on a control keeps them all up, for as long as it
+      // takes to find the one that's wanted. A click leaves focus behind
+      // too, but the mouse has moved on, so that doesn't count.
+      element.addEventListener("focusin", (event) => {
+        if (event.target instanceof Element && event.target.matches(":focus-visible")) {
+          hold(`${name} focus`, true)
+        }
+      })
+      element.addEventListener("focusout", () => hold(`${name} focus`, false))
     },
   }
 }
 
 /**
  * Ties something over the page to the controls: it stays up while used,
- * and lets go of focus once hidden. Returns the ref for its element.
+ * and lets go of focus once hidden. Hidden, it's only see-through: the
+ * keyboard and screen readers still reach it, and reaching it shows it.
+ * Returns the ref for its element.
  */
 function useControl(controls: Controls, name: string): (element: HTMLElement) => void {
   let element: HTMLElement | undefined
@@ -338,7 +353,6 @@ export function TopBar(props: {
         !props.controls.shown() && "pointer-events-none -translate-y-2 opacity-0",
         props.class,
       )}
-      inert={!props.controls.shown()}
     >
       <Button
         variant="ghost"
@@ -351,7 +365,7 @@ export function TopBar(props: {
         <ChevronLeft />
       </Button>
       <div class="min-w-0 flex-1 text-center">
-        <p class="truncate text-[15px] font-semibold">{props.title}</p>
+        <h1 class="truncate font-sans text-[15px] font-semibold">{props.title}</h1>
         <Show when={props.subtitle}>
           <p class="truncate text-[13px] text-muted-foreground">{props.subtitle}</p>
         </Show>
@@ -372,7 +386,6 @@ export function BottomBar(props: { controls: Controls; children: JSX.Element; cl
         !props.controls.shown() && "pointer-events-none translate-y-2 opacity-0",
         props.class,
       )}
-      inert={!props.controls.shown()}
     >
       <div class="mx-auto grid max-w-3xl gap-2.5">{props.children}</div>
     </footer>
@@ -381,7 +394,9 @@ export function BottomBar(props: { controls: Controls; children: JSX.Element; cl
 
 /**
  * Page turn buttons at either side of the page, for a mouse. They show and
- * hide with the controls; touch screens turn pages with taps and swipes.
+ * hide with the controls. Touch screens turn pages with taps and swipes, so
+ * there they show only to the keyboard and to screen readers, whose own
+ * gestures take the place of both.
  */
 export function PageButtons(props: {
   controls: Controls
@@ -401,10 +416,10 @@ export function PageButtons(props: {
         class={cn(
           "absolute top-1/2 z-10 size-10 -translate-y-1/2 px-0 transition-opacity duration-200 [&_svg]:size-5",
           left ? "left-2" : "right-2",
-          !props.controls.shown() && "pointer-events-none opacity-0",
+          (!props.controls.shown() || !props.controls.hovering()) &&
+            "pointer-events-none opacity-0 focus-visible:opacity-100",
         )}
         aria-label={forward() ? "Next page" : "Previous page"}
-        inert={!props.controls.shown()}
         onClick={() => (forward() ? props.next() : props.previous())}
       >
         {left ? <ChevronLeft /> : <ChevronRight />}
@@ -412,10 +427,19 @@ export function PageButtons(props: {
     )
   }
   return (
-    <Show when={props.controls.hovering()}>
+    <>
       {side(true)}
       {side(false)}
-    </Show>
+    </>
+  )
+}
+
+/** Speaks where each page turn lands, which the label in the bottom bar shows. */
+export function PageStatus(props: { children: JSX.Element }) {
+  return (
+    <p class="sr-only" role="status">
+      {props.children}
+    </p>
   )
 }
 

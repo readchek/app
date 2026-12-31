@@ -201,7 +201,7 @@ function Devices(props: { account: Account }) {
                         <Show when={ending() === session.id}>
                           <Spinner />
                         </Show>
-                        Sign out
+                        Sign out<span class="sr-only"> {session.device ?? "Unnamed device"}</span>
                       </Button>
                     </Show>
                   </li>
@@ -300,7 +300,10 @@ function Password(props: { account: Account }) {
         </p>
         <Show when={status()}>
           {(shown) => (
-            <Alert variant={shown().saved ? "success" : "destructive"} role="status">
+            <Alert
+              variant={shown().saved ? "success" : "destructive"}
+              role={shown().saved ? "status" : "alert"}
+            >
               {shown().saved ? <CheckCircle /> : <AlertCircle />}
               <p>{shown().text}</p>
             </Alert>
@@ -349,7 +352,7 @@ function Identities(props: { account: Account }) {
                   class="text-destructive"
                   onClick={() => void unlink(identity.provider)}
                 >
-                  Unlink
+                  Unlink<span class="sr-only"> {identity.provider}</span>
                 </Button>
               </li>
             )}

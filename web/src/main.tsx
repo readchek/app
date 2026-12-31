@@ -13,6 +13,7 @@ import { buttonVariants } from "./components/ui/button.tsx"
 import { ContentSettings } from "./routes/ContentSettings.tsx"
 import { AppShell } from "./app/AppShell.tsx"
 import { Home } from "./app/Home.tsx"
+import { ScreenFocus } from "./app/ScreenFocus.tsx"
 import { AccountSettings } from "./app/settings/AccountSettings.tsx"
 import { Settings as AppSettings } from "./app/settings/Settings.tsx"
 import { AddServer } from "./app/SignIn.tsx"
@@ -42,7 +43,12 @@ const Extensions = lazyRouteComponent(() => import("./admin/Extensions.tsx"), "E
 const Settings = lazyRouteComponent(() => import("./admin/Settings.tsx"), "Settings")
 
 const root = createRootRoute({
-  component: Outlet,
+  component: () => (
+    <>
+      <Outlet />
+      <ScreenFocus />
+    </>
+  ),
   notFoundComponent: () => (
     <Page title="Page not found" lead="There's nothing at this address.">
       <a href="/" class={buttonVariants()}>

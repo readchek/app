@@ -29,8 +29,7 @@ function CoverCard(props: { to: Destination; cover: JSX.Element; title: string; 
       </Show>
     </>
   )
-  const style =
-    "group block rounded-md focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
+  const style = "group block rounded-md"
   return (
     <Switch>
       <Match when={"read" in props.to && props.to}>
@@ -128,7 +127,10 @@ export function Shelf(props: {
   const turn = (direction: 1 | -1) => {
     if (!row) return
     const sign = getComputedStyle(row).direction === "rtl" ? -1 : 1
-    row.scrollBy({ left: direction * sign * row.clientWidth * 0.8, behavior: "smooth" })
+    row.scrollBy({
+      left: direction * sign * row.clientWidth * 0.8,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    })
   }
 
   const arrow = (direction: 1 | -1) => (
@@ -136,7 +138,7 @@ export function Shelf(props: {
       variant="outline"
       size="sm"
       class="size-8 rounded-full px-0 [&_svg]:size-4"
-      aria-label={direction > 0 ? "Scroll forward" : "Scroll back"}
+      aria-label={`Scroll ${props.title} ${direction > 0 ? "forward" : "back"}`}
       disabled={direction > 0 ? !reach().forward : !reach().back}
       onClick={() => turn(direction)}
     >
@@ -167,7 +169,7 @@ export function Shelf(props: {
       </div>
       <ul
         ref={(element) => (row = element)}
-        class="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:none] sm:-mx-8 sm:scroll-px-8 sm:px-8"
+        class="-mx-5 -mt-2 flex snap-x scroll-px-5 gap-4 overflow-x-auto px-5 py-2 [scrollbar-width:none] sm:-mx-8 sm:scroll-px-8 sm:px-8"
       >
         {props.children}
       </ul>
@@ -191,9 +193,10 @@ export function ShelfItem(props: {
 }
 
 /** Covers in rows that fill the width, as the iOS app's library grids. */
-export function CoverGrid(props: { children: JSX.Element; class?: string }) {
+export function CoverGrid(props: { children: JSX.Element; class?: string; hidden?: boolean }) {
   return (
     <ul
+      aria-hidden={props.hidden}
       class={cn(
         "grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]",
         props.class,
@@ -217,11 +220,26 @@ export function GridItem(props: {
   )
 }
 
+/** Says a list is on its way, for screen readers, which can't see its placeholder. */
+export function Loading() {
+  return (
+    <p class="sr-only" role="status">
+      Loading…
+    </p>
+  )
+}
+
+/** How many a search found, for a status line read as results change. */
+export function matchCount(count: number): string {
+  return count === 1 ? "1 match" : `${count} matches`
+}
+
 /** A grid the shape of one that's loading. */
 export function GridPlaceholder(props: { count?: number }) {
   return (
-    <div aria-hidden="true">
-      <CoverGrid>
+    <>
+      <Loading />
+      <CoverGrid hidden>
         <For each={Array.from({ length: props.count ?? 12 })}>
           {() => (
             <li>
@@ -232,7 +250,7 @@ export function GridPlaceholder(props: { count?: number }) {
           )}
         </For>
       </CoverGrid>
-    </div>
+    </>
   )
 }
 
