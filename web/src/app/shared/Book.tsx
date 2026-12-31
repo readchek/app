@@ -8,6 +8,7 @@ import { coverPath, progress, publication } from "../client.ts"
 import { Cover } from "../Cover.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "../titles.ts"
+import { accountProblem } from "./data.ts"
 import { Failure } from "./Library.tsx"
 import { Detail, DetailPlaceholder, bookDetail } from "./Series.tsx"
 
@@ -67,9 +68,7 @@ export function Book() {
     <Screen title="" back={<Breadcrumbs trail={trail()} />} detail>
       <Switch>
         <Match when={!account()}>
-          <Failure
-            error={new Error("You're not signed in to this book's server. Add it in Settings.")}
-          />
+          <Failure error={accountProblem(params().server)} />
         </Match>
         <Match when={book.error}>
           <Failure error={book.error} />

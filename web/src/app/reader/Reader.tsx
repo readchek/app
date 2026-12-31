@@ -82,6 +82,12 @@ export function Reader() {
         <Match when={!account() || account()?.expired}>
           <Message title="Sign in to read" text="Sign in to this book's server to read it." />
         </Match>
+        <Match when={!Number.isInteger(id())}>
+          <Message
+            title="Book didn't open"
+            text="This link is incomplete. Open the book from its library."
+          />
+        </Match>
         <Match when={opened.error}>
           <Message
             title="Book didn't open"

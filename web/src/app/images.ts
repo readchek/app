@@ -31,7 +31,13 @@ async function fetchImage(account: Account, url: string): Promise<Blob> {
   if (cached && Date.now() - Number(cached.headers.get(storedAt)) < freshFor) {
     return cached.blob()
   }
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${account.token}` } })
+  let response: Response
+  try {
+    response = await fetch(url, { headers: { Authorization: `Bearer ${account.token}` } })
+  } catch (error) {
+    if (cached) return cached.blob()
+    throw error
+  }
   if (!response.ok) {
     // An image the server can't give now is better shown stale than not at all.
     if (cached) return cached.blob()

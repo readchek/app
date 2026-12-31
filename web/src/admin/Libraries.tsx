@@ -54,7 +54,8 @@ export function Libraries() {
   const [list, { refetch }] = createResource(() => call(libraries(session)))
 
   createEffect(() => {
-    if (!list()?.some((l) => l.scan.status === "scanning")) return
+    // The last list that loaded, so one failed check doesn't end the checking.
+    if (!list.latest?.some((l) => l.scan.status === "scanning")) return
     const timer = setInterval(() => void refetch(), SCAN_POLL_MS)
     onCleanup(() => clearInterval(timer))
   })

@@ -219,7 +219,9 @@ export function CommentsPanel(props: { comments: Comments }) {
   const [order, setOrder] = createSignal<CommentOrder | undefined>(source().orders[0])
   const [items, setItems] = createSignal<Comment[]>([])
   const [next, setNext] = createSignal<string | null>(null)
-  const [phase, setPhase] = createSignal<"loading" | "ready" | "more" | "failed">("loading")
+  const [phase, setPhase] = createSignal<"loading" | "ready" | "more" | "moreFailed" | "failed">(
+    "loading",
+  )
   // Answers to a load that's been overtaken, by another order or a close, are dropped.
   let load = 0
 
@@ -239,7 +241,7 @@ export function CommentsPanel(props: { comments: Comments }) {
         setPhase("ready")
       })
     } catch {
-      if (ticket === load) setPhase(cursor ? "ready" : "failed")
+      if (ticket === load) setPhase(cursor ? "moreFailed" : "failed")
     }
   }
 
@@ -264,7 +266,14 @@ export function CommentsPanel(props: { comments: Comments }) {
       },
       { root: scroller, rootMargin: "400px" },
     )
-    watcher.observe(node)
+    // Watched afresh after each page: the watcher only tells of changes, and
+    // a short page can leave the end of the list where it was, in view.
+    createEffect(
+      on(next, () => {
+        watcher.unobserve(node)
+        watcher.observe(node)
+      }),
+    )
     onCleanup(() => watcher.disconnect())
   }
 
@@ -379,6 +388,19 @@ export function CommentsPanel(props: { comments: Comments }) {
                 <div ref={sentinel} class="flex justify-center py-5">
                   <Show when={phase() === "more"}>
                     <Skeleton class="h-3 w-24" />
+                  </Show>
+                  <Show when={phase() === "moreFailed"}>
+                    <p class="text-sm text-muted-foreground">
+                      Couldn't load more comments.{" "}
+                      <Button
+                        variant="link"
+                        size="sm"
+                        class="h-auto px-0"
+                        onClick={() => void fetchPage(next() ?? undefined)}
+                      >
+                        Try again
+                      </Button>
+                    </p>
                   </Show>
                 </div>
               </Show>

@@ -1,7 +1,8 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link, useParams, useSearch } from "@tanstack/solid-router"
-import { ArrowUpDown } from "../../components/icons.tsx"
+import { AlertCircle, ArrowUpDown } from "../../components/icons.tsx"
+import { Alert } from "../../components/ui/alert.tsx"
 import { Badge } from "../../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import {
@@ -22,7 +23,7 @@ import { paragraphs } from "../shared/Book.tsx"
 import { Failure } from "../shared/Library.tsx"
 import { Detail, DetailPlaceholder } from "../shared/Series.tsx"
 import { useTitle } from "../title.ts"
-import { routeAccount } from "../shared/data.ts"
+import { accountProblem, routeAccount } from "../shared/data.ts"
 import {
   type ChapterOrder,
   type RemoteChapter,
@@ -87,9 +88,7 @@ export function SiteSeries() {
     >
       <Switch>
         <Match when={!account()}>
-          <Failure
-            error={new Error("You're not signed in to this site's server. Add it in Settings.")}
-          />
+          <Failure error={accountProblem(params().server)} />
         </Match>
         <Match when={series.error}>
           <SiteFailure
@@ -190,11 +189,19 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
     { value: "", label: "Best release" },
     ...groups().map((name) => ({ value: name, label: name })),
   ]
+  const [groupFailed, setGroupFailed] = createSignal(false)
   const chooseGroup = async (name: string) => {
-    await setReleaseGroup(props.account, props.extensionId, props.series.id, name || null).catch(
-      () => {},
-    )
+    // The select shows the choice at once, and goes back if it wasn't saved.
+    const before = preferred()
+    setGroupFailed(false)
     setPreferred(name || null)
+    try {
+      await setReleaseGroup(props.account, props.extensionId, props.series.id, name || null)
+    } catch {
+      setPreferred(before)
+      setGroupFailed(true)
+      return
+    }
     setPicks((n) => n + 1)
   }
 
@@ -347,6 +354,12 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
           </Button>
         </div>
       </div>
+      <Show when={groupFailed()}>
+        <Alert variant="destructive" class="mt-4">
+          <AlertCircle />
+          <p>Couldn't save whose releases come first. Try again.</p>
+        </Alert>
+      </Show>
 
       <Switch>
         <Match when={chapters.state() === "failed" && chapters.items().length === 0}>
