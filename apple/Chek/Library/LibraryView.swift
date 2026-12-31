@@ -138,7 +138,7 @@ private struct LibraryContent: View {
         self.layout = layout
         _limit = limit
         _selection = selection
-        _books = Query(LibraryWindow.descriptor(sort: sort, filter: filter, limit: limit.wrappedValue), animation: .default)
+        _books = Query(LibraryWindow.descriptor(sort: sort, filter: filter, limit: limit.wrappedValue))
     }
 
     var body: some View {
