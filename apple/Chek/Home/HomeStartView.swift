@@ -8,6 +8,18 @@ struct HomeStartView: View {
     @State private var isOpeningSample = false
 
     var body: some View {
+        // One container, so the sample keeps opening when what's in it changes.
+        ZStack {
+            if isOpeningSample {
+                OpeningSampleView()
+            } else {
+                start
+            }
+        }
+        .sampleLibraryOpener(isOpening: $isOpeningSample)
+    }
+
+    private var start: some View {
         EmptyState(
             "[Add books](chek-action://add) and comics from Files or iCloud Drive, or [add a library](chek-action://library) someone shares with you. You can also [open the sample library](chek-action://sample) to look around.",
             systemImage: "books.vertical",
@@ -17,6 +29,5 @@ struct HomeStartView: View {
                 "sample": { isOpeningSample = true },
             ]
         )
-        .sampleLibraryOpener(isOpening: $isOpeningSample)
     }
 }

@@ -57,6 +57,11 @@ enum LibraryFilter: String, CaseIterable, Identifiable {
         case .all, .finished: nil
         }
     }
+
+    /// Whether a book of `kind` that was just added shows under this filter.
+    func showsNew(_ kind: PublicationKind) -> Bool {
+        self == .all || self.kind == kind
+    }
 }
 
 /// Covers in a grid, or rows in a list.

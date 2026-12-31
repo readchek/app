@@ -95,6 +95,17 @@ the same split as `apple/Chek`:
 
 `AppContainer.kt` holds the app's single stores. Each package adds its own.
 
+## Libraries at home
+
+Most home libraries have no certificate, so Chek reaches them over `http://`.
+Android can only allow that for every address or none. The manifest allows it,
+and `LocalOnlyCleartext` refuses any `http://` request that leaves the local
+network, redirects included. Make every request with `AppContainer.http`, which
+carries it.
+
+From Android 17, reaching the local network needs a permission. Screens that
+connect to a library ask with `rememberLocalNetworkAccess()`.
+
 ## How books are read
 
 Comics are drawn natively from their page images, and PDFs with Android's
