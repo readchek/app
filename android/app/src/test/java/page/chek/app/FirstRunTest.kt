@@ -1,8 +1,12 @@
 package page.chek.app
 
+import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -12,13 +16,18 @@ import page.chek.app.data.api.ChekClient
 import page.chek.app.data.api.ChekError
 import page.chek.app.data.servers.InsecureAddressException
 import page.chek.app.data.servers.LocalOnlyCleartext
+import page.chek.app.data.servers.NoLibraryException
 import page.chek.app.data.servers.connectionFailure
+import page.chek.app.data.servers.findLibrary
 import page.chek.app.data.servers.isLocalNetwork
 import page.chek.app.library.ImportFailure
 import page.chek.app.library.failureSummary
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
 import kotlin.concurrent.thread
 
 /** What people type for a library, where it leads, and what they're told when it leads nowhere. */
@@ -81,6 +90,60 @@ class FirstRunTest {
                 http.newCall(Request.Builder().url("http://127.0.0.1:${server.localPort}/").build()).execute()
             }
         }
+    }
+
+    /** Answers each path on a local port with [answer]'s status line, headers and body, noting what it was asked. */
+    private fun server(asked: MutableList<String> = mutableListOf(), answer: (String) -> String): ServerSocket =
+        ServerSocket(0, 8, InetAddress.getLoopbackAddress()).also { server ->
+            thread(isDaemon = true) {
+                while (!server.isClosed) runCatching {
+                    server.accept().use {
+                        val line = it.getInputStream().bufferedReader().readLine().orEmpty().substringBeforeLast(" ")
+                        synchronized(asked) { asked += line }
+                        it.getOutputStream().write("HTTP/1.1 ${answer(line.substringAfter(" "))}".toByteArray())
+                    }
+                }
+            }
+        }
+
+    private fun reply(status: String, body: String = "", header: String = "") =
+        "$status\r\n${header}Content-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+
+    private fun find(text: String) = runBlocking {
+        findLibrary(ChekClient.parseAddress(text)) { ChekClient(it, null, OkHttpClient()).checkHealth() }.toString()
+    }
+
+    @Test fun anyPageOfALibraryLeadsToIt() {
+        server { if (it == "/chek/health") reply("200 OK", """{"status":"ok"}""") else reply("200 OK", "<html>") }.use {
+            val top = "127.0.0.1:${it.localPort}"
+            assertEquals("http://$top/chek/", find("$top/chek/read/12?x=1"))
+            assertEquals("Not a Chek Library", assertThrows(NoLibraryException::class.java) { find("http://$top/other/page") }.failure.title)
+        }
+    }
+
+    @Test fun anEncryptedAddressNeverTurnsIntoAnUnencryptedOne() {
+        // As a redirect from https:// to http:// ends.
+        val http = OkHttpClient.Builder().addInterceptor {
+            Response.Builder().request(Request.Builder().url("http://nas/health").build()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body("""{"status":"ok"}""".toResponseBody()).build()
+        }.build()
+        val address = "https://nas/".toHttpUrl()
+        val error = assertThrows(ChekError.Offline::class.java) { runBlocking { ChekClient(address, null, http).checkHealth() } }
+        assertTrue(connectionFailure(address, error).message.contains("leads to an http:// address"))
+        assertEquals("http://nas/", runBlocking { ChekClient("http://nas/".toHttpUrl(), null, http).checkHealth() }.toString())
+    }
+
+    @Test fun anUntrustedCertificateIsNamedOverWhatHttpSaid() {
+        val failure = assertThrows(NoLibraryException::class.java) {
+            runBlocking {
+                findLibrary(ChekClient.parseAddress("nas:8443")) {
+                    throw if (it.isHttps) ChekError.Offline(SSLHandshakeException("no").apply { initCause(CertificateException()) })
+                    else ChekError.Server(400, null)
+                }
+            }
+        }.failure
+        assertTrue(failure.message, failure.message.contains("certificate"))
+        assertFalse(connectionFailure("https://books.example.com/".toHttpUrl(), ChekError.Offline(SSLException("plain"))).message.contains("certificate"))
     }
 
     @Test fun eachFailureSaysWhatWouldFixIt() {

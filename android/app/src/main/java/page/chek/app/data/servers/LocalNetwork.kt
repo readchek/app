@@ -13,7 +13,7 @@ import java.net.Inet6Address
 import java.net.InetAddress
 
 /** Domains that only ever name something on a home or office network. */
-private val localDomains = listOf(".local", ".lan", ".home", ".internal", ".home.arpa")
+private val localDomains = listOf(".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain", ".localhost", ".intranet", ".fritz.box")
 
 /**
  * Whether [host] names this device or something on a private network,

@@ -245,6 +245,9 @@
     "Check your internet connection and try again." : {
 
     },
+    "Check your internet connection. If this library is on your own network, check that Local Network is on for Chek in Settings." : {
+
+    },
     "Checking for new chapters…" : {
 
     },
@@ -275,7 +278,7 @@
     "Chek looks for new versions of this library's sites a few times a day and shows how many are waiting on the Shared tab." : {
 
     },
-    "Chek only uses http:// for libraries on your own network. Use the library's https:// address." : {
+    "Chek only uses http:// for libraries on your own network. Use the library's https:// address, or its IP address if it's at home." : {
 
     },
     "Chek replaces Chibi Manga. To report a problem by email instead, write to support@chek.page." : {
@@ -542,10 +545,13 @@
     "Home" : {
 
     },
-    "If the library's address starts with http://, type that too. Otherwise its certificate isn't one this device trusts." : {
+    "If the library's address starts with http://, type that too." : {
 
     },
     "Incorrect User Name or Password" : {
+
+    },
+    "It leads to an http:// address, which isn't encrypted. Ask whoever runs the library for the right one." : {
 
     },
     "It may have been moved or removed from the library." : {
@@ -1101,6 +1107,9 @@
 
     },
     "Something answered at this address, but it isn't a Chek library. Check the address and its port." : {
+
+    },
+    "Something answered at this address, but not over https://. Check the address and its port. If the library is at home, use its IP address." : {
 
     },
     "Sort By" : {

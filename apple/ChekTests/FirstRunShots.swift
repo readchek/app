@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import SwiftData
 import SwiftUI
 import Testing
 import UIKit
@@ -22,6 +23,9 @@ struct FirstRunShots {
                     var status = "200 OK", body = #"{"items":[]}"#
                     if path == "/health" { body = #"{"status":"ok"}"# }
                     else if path == "/api/v1/server" { body = #"{"version":"0.6.0","setupRequired":\#(self.setupRequired)}"# }
+                    else if path == "/moved/health" { body = #"{"status":"ok"}"# }
+                    else if path == "/moved/api/v1/auth/sign-in" { status = "307 Temporary Redirect\r\nLocation: /api/v1/auth/sign-in" }
+                    else if path.hasSuffix("/health") { body = "<html>" }
                     else if path.hasSuffix("sign-in") {
                         if self.setupRequired { status = "401 Unauthorized"; body = #"{"code":"unauthorized","message":"no"}"# }
                         else { body = #"{"token":"t","user":{"id":1,"name":"arya","role":"admin"}}"# }
@@ -85,14 +89,14 @@ struct FirstRunShots {
         app.library.failures = []
         await shot("04-library-after-import", window)
         say("filter \(UserDefaults.standard.string(forKey: "library.filter") ?? "nil")")
-        if let id = app.library.lastAdded?.id, let book = app.library.book(id) { app.library.markFinished(book) }
+        app.library.markFinished(try app.container.mainContext.fetch(FetchDescriptor<Book>()))
         app.router.tab = .home
         await shot("05-home-all-finished", window)
 
         // A server nobody set up, then the same one empty, run by you.
         let stub = try Stub()
         let port = await stub.start()
-        for address in ["localhost:\(port)/admin", "localhost:9", "https://localhost:\(port)", "http://example.com", "example.com", "nas:8080", "192.0.2.1:8080", "nothing.invalid", ""] {
+        for address in ["localhost:\(port)/moved", "localhost:\(port)/read/12", "localhost:\(port)/admin", "localhost:9", "https://localhost:\(port)", "http://example.com", "example.com", "nas:8080", "192.0.2.1:8080", "nothing.invalid", ""] {
             do {
                 let account = try await app.servers.connect(address: address, name: "arya", password: "x")
                 say("\(address) connected \(account.baseURL)")

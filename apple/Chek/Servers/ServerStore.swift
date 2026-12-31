@@ -203,10 +203,11 @@ final class ServerStore {
         if let other = otherAccount(on: account, named: name) {
             throw Self.alreadyAdded(as: name, in: other)
         }
-        let session = try await signIn(at: try await locate([account.baseURL]), name: name, password: password)
+        let baseURL = try await locate([account.baseURL])
+        let session = try await signIn(at: baseURL, name: name, password: password)
         // The server's own spelling, in case it matches names loosely.
         if let other = otherAccount(on: account, named: session.user.name) {
-            await ChekClient(baseURL: account.baseURL, token: session.token).signOut()
+            await ChekClient(baseURL: baseURL, token: session.token).signOut()
             throw Self.alreadyAdded(as: session.user.name, in: other)
         }
         // Taken before the new session replaces it, so it can be ended.
@@ -217,6 +218,11 @@ final class ServerStore {
             account.userID = session.user.id
             try? context.save()
             contentRatingsChanged(on: account.id)
+        }
+        // Where it answers now, if it has since moved to https://.
+        if account.baseURL != baseURL {
+            account.baseURL = baseURL
+            try? context.save()
         }
         keep(session, for: account)
         await previous?.signOut()
@@ -350,17 +356,32 @@ final class ServerStore {
         }
     }
 
-    /// The first of `addresses` a library answers at, or why none does.
-    private func locate(_ addresses: [URL]) async throws(DisplayError) -> URL {
+    /// The first of `addresses` a library answers at, or why none does. An
+    /// address copied from a browser is often a page of the library's, so
+    /// when something else answers there, those above it are tried too.
+    func locate(_ addresses: [URL]) async throws(DisplayError) -> URL {
         var failure: DisplayError?
+        var refusedCertificate: DisplayError?
         for address in addresses {
-            do {
-                return try await Self.checkHealth(at: address)
-            } catch {
-                failure = failure ?? DisplayError(connectingTo: address, error)
+            var next: URL? = address
+            while let candidate = next {
+                do {
+                    return try await Self.checkHealth(at: candidate)
+                } catch {
+                    let reason = DisplayError(connectingTo: candidate, error)
+                    failure = failure ?? reason
+                    if case .offline(let cause) = error {
+                        // Says more than whatever http:// at the same address did.
+                        if cause.isCertificate { refusedCertificate = refusedCertificate ?? reason }
+                        next = nil
+                    } else {
+                        next = candidate.path().split(separator: "/").isEmpty ? nil : Self.serverRoot(of: candidate.deletingLastPathComponent())
+                    }
+                }
             }
         }
-        throw failure ?? DisplayError(title: String(localized: "Check the Address"), message: String(localized: "Enter the address you were given, such as books.example.com."))
+        throw refusedCertificate ?? failure
+            ?? DisplayError(title: String(localized: "Check the Address"), message: String(localized: "Enter the address you were given, such as books.example.com."))
     }
 
     /// Checks `address`, once more if iOS stopped the first try to ask about
@@ -368,8 +389,9 @@ final class ServerStore {
     private static func checkHealth(at address: URL) async throws(ChekError) -> URL {
         do {
             return try await ChekClient.checkHealth(at: address)
-        } catch .offline(let reason) where reason.code == .notConnectedToInternet && isLocalNetwork(address.host() ?? "") {
-            // An alert from iOS makes the app inactive until it's answered.
+        } catch .offline(let reason) where reason.code == .notConnectedToInternet {
+            // Any name can lead home, so this isn't only for ones that look
+            // local. An alert from iOS makes the app inactive until it's answered.
             try? await Task.sleep(for: .milliseconds(500))
             while UIApplication.shared.applicationState == .inactive, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(200))

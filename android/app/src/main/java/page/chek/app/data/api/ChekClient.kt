@@ -1,5 +1,6 @@
 package page.chek.app.data.api
 
+import page.chek.app.data.servers.InsecureAddressException
 import page.chek.app.data.servers.isLocalNetwork
 import kotlinx.serialization.Serializable
 import kotlinx.coroutines.Dispatchers
@@ -126,7 +127,8 @@ class ChekClient(
      * Checks that a Chek server answers here, and not something else. Returns
      * the address it answered at, which a redirect from http:// to https://
      * makes different: signing in there directly keeps the redirect from
-     * turning the request into another kind.
+     * turning the request into another kind. An `https://` address that
+     * leads to `http://` is refused, since a password would follow it there.
      */
     suspend fun checkHealth(): HttpUrl = execute(Request.Builder().url(url("health")).build()).use { response ->
         check(response)
@@ -134,6 +136,7 @@ class ChekClient(
         val health = runCatching { ChekJson.decodeFromString<Health>(text) }.getOrNull()
         if (health?.status != "ok") throw ChekError.InvalidResponse
         val answered = response.request.url
+        if (baseUrl.isHttps && !answered.isHttps) throw ChekError.Offline(InsecureAddressException(answered.host))
         if (answered.pathSegments.last() != "health") baseUrl
         else answered.newBuilder().setPathSegment(answered.pathSize - 1, "").query(null).build()
     }

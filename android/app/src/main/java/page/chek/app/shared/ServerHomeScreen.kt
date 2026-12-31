@@ -63,6 +63,7 @@ import page.chek.app.data.api.recentlyAdded
 import page.chek.app.data.servers.DemoMode
 import page.chek.app.data.servers.withSession
 import page.chek.app.nav.LocalRouter
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import page.chek.app.nav.Routes
 import page.chek.app.ui.components.ChekLargeTopBar
 import androidx.compose.foundation.layout.widthIn
@@ -185,9 +186,18 @@ fun ServerHomeScreen(route: Routes.Server) {
     // and one added before then has never asked.
     val localNetwork = rememberLocalNetworkAccess()
     val unreachable = (model.state as? LoadState.Failed)?.error ?: model.staleError
-    LaunchedEffect(unreachable is ChekError.Offline) {
+    var networkRefused by remember { mutableStateOf(false) }
+    LaunchedEffect(unreachable) {
         val host = account?.baseUrl?.toHttpUrlOrNull()?.host
-        if (unreachable is ChekError.Offline && host != null && localNetwork.isMissing(host) && localNetwork.ask()) model.load()
+        val missing = unreachable is ChekError.Offline && host != null && localNetwork.isMissing(host)
+        // Asked once; after a no, the screen says where to change it.
+        if (missing && !networkRefused && localNetwork.ask()) model.load() else networkRefused = missing
+    }
+
+    // Back from Android's settings, where it may have been allowed.
+    LifecycleResumeEffect(networkRefused) {
+        if (networkRefused && localNetwork.isGranted) model.load()
+        onPauseOrDispose {}
     }
 
     Scaffold(
@@ -237,7 +247,7 @@ fun ServerHomeScreen(route: Routes.Server) {
                     PlaceholderShelf(featured = true)
                     PlaceholderShelf()
                 }
-                is LoadState.Failed -> ErrorState(state.error, onRetry = { model.load() }, modifier = modifier)
+                is LoadState.Failed -> if (networkRefused) LocalNetworkRefused(localNetwork::openSettings, modifier) else ErrorState(state.error, onRetry = { model.load() }, modifier = modifier)
                 is LoadState.Loaded -> ExpressiveRefreshBox(
                     isRefreshing = model.isRefreshing,
                     onRefresh = { model.load() },
@@ -246,7 +256,12 @@ fun ServerHomeScreen(route: Routes.Server) {
                     val content = state.value
                     val client = app.servers.client(account.id)
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.bottomOnly(24.dp)) {
-                        model.staleError?.let { error -> item("stale") { StaleNotice(error, Modifier.animateItem()) } }
+                        model.staleError?.let { error ->
+                            item("stale") {
+                                if (networkRefused) LocalNetworkRefused(localNetwork::openSettings, Modifier.animateItem().fillMaxWidth().height(240.dp))
+                                else StaleNotice(error, Modifier.animateItem())
+                            }
+                        }
                         if (content.continueReading.isNotEmpty()) {
                             item("continue") {
                                 PublicationShelf("Continue Reading", account.id, client, content.continueReading, content.serverProgress, style = ShelfStyle.Featured, onOpen = open)

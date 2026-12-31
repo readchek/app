@@ -46,8 +46,10 @@ struct LibraryView: View {
                 }
                 .animation(.snappy, value: selection == nil)
                 // A new book the filter hides would look like nothing was added.
-                .onChange(of: library.lastAdded, initial: true) {
-                    if let added = library.lastAdded, !filter.showsNew(added.kind) { filter = .all }
+                .onChange(of: library.newKinds, initial: true) {
+                    guard !library.newKinds.isEmpty else { return }
+                    if !library.newKinds.allSatisfy(filter.showsNew) { filter = .all }
+                    library.newBooksAreShown()
                 }
         }
         .dropDestination(for: URL.self) { urls, _ in

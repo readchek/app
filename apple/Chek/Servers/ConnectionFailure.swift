@@ -7,7 +7,8 @@ extension DisplayError {
         let host = address.host() ?? address.absoluteString
         let isLocal = isLocalNetwork(host)
         switch error {
-        case .invalidResponse, .notFound, .unauthorized, .progressConflict:
+        // A page behind another sign-in isn't a library either.
+        case .invalidResponse, .notFound, .unauthorized, .progressConflict, .server(300..<500, _):
             self.init(
                 title: String(localized: "Not a Chek Library"),
                 message: String(localized: "Something answered at this address, but it isn't a Chek library. Check the address and its port.")
@@ -23,15 +24,21 @@ extension DisplayError {
             case .appTransportSecurityRequiresSecureConnection:
                 self.init(
                     title: String(localized: "This Address Isn't Secure"),
-                    message: String(localized: "Chek only uses http:// for libraries on your own network. Use the library's https:// address.")
+                    message: address.scheme == "https"
+                        ? String(localized: "It leads to an http:// address, which isn't encrypted. Ask whoever runs the library for the right one.")
+                        : String(localized: "Chek only uses http:// for libraries on your own network. Use the library's https:// address, or its IP address if it's at home.")
                 )
-            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
-                 .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
+            case _ where reason.isCertificate:
+                self.init(
+                    title: String(localized: "Couldn't Connect Securely"),
+                    message: String(localized: "This device doesn't trust the certificate at this address. Check the address, or ask whoever runs the library.")
+                )
+            case .secureConnectionFailed:
                 self.init(
                     title: String(localized: "Couldn't Connect Securely"),
                     message: isLocal
-                        ? String(localized: "If the library's address starts with http://, type that too. Otherwise its certificate isn't one this device trusts.")
-                        : String(localized: "This device doesn't trust the certificate at this address. Check the address, or ask whoever runs the library.")
+                        ? String(localized: "If the library's address starts with http://, type that too.")
+                        : String(localized: "Something answered at this address, but not over https://. Check the address and its port. If the library is at home, use its IP address.")
                 )
             case .cannotFindHost, .dnsLookupFailed:
                 self.init(
@@ -47,6 +54,12 @@ extension DisplayError {
                 self.init(
                     title: String(localized: "Chek Can't Reach Your Network"),
                     message: String(localized: "This library is on your own network. Check that Wi-Fi is on, and that Local Network is on for Chek in Settings."),
+                    kind: .localNetwork
+                )
+            case .notConnectedToInternet:
+                self.init(
+                    title: String(localized: "Couldn't Connect"),
+                    message: String(localized: "Check your internet connection. If this library is on your own network, check that Local Network is on for Chek in Settings."),
                     kind: .localNetwork
                 )
             case .cannotConnectToHost where isLocal, .timedOut where isLocal, .networkConnectionLost where isLocal:
@@ -65,5 +78,12 @@ extension DisplayError {
                 )
             }
         }
+    }
+}
+
+nonisolated extension URLError {
+    /// Whether a server answered, with a certificate this device refuses.
+    var isCertificate: Bool {
+        [.serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid].contains(code)
     }
 }

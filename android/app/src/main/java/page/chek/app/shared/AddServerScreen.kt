@@ -1,6 +1,5 @@
 package page.chek.app.shared
 
-import page.chek.app.data.servers.connectionFailure
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,8 +57,10 @@ import page.chek.app.LocalApp
 import page.chek.app.data.api.ChekClient
 import page.chek.app.data.api.ChekError
 import page.chek.app.data.api.asChekError
+import page.chek.app.data.servers.NoLibraryException
 import page.chek.app.data.servers.ServerAccount
 import page.chek.app.data.servers.ServerStore
+import page.chek.app.data.servers.findLibrary
 import page.chek.app.nav.LocalRouter
 import page.chek.app.nav.Routes
 import page.chek.app.ui.components.ChekTopBar
@@ -84,17 +85,18 @@ sealed interface FormPhase {
 
 /** Checks the server answers, then signs in, with each failure in words. */
 private suspend fun ServerStore.connect(
-    baseUrl: String,
+    savedUrl: String,
     name: String?,
     user: String,
     password: String,
     existingId: String?,
 ): ServerAccount {
     val other = accounts.value.firstOrNull {
-        it.id != existingId && existingId != null && it.baseUrl == baseUrl && it.userName.equals(user, ignoreCase = true)
+        it.id != existingId && existingId != null && it.baseUrl == savedUrl && it.userName.equals(user, ignoreCase = true)
     }
     if (other != null) throw FormException(FormFailure(FormFailure.ALREADY_ADDED, "You're signed in as $user in “${other.name}”."))
-    locate(listOf(baseUrl.toHttpUrl()))
+    // Where it answers now: a library that has since moved to https:// is signed in to there.
+    val baseUrl = locate(listOf(savedUrl.toHttpUrl())).toString()
     return try {
         signIn(baseUrl, name, user, password, existingId)
     } catch (e: ChekError.Unauthorized) {
@@ -115,16 +117,10 @@ private suspend fun ServerStore.connect(
 }
 
 /** The first of [addresses] a library answers at, or why none does. */
-private suspend fun ServerStore.locate(addresses: List<HttpUrl>): HttpUrl {
-    var first: FormFailure? = null
-    for (address in addresses) {
-        try {
-            return anonymousClient(address.toString()).checkHealth()
-        } catch (e: ChekError) {
-            if (first == null) first = connectionFailure(address, e).let { FormFailure(it.title, it.message) }
-        }
-    }
-    throw FormException(first ?: FormFailure("Check the Address", "Enter the address you were given, such as books.example.com."))
+private suspend fun ServerStore.locate(addresses: List<HttpUrl>): HttpUrl = try {
+    findLibrary(addresses) { anonymousClient(it.toString()).checkHealth() }
+} catch (e: NoLibraryException) {
+    throw FormException(FormFailure(e.failure.title, e.failure.message))
 }
 
 /** Asks for the local network if [host] needs it, and stops with the way to allow it if you say no. */

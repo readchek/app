@@ -83,7 +83,8 @@ class ServerStore(context: Context, private val http: OkHttpClient) {
 
     /** Signs in and adds or updates the account. */
     suspend fun signIn(baseUrl: String, name: String?, user: String, password: String, existingId: String? = null): ServerAccount {
-        val client = anonymousClient(baseUrl)
+        // A redirect here could carry the password to another host.
+        val client = ChekClient(baseUrl.toHttpUrl(), null, http.newBuilder().followRedirects(false).build())
         @Serializable
         data class SignIn(val name: String, val password: String)
         val session: ChekApi.Session = client.post("api/v1/auth/sign-in", SignIn(user, password))

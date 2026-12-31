@@ -45,13 +45,12 @@ final class LibraryStore {
         .joined(separator: "\n\n")
     }
 
-    /// The last book added from a file, so the library can make sure it
-    /// shows. An id with it, since two books in a row can be alike.
-    private(set) var lastAdded: Added?
+    /// The kinds of book added since the library last made sure they show.
+    private(set) var newKinds: Set<PublicationKind> = []
 
-    struct Added: Equatable {
-        var id: UUID
-        var kind: PublicationKind
+    /// The library shows every new book, so its filter is yours again.
+    func newBooksAreShown() {
+        newKinds = []
     }
 
     private let context: ModelContext
@@ -73,7 +72,7 @@ final class LibraryStore {
                     let imported = try await BookImporter.importBook(from: url)
                     context.insert(Book(imported))
                     save()
-                    lastAdded = Added(id: imported.id, kind: imported.kind)
+                    newKinds.insert(imported.kind)
                 } catch {
                     failures.append(ImportFailure(fileName: job.fileName, error: DisplayError(importing: error)))
                 }

@@ -8,13 +8,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CompletableDeferred
 import page.chek.app.data.servers.LocalNetworkPermission
+import page.chek.app.ui.components.EmptyState
 
 /** Asks for the local network when a library is on it, and only then. */
 class LocalNetworkAccess(private val context: Context, private val launch: () -> Unit) {
     private var answer: CompletableDeferred<Boolean>? = null
+
+    val isGranted get() = LocalNetworkPermission.isGranted(context)
 
     suspend fun isMissing(host: String): Boolean = LocalNetworkPermission.isMissing(context, host)
 
@@ -35,6 +39,18 @@ class LocalNetworkAccess(private val context: Context, private val launch: () ->
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
         }
     }
+}
+
+/** Shown for a library at home that Android doesn't let Chek reach. */
+@Composable
+fun LocalNetworkRefused(openSettings: () -> Unit, modifier: Modifier = Modifier) {
+    EmptyState(
+        title = "Chek Can't Reach Your Network",
+        message = "This library is on your own network. Allow Nearby devices for Chek in Android's settings.",
+        actionLabel = "Open Settings",
+        onAction = openSettings,
+        modifier = modifier,
+    )
 }
 
 @Composable

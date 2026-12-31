@@ -133,6 +133,8 @@ nonisolated private struct ServerHomeSnapshot: Codable {
     var sources: [ChekAPI.InstalledExtension]?
     var recentlyAdded: [RemotePublication]
     var libraries: [ChekAPI.Library]
+    /// Missing from answers kept by older builds.
+    var isYoursToFill: Bool?
 
     init(_ content: ServerHomeModel.Content) {
         continueReading = content.continueReading
@@ -140,6 +142,7 @@ nonisolated private struct ServerHomeSnapshot: Codable {
         sources = content.sources
         recentlyAdded = content.recentlyAdded
         libraries = content.libraries
+        isYoursToFill = content.isYoursToFill
     }
 
     func content(server: UUID) -> ServerHomeModel.Content {
@@ -148,7 +151,8 @@ nonisolated private struct ServerHomeSnapshot: Codable {
             serverStatuses: serverProgress.mapValues { ReadingStatus(progress: $0, finished: false, opened: true) },
             sources: sources,
             recentlyAdded: recentlyAdded,
-            libraries: libraries
+            libraries: libraries,
+            isYoursToFill: isYoursToFill ?? false
         )
     }
 

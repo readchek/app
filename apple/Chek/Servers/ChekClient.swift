@@ -15,7 +15,8 @@ nonisolated struct ChekClient: Sendable {
     /// Checks that `baseURL` is a running Chek server, and returns the
     /// address it answered at. A redirect from http:// to https:// makes
     /// that different, and signing in there directly keeps the redirect
-    /// from turning the request into another kind.
+    /// from turning the request into another kind. An https:// address that
+    /// leads to http:// is refused, since a password would follow it there.
     static func checkHealth(at baseURL: URL, session: URLSession = .shared) async throws(ChekError) -> URL {
         struct Health: Decodable { var status: String }
         let request = URLRequest(url: baseURL.appending(path: "health"), timeoutInterval: 10)
@@ -31,6 +32,9 @@ nonisolated struct ChekClient: Sendable {
         guard let http = response as? HTTPURLResponse else { throw .invalidResponse }
         guard 200..<300 ~= http.statusCode else { throw http.statusCode == 404 ? .notFound : .server(status: http.statusCode, code: nil) }
         guard (try? decoder.decode(Health.self, from: data))?.status == "ok" else { throw .invalidResponse }
+        if baseURL.scheme == "https", http.url?.scheme != "https" {
+            throw .offline(URLError(.appTransportSecurityRequiresSecureConnection))
+        }
         guard let answered = http.url, answered.lastPathComponent == "health",
               let root = ServerStore.serverRoot(of: answered.deletingLastPathComponent())
         else { return baseURL }
@@ -51,7 +55,7 @@ nonisolated struct ChekClient: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONEncoder().encode(["name": name, "password": password, "device": device])
-        return try await send(request, session: session)
+        return try await send(request, session: session, delegate: NoRedirects())
     }
 
     /// The signed-in user, with their role.
@@ -521,11 +525,18 @@ nonisolated struct ChekClient: Sendable {
         }
     }
 
-    private static func send<Value: Decodable>(_ request: URLRequest, session: URLSession) async throws(ChekError) -> Value {
+    /// Stops at a redirect, which could carry a password to another host.
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
+            nil
+        }
+    }
+
+    private static func send<Value: Decodable>(_ request: URLRequest, session: URLSession, delegate: (any URLSessionTaskDelegate)? = nil) async throws(ChekError) -> Value {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request, delegate: delegate)
         } catch let error as URLError {
             throw .offline(error)
         } catch {

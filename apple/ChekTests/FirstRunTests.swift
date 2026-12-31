@@ -41,7 +41,10 @@ struct FirstRunTests {
         #expect(DisplayError(connectingTo: home, .invalidResponse).title == "Not a Chek Library")
         let away = try #require(URL(string: "https://books.example.com"))
         #expect(DisplayError(connectingTo: away, .offline(URLError(.notConnectedToInternet))).title == "Couldn't Connect")
-        #expect(DisplayError(connectingTo: away, .offline(URLError(.serverCertificateUntrusted))).title == "Couldn't Connect Securely")
+        #expect(DisplayError(connectingTo: away, .offline(URLError(.serverCertificateUntrusted))).message?.contains("certificate") == true)
+        #expect(DisplayError(connectingTo: away, .offline(URLError(.secureConnectionFailed))).message?.contains("certificate") == false)
+        #expect(DisplayError(connectingTo: away, .offline(URLError(.appTransportSecurityRequiresSecureConnection))).message?.contains("leads to an http:// address") == true)
+        #expect(DisplayError(connectingTo: home, .server(status: 401, code: nil)).title == "Not a Chek Library")
     }
 
     @Test func filesThatFailForOneReasonAreListedUnderIt() {

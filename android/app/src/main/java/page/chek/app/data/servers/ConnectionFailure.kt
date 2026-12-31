@@ -6,10 +6,59 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /** Why a library couldn't be added, in the words the form shows. */
 data class ConnectionFailure(val title: String, val message: String)
+
+/** No library answered, and [failure] says why. */
+class NoLibraryException(val failure: ConnectionFailure) : Exception(failure.title)
+
+/**
+ * The first of [addresses] a library answers at, as [check] finds it. An
+ * address copied from a browser is often a page of the library's, so when
+ * something else answers there, the addresses above it are tried too.
+ */
+suspend fun findLibrary(addresses: List<HttpUrl>, check: suspend (HttpUrl) -> HttpUrl): HttpUrl {
+    var failure: ConnectionFailure? = null
+    var refusedCertificate: ConnectionFailure? = null
+    for (address in addresses) {
+        var candidate: HttpUrl? = address
+        while (candidate != null) {
+            val trying = candidate
+            candidate = try {
+                return check(trying)
+            } catch (e: ChekError) {
+                if (failure == null) failure = connectionFailure(trying, e)
+                // Says more than whatever http:// at the same address did.
+                if (refusedCertificate == null && e.isCertificate) refusedCertificate = connectionFailure(trying, e)
+                if (e is ChekError.Offline) null else trying.parent
+            }
+        }
+    }
+    throw NoLibraryException(
+        refusedCertificate ?: failure
+            ?: ConnectionFailure("Check the Address", "Enter the address you were given, such as books.example.com."),
+    )
+}
+
+/** The address one step up, or null at the top. */
+private val HttpUrl.parent: HttpUrl?
+    get() {
+        val path = pathSegments.filter { it.isNotEmpty() }
+        if (path.isEmpty()) return null
+        return newBuilder().encodedPath("/").apply {
+            path.dropLast(1).forEach { addPathSegment(it) }
+            if (path.size > 1) addPathSegment("")
+        }.build()
+    }
+
+private val Throwable.isCertificate: Boolean
+    get() = generateSequence(this) { it.cause ?: (it as? ChekError.Offline)?.reason }
+        .take(8).any { it is CertificateException || it is CertPathValidatorException || it is SSLPeerUnverifiedException }
 
 /**
  * What to say when nothing useful answered at [address]. Each cause has its
@@ -21,9 +70,12 @@ fun connectionFailure(address: HttpUrl, error: Throwable): ConnectionFailure {
     return when {
         cause is InsecureAddressException -> ConnectionFailure(
             "This Address Isn't Secure",
-            "Chek only uses http:// for libraries on your own network. Use the library's https:// address.",
+            if (address.isHttps) "It leads to an http:// address, which isn't encrypted. Ask whoever runs the library for the right one."
+            else "Chek only uses http:// for libraries on your own network. Use the library's https:// address, or its IP address if it's at home.",
         )
-        error is ChekError.InvalidResponse || error is ChekError.NotFound -> ConnectionFailure(
+        // A page behind another sign-in, or one that refuses everyone, isn't a library either.
+        error is ChekError.InvalidResponse || error is ChekError.NotFound || error is ChekError.Unauthorized ||
+            error is ChekError.Server && error.status in 300..499 -> ConnectionFailure(
             "Not a Chek Library",
             "Something answered at this address, but it isn't a Chek library. Check the address and its port.",
         )
@@ -31,12 +83,16 @@ fun connectionFailure(address: HttpUrl, error: Throwable): ConnectionFailure {
             "The Library Isn't Answering",
             "Its server had a problem (error ${error.status}). Try again in a few minutes.",
         )
-        cause is SSLException -> if (local) ConnectionFailure(
-            "Couldn't Connect Securely",
-            "If the library's address starts with http://, type that too. Otherwise its certificate isn't one this device trusts.",
-        ) else ConnectionFailure(
+        error.isCertificate -> ConnectionFailure(
             "Couldn't Connect Securely",
             "This device doesn't trust the certificate at this address. Check the address, or ask whoever runs the library.",
+        )
+        cause is SSLException -> if (local) ConnectionFailure(
+            "Couldn't Connect Securely",
+            "If the library's address starts with http://, type that too.",
+        ) else ConnectionFailure(
+            "Couldn't Connect Securely",
+            "Something answered at this address, but not over https://. Check the address and its port. If the library is at home, use its IP address.",
         )
         cause is UnknownHostException -> ConnectionFailure(
             "Couldn't Find This Address",
