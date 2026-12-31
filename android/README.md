@@ -10,7 +10,7 @@ back gesture.
 
 - JDK 21 to run Gradle. The app compiles to Java 17 bytecode.
 - The Android SDK with platform 37.2 (`platforms;android-37.2`) and build
-  tools 37.0.0. Point `ANDROID_HOME` at it, or set `sdk.dir` in
+  tools 36.0.0. Point `ANDROID_HOME` at it, or set `sdk.dir` in
   `local.properties`.
 - Runs on Android 9 (API 28) or later.
 
