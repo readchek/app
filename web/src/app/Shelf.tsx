@@ -4,6 +4,7 @@ import {
   Match,
   Show,
   Switch,
+  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -223,7 +224,7 @@ const drawnMargin = 1200
 
 // What long grids keep for coming back to them: each chunk's height, so
 // the page is as long as it was and Back lands on the same row.
-type KeptHeights = { columns: number; heights: (number | undefined)[] }
+type KeptHeights = { tracks: string; heights: (number | undefined)[] }
 const keptHeights = new Map<string, KeptHeights>()
 const keptHeightsLimit = 12
 
@@ -242,13 +243,18 @@ export function LongCoverGrid<T>(props: {
   let list: HTMLUListElement | undefined
   const before = props.name ? keptHeights.get(props.name) : undefined
   let heights: (number | undefined)[] = before?.heights ?? []
-  const [columns, setColumns] = createSignal(before?.columns ?? 1)
+  // The grid's column widths as CSS reports them, such as "144px 144px".
+  // Heights hold only for the widths they were measured at.
+  let widths = before?.tracks ?? ""
+  const [columns, setColumns] = createSignal(widths ? widths.split(" ").length : 1)
   // Undefined until the grid is measured: how many columns fit isn't known
   // before it is on the page.
   const [shown, setShown] = createSignal<GridWindow>()
 
   const long = () => props.each.length > drawWholeUpTo
   const chunkSize = () => columns() * chunkRows
+  // The window is kept up even while the grid is short and drawn whole, so
+  // it's already right on the frame the list grows long.
   const drawn = createMemo(() => {
     if (!long()) return props.each
     const current = shown()
@@ -256,6 +262,11 @@ export function LongCoverGrid<T>(props: {
     return props.each.slice(current.first * chunkSize(), (current.last + 1) * chunkSize())
   })
 
+  let settled = false
+  /** A chunk's height where none has been measured, from the last measure. */
+  let lastEstimate = 0
+  /** The first item on the screen at the last measure, and where it was. */
+  let lastHeld: { index: number; top: number } | undefined
   let frame: number | undefined
   const soon = () => {
     frame ??= requestAnimationFrame(() => {
@@ -266,70 +277,129 @@ export function LongCoverGrid<T>(props: {
 
   const measure = () => {
     if (!list?.isConnected) return
-    if (!long()) {
-      if (shown()) setShown(undefined)
-      return
-    }
     const style = getComputedStyle(list)
     const tracks = style.gridTemplateColumns.split(" ")
     const gap = parseFloat(style.rowGap) || 0
     const size = tracks.length * chunkRows
+    const count = props.each.length
+    const chunks = Math.ceil(count / size)
     const current = shown()
-    if (tracks.length !== columns()) {
-      // Rows hold different items now, so no height measured before holds.
+    const items = list.querySelectorAll<HTMLElement>(":scope > li:not([data-spacer])")
+    // Where in the list the first item on the page is.
+    const offset = long() && current ? current.first * chunkSize() : 0
+    const reflowed = style.gridTemplateColumns !== widths
+    widths = style.gridTemplateColumns
+
+    let estimate: number
+    if (reflowed) {
+      // Rows hold different items now, so no height measured before holds,
+      // and the items on the page no longer start at a chunk's first row.
+      // Go by how far apart their rows are until the next measure.
       heights = []
-      setColumns(tracks.length)
-    } else if (current) {
+      const rows = Math.floor((items.length - 1) / tracks.length)
+      const apart =
+        rows > 0
+          ? (items[rows * tracks.length]!.getBoundingClientRect().top -
+              items[0]!.getBoundingClientRect().top) /
+            rows
+          : // Nothing to go by: guess from a cover's shape and two lines of caption.
+            parseFloat(tracks[0] ?? "") * 1.5 + 64 + gap
+      estimate = chunkRows * apart - gap
+    } else {
       // Chunks on the page say how tall they are; they stand in for
       // themselves at that height once they're scrolled away.
-      const items = list.querySelectorAll(":scope > li:not([data-spacer])")
-      for (let chunk = current.first; chunk <= current.last; chunk++) {
-        const start = (chunk - current.first) * size
-        const first = items[start]
-        const last = items[Math.min(start + size, items.length) - 1]
+      for (let chunk = Math.ceil(offset / size); ; chunk++) {
+        const first = items[chunk * size - offset]
+        const last = items[Math.min((chunk + 1) * size, count) - 1 - offset]
         if (!first || !last) break
         heights[chunk] = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top
       }
+      // The last chunk can be short of rows, so it doesn't count toward the usual height.
+      const whole = heights.filter(
+        (height, chunk): height is number => height !== undefined && (chunk + 1) * size <= count,
+      )
+      estimate = whole.length
+        ? whole.reduce((sum, height) => sum + height, 0) / whole.length
+        : lastEstimate
     }
-    const measured = heights.filter((height) => height !== undefined)
-    // Until a chunk has been measured, guess from a cover's shape and two lines of caption.
-    const estimate = measured.length
-      ? measured.reduce((sum, height) => sum + height, 0) / measured.length
-      : chunkRows * (parseFloat(tracks[0] ?? "") * 1.5 + 64) + (chunkRows - 1) * gap
-    const next = gridWindow(
-      Math.ceil(props.each.length / size),
-      heights,
-      estimate,
-      gap,
-      list.getBoundingClientRect().top,
-      innerHeight,
-      drawnMargin,
-    )
-    if (
-      !current ||
-      next.first !== current.first ||
-      next.last !== current.last ||
-      Math.abs(next.before - current.before) > 0.5 ||
-      Math.abs(next.after - current.after) > 0.5
-    ) {
+    lastEstimate = estimate
+
+    // The first item on the screen is held where it is while chunks around
+    // it are swapped with spacers or change how many columns they fill.
+    let held: { index: number; top: number } | undefined
+    if (reflowed) {
+      // The page has already been laid out in the new columns, so what is
+      // at the top of the screen now isn't what was there. Go by the last
+      // measure before the change.
+      held = lastHeld
+    } else {
+      for (let at = 0; at < items.length; at++) {
+        const box = items[at]!.getBoundingClientRect()
+        if (box.bottom > 0) {
+          held = { index: offset + at, top: box.top }
+          break
+        }
+      }
+      lastHeld = held
+    }
+
+    let top = list.getBoundingClientRect().top
+    if (reflowed && held && long()) {
+      // The held item's chunk now sits somewhere else in the grid. Work out
+      // the window as if the page were already scrolled to keep it in place.
+      const chunk = Math.floor(held.index / size)
+      let above = 0
+      for (let index = 0; index < chunk; index++) above += (heights[index] ?? estimate) + gap
+      const row = Math.floor((held.index - chunk * size) / tracks.length)
+      top = held.top - above - (row * ((heights[chunk] ?? estimate) + gap)) / chunkRows
+    }
+    const next = gridWindow(chunks, heights, estimate, gap, top, innerHeight, drawnMargin)
+    const same =
+      !reflowed &&
+      current !== undefined &&
+      next.first === current.first &&
+      next.last === current.last &&
+      Math.abs(next.before - current.before) <= 0.5 &&
+      Math.abs(next.after - current.after) <= 0.5
+    if (same) return
+    batch(() => {
+      setColumns(tracks.length)
       setShown(next)
-      // What was just drawn is measured on the next frame.
-      soon()
-    }
+    })
+    // What was just drawn is measured on the next frame.
+    soon()
+    // On the first measure the page hasn't been redrawn yet, and has no place to keep.
+    if (!held || !long() || !settled) return
+    // Browsers that anchor scrolling keep the page still themselves when
+    // a spacer and its chunk differ in height. Safari doesn't, and no
+    // browser does it across a change of columns.
+    const anchors =
+      !reflowed &&
+      CSS.supports("overflow-anchor", "auto") &&
+      getComputedStyle(document.documentElement).overflowAnchor !== "none"
+    if (anchors) return
+    const moved = list.querySelectorAll<HTMLElement>(":scope > li:not([data-spacer])")[
+      held.index - next.first * size
+    ]
+    const shift = moved ? moved.getBoundingClientRect().top - held.top : 0
+    if (Math.abs(shift) > 0.5) scrollBy(0, shift)
   }
 
   onMount(() => {
     measure()
-    addEventListener("scroll", soon, { passive: true })
+    settled = true
+    // Scroll events come once a frame, ahead of drawing, so rows are
+    // swapped in before the frame that would have shown the gap.
+    addEventListener("scroll", measure, { passive: true })
     const observer = new ResizeObserver(soon)
     if (list) observer.observe(list)
     onCleanup(() => {
-      removeEventListener("scroll", soon)
+      removeEventListener("scroll", measure)
       observer.disconnect()
       if (frame !== undefined) cancelAnimationFrame(frame)
       if (!props.name || !long()) return
       keptHeights.delete(props.name)
-      keptHeights.set(props.name, { columns: columns(), heights })
+      keptHeights.set(props.name, { tracks: widths, heights })
       for (const old of keptHeights.keys()) {
         if (keptHeights.size <= keptHeightsLimit) break
         keptHeights.delete(old)
