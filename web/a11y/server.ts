@@ -222,7 +222,15 @@ const catalog = {
 
 const idle = { status: "idle", error: null, finishedAt: now }
 const adminLibraries = [
-  { id: 1, name: "Comics", kind: "folder", path: "/comics", scan: idle, createdAt: now },
+  {
+    id: 1,
+    name: "Comics",
+    kind: "folder",
+    path: "/comics",
+    // Two files the scan left out, so the list of them is checked too.
+    scan: { ...idle, failures: 2 },
+    createdAt: now,
+  },
   {
     id: 2,
     name: "Books",
@@ -240,6 +248,12 @@ const extra: Record<string, unknown> = {
   "/libraries": { items: adminLibraries },
   "/libraries/1": adminLibraries[0],
   "/libraries/2": adminLibraries[1],
+  "/libraries/1/scan/failures": {
+    items: [
+      { path: "Saga/Saga 003.cbz", reason: "the archive is damaged or cut short" },
+      { path: "Notes.cbz", reason: "no pages were found in the archive" },
+    ],
+  },
   "/users": { items: [user, reader] },
   "/server/folders": {
     path: "/",

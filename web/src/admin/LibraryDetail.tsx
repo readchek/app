@@ -16,6 +16,7 @@ import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text
 import { Skeleton } from "../components/ui/skeleton.tsx"
 import { Heading, adminSession } from "./AdminShell.tsx"
 import { SCAN_POLL_MS, ScanStatus, origin } from "./Libraries.tsx"
+import { ScanFailures } from "./ScanFailures.tsx"
 import {
   type Library,
   type LibraryContents,
@@ -192,6 +193,7 @@ export function LibraryDetail() {
                     <Show when={!current().scan.finishedAt && current().scan.status !== "scanning"}>
                       <span class="text-[15px] text-muted-foreground">Not scanned yet.</span>
                     </Show>
+                    <ScanFailures library={current()} />
                   </div>
                   <Button
                     variant="outline"

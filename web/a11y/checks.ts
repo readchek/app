@@ -137,6 +137,11 @@ const overlays: [name: string, path: string, press: (page: Page) => Promise<void
     (page) => page.getByRole("button", { name: "Browse" }).press("Enter"),
   ],
   [
+    "files a scan left out",
+    "/admin/libraries",
+    (page) => page.getByRole("button", { name: /couldn't be read/ }).press("Enter"),
+  ],
+  [
     "remove repository",
     "/admin/extensions",
     (page) => page.getByRole("button", { name: /^Remove/ }).press("Enter"),

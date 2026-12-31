@@ -1,6 +1,9 @@
 package page.chek.app.data
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -17,16 +20,27 @@ object StoreFiles {
     /** How many writes are waiting for each file. */
     private val waiting = ConcurrentHashMap<String, AtomicInteger>()
 
-    /** Writes [text] to [file] now, on the calling thread. */
-    fun write(file: File, text: String) {
+    /** Writes [text] to [file] now, on the calling thread. Throws [IOException] when it couldn't, and [file] is then as it was. */
+    fun write(file: File, text: String) = write(file) { text }
+
+    /**
+     * As above, with [text] run once this write has the file to itself. A
+     * store that is written from more than one thread passes its value this
+     * way, so a write that read it earlier can't land after a newer one.
+     */
+    fun write(file: File, text: () -> String) {
         val lock = locks.getOrPut(file.absolutePath) { Any() }
         synchronized(lock) {
             file.parentFile?.mkdirs()
             val temporary = File(file.path + ".tmp")
-            temporary.writeText(text)
-            if (!temporary.renameTo(file)) {
-                file.delete()
-                temporary.renameTo(file)
+            temporary.writeText(text())
+            // The old file is replaced in one step or stays as it was, and a
+            // write that didn't land says so rather than passing for one that did.
+            try {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: IOException) {
+                temporary.delete()
+                throw e
             }
         }
     }
@@ -45,7 +59,7 @@ object StoreFiles {
         val queued = waiting.getOrPut(file.absolutePath) { AtomicInteger() }
         queued.incrementAndGet()
         writer.execute {
-            if (queued.decrementAndGet() == 0) runCatching { write(file, text()) }
+            if (queued.decrementAndGet() == 0) runCatching { write(file, text) }
         }
     }
 

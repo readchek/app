@@ -22,6 +22,30 @@ nonisolated struct ImportedBook: Sendable {
     var progress: Double?
 }
 
+/// How one file's import ended, when it didn't fail.
+nonisolated enum ImportOutcome: Sendable {
+    case added(ImportedBook)
+    /// The same file was added before. The book with this id is kept as it
+    /// is, with its reading position.
+    case alreadyInLibrary(UUID)
+}
+
+/// A file copied into a staging folder of its own, not yet known to be a book.
+nonisolated struct StagedFile: Sendable {
+    var folder: URL
+    var file: URL
+    /// The name it came with, without its extension, for a title.
+    var sourceName: String
+}
+
+/// A staged file the reader could open, with what it found, ready to
+/// move into the library.
+nonisolated struct StagedBook: Sendable {
+    var book: ImportedBook
+    var folder: URL
+    var file: URL
+}
+
 /// Copies books into the library and reads their metadata and covers.
 nonisolated enum BookImporter {
     /// The file types the library offers to import. The reader detects the
@@ -40,21 +64,47 @@ nonisolated enum BookImporter {
 
     private static let coverPixelSize = 600
 
-    /// Copies the file at `source` into a new folder in the library and
-    /// opens it once to check it can be read.
+    /// Copies the file at `source` into the library and opens it once to
+    /// check it can be read: ``stage(from:staging:)``, then
+    /// ``read(_:page:)``, then ``add(_:existing:library:)``.
     ///
-    /// With `moving`, the file is moved instead, for files already on the
-    /// device that would otherwise take their space twice. `page` is a
-    /// zero-based page to start a comic or PDF at.
+    /// The copy is made and checked in a folder of its own under
+    /// `staging`, which becomes the book's folder in `library` only once
+    /// everything in it is ready. So a copy that fails, a file the reader
+    /// can't open, or the app closing partway leaves no half-made book,
+    /// and the same file can be added again. The file at `source` is
+    /// never changed. On the device a copy shares the original's storage,
+    /// so it takes no extra space while both exist.
+    ///
+    /// A file whose bytes are already one of the `existing` books isn't
+    /// added again. `page` is a zero-based page to start a comic or PDF at.
     ///
     /// Throws the reader's error when the file isn't a publication the
-    /// reader can open, and leaves nothing behind in that case; a moved file
-    /// goes back where it was.
+    /// reader can open.
     @concurrent
-    static func importBook(from source: URL, moving: Bool = false, page: Int? = nil) async throws -> ImportedBook {
-        let id = UUID()
-        let folder = LibraryFiles.folder(for: id)
-        let destination = folder.appending(path: source.lastPathComponent)
+    static func importBook(
+        from source: URL,
+        page: Int? = nil,
+        existing: [LibraryFile] = [],
+        staging: URL = LibraryFiles.staging,
+        library: URL = LibraryFiles.root
+    ) async throws -> ImportOutcome {
+        let staged = try await stage(from: source, staging: staging)
+        let read = try await read(staged, page: page)
+        return try await add(read, existing: existing, library: library)
+    }
+
+    /// Copies the file at `source` into a folder of its own under
+    /// `staging`. This is the step that waits on wherever the file comes
+    /// from, such as a download from iCloud, and it touches nothing in
+    /// the library, so any number can run at once and one that stalls
+    /// holds back no other file.
+    ///
+    /// Leaves nothing behind when it throws.
+    @concurrent
+    static func stage(from source: URL, staging: URL = LibraryFiles.staging) async throws -> StagedFile {
+        let folder = staging.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let file = folder.appending(path: LibraryFiles.storedName(for: source.lastPathComponent))
 
         // Files picked from other apps or providers are only readable while
         // their security scope is open.
@@ -64,43 +114,74 @@ nonisolated enum BookImporter {
         }
 
         do {
+            if (try? source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                throw ImportError.folder
+            }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            if moving {
-                try FileManager.default.moveItem(at: source, to: destination)
-            } else {
-                try FileManager.default.copyItem(at: source, to: destination)
+            try FileManager.default.copyItem(at: source, to: file)
+            if LibraryFiles.fileSize(of: file) == 0 {
+                throw ImportError.emptyFile
             }
         } catch {
-            LibraryFiles.remove(id)
+            try? FileManager.default.removeItem(at: folder)
             throw error
         }
+        return StagedFile(folder: folder, file: file, sourceName: source.deletingPathExtension().lastPathComponent)
+    }
 
+    /// Opens a staged file with the reader to check it's a publication,
+    /// and reads its title and cover. This is the step that takes memory,
+    /// so run only a few at a time.
+    ///
+    /// Removes the staged file when it throws.
+    @concurrent
+    static func read(_ staged: StagedFile, page: Int? = nil) async throws -> StagedBook {
         do {
-            let publication = try await Publication.open(.file(destination))
-            let hasCover = await writeCover(of: publication, file: destination, to: LibraryFiles.coverURL(for: id))
-            let size = try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize
-            let start = page.flatMap { startLocator(in: publication, file: destination, page: $0) }
-            return ImportedBook(
-                id: id,
-                title: displayTitle(publication.metadata.title, fileName: destination.deletingPathExtension().lastPathComponent),
+            let publication = try await Publication.open(.file(staged.file))
+            let hasCover = await writeCover(of: publication, file: staged.file, to: staged.folder.appending(path: LibraryFiles.coverName))
+            let start = page.flatMap { startLocator(in: publication, file: staged.file, page: $0) }
+            let book = ImportedBook(
+                id: UUID(),
+                title: displayTitle(publication.metadata.title, fileName: staged.sourceName),
                 authors: publication.metadata.authors.map(\.name).formatted(.list(type: .and)),
                 formatName: shortName(of: publication.format),
                 kind: [.cbz, .cbt, .cbr, .cb7].contains(publication.format) ? .comic : .book,
                 seriesTitle: publication.metadata.series?.name,
                 seriesPosition: publication.metadata.series?.position,
-                fileName: destination.lastPathComponent,
-                fileSize: Int64(size ?? 0),
+                fileName: staged.file.lastPathComponent,
+                fileSize: LibraryFiles.fileSize(of: staged.file) ?? 0,
                 hasCover: hasCover,
                 location: start.flatMap { try? JSONEncoder().encode($0) },
                 progress: start?.locations.totalProgression
             )
+            return StagedBook(book: book, folder: staged.folder, file: staged.file)
         } catch {
-            if moving {
-                try? FileManager.default.moveItem(at: destination, to: source)
-            }
-            LibraryFiles.remove(id)
+            try? FileManager.default.removeItem(at: staged.folder)
             throw error
         }
+    }
+
+    /// Moves a staged book's folder into `library`, unless its file is
+    /// already one of the `existing` books, byte for byte.
+    ///
+    /// Call this for one book at a time, with the books as they are then:
+    /// that is what keeps two copies of one file, picked together, from
+    /// both being added.
+    ///
+    /// Nothing is left in staging either way, or when it throws.
+    @concurrent
+    static func add(_ staged: StagedBook, existing: [LibraryFile], library: URL = LibraryFiles.root) async throws -> ImportOutcome {
+        defer {
+            // Gone already when it became the book's folder.
+            try? FileManager.default.removeItem(at: staged.folder)
+        }
+        if let same = LibraryFiles.duplicate(of: staged.file, in: existing) {
+            return .alreadyInLibrary(same.id)
+        }
+        // Only a finished folder is ever seen among the books.
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: staged.folder, to: library.appending(path: staged.book.id.uuidString, directoryHint: .isDirectory))
+        return .added(staged.book)
     }
 
     /// A position at the start of zero-based `page`, as the comic and PDF

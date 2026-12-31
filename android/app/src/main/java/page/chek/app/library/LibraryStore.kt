@@ -2,6 +2,7 @@ package page.chek.app.library
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,10 +22,11 @@ import page.chek.app.reader.ProgressStore
 import page.chek.app.reader.SavedPosition
 import page.chek.app.reader.progress
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
-/** A file that couldn't be added to the library, and why. */
-data class ImportFailure(val fileName: String, val title: String, val recovery: String?)
+/** How long the result waits for the next file to finish before it's shown without the rest. */
+private const val REPORT_PATIENCE_MS = 3000L
 
 /**
  * Owns every change to the on-device library: importing, removing and
@@ -35,9 +37,13 @@ class LibraryStore(private val app: AppContainer) {
     private val progress: ProgressStore get() = app.progress
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writeLock = Mutex()
+    /** Files become books one at a time, so each sees the books added before it. */
+    private val importLock = Mutex()
 
     /** Where each book's folder lives. */
     val root: File = File(context.filesDir, "books").apply { mkdirs() }
+    /** Where a file is copied and checked before its folder moves into [root]. */
+    private val staging: File = File(context.filesDir, "importing").apply { mkdirs() }
     private val file = File(context.filesDir, "library.json")
     private val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
 
@@ -48,9 +54,13 @@ class LibraryStore(private val app: AppContainer) {
     private val _imports = MutableStateFlow<Map<String, String>>(emptyMap())
     val imports: StateFlow<Map<String, String>> = _imports.asStateFlow()
 
-    /** Files that couldn't be added since they were last shown. */
-    private val _failures = MutableStateFlow<List<ImportFailure>>(emptyList())
-    val failures: StateFlow<List<ImportFailure>> = _failures.asStateFlow()
+    private val results = ImportResults(scope, REPORT_PATIENCE_MS) { _imports.value.isNotEmpty() }
+
+    /** What became of the files added since the result was last shown. */
+    val report: StateFlow<ImportReport> get() = results.report
+
+    /** Whether [report] is up. While it is, files that finish are added to it. */
+    val reportShown: StateFlow<Boolean> get() = results.shown
 
     private val _options = MutableStateFlow(
         LibraryOptions(
@@ -61,6 +71,21 @@ class LibraryStore(private val app: AppContainer) {
     )
     val options: StateFlow<LibraryOptions> = _options.asStateFlow()
 
+    /**
+     * Clears the half-copied files an import left behind when the app was
+     * closed partway. Imports wait for it, so it never takes a file that's
+     * just arriving for a leftover.
+     */
+    private val cleared = scope.launch {
+        withContext(Dispatchers.IO) {
+            try {
+                ImportFiles.clearInterrupted(staging)
+            } catch (e: Exception) {
+                // Leftovers only take space; they're cleared at the next start.
+            }
+        }
+    }
+
     fun setOptions(change: (LibraryOptions) -> LibraryOptions) {
         val new = change(_options.value)
         _options.value = new
@@ -68,29 +93,64 @@ class LibraryStore(private val app: AppContainer) {
             .putString("layout", new.layout.name).apply()
     }
 
-    /** Copies each file into the library. Files that can't be read leave nothing behind. */
+    /**
+     * Copies each file into the library. A file that can't be read leaves
+     * nothing behind and doesn't stop the rest, and one that's already here
+     * isn't added twice. [report] says what became of each.
+     *
+     * Every file is fetched at once, since that is the step that waits on
+     * the app or service it comes from, and one that stalls there must not
+     * hold back the others. They become books one at a time, so each sees
+     * the books added before it and only one cover is in memory.
+     */
     fun importBooks(uris: List<Uri>) {
         for (uri in uris) {
             val job = UUID.randomUUID().toString()
             _imports.update { it + (job to (uri.lastPathSegment ?: "")) }
             scope.launch {
                 try {
-                    val book = withContext(Dispatchers.IO) { BookImporter.import(context, uri, root) }
-                    writeLock.withLock { save(_books.value + book) }
-                    // A new book the filter hides would look like nothing was added.
-                    if (!_options.value.filter.showsNew(book)) setOptions { it.copy(filter = LibraryFilter.All) }
-                } catch (e: ImportException) {
-                    _failures.update { it + ImportFailure(fileNameOf(uri), e.title, e.recovery) }
+                    import(uri)
                 } finally {
                     _imports.update { it - job }
+                    results.fileFinished()
                 }
             }
         }
     }
 
-    fun dismissFailures() {
-        _failures.value = emptyList()
+    private suspend fun import(uri: Uri) {
+        cleared.join()
+        val name = withContext(Dispatchers.IO) { BookImporter.displayName(context, uri) }
+        try {
+            val staged = withContext(Dispatchers.IO) { BookImporter.stage(context, uri, name, staging) }
+            importLock.withLock {
+                when (val outcome = withContext(Dispatchers.IO) { BookImporter.finish(staged, root, _books.value) }) {
+                    is ImportOutcome.Added -> {
+                        try {
+                            writeLock.withLock { saveAdded(outcome.book) }
+                        } catch (e: IOException) {
+                            // Not on the list, so not a book: its folder goes too.
+                            withContext(Dispatchers.IO) { File(root, outcome.book.id).deleteRecursively() }
+                            throw ImportException(ImportFiles.problemOf(e), e)
+                        }
+                        // A new book the filter hides would look like nothing was added.
+                        if (!_options.value.filter.showsNew(outcome.book)) setOptions { it.copy(filter = LibraryFilter.All) }
+                        results.record { it.copy(added = it.added + 1) }
+                    }
+                    is ImportOutcome.AlreadyHere -> results.record { it.copy(alreadyHere = it.alreadyHere + name) }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Whatever went wrong, this file is named and the others still get their turn.
+            val problem = ImportFiles.problemOf(e)
+            val failure = ImportFailure(name, context.getString(problem.title), context.getString(problem.recovery))
+            results.record { it.copy(failures = it.failures + failure) }
+        }
     }
+
+    fun dismissReport() = results.dismiss()
 
     fun book(id: String): Book? = _books.value.firstOrNull { it.id == id }
 
@@ -124,16 +184,23 @@ class LibraryStore(private val app: AppContainer) {
     /** The space the library's files take. */
     suspend fun size(): Long = withContext(Dispatchers.IO) { root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
-    private fun fileNameOf(uri: Uri): String = runCatching {
-        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
+    private fun load(): List<Book> {
+        if (!file.exists()) return emptyList()
+        return try {
+            ChekJson.decodeFromString<StoredLibrary>(file.readText()).books
+        } catch (e: Exception) {
+            // The next save writes a new list over this one. Keep what was
+            // there, since it's the only record of the books on the device.
+            try {
+                file.copyTo(File(file.parentFile, "library.json.unreadable"), overwrite = false)
+            } catch (e: Exception) {
+                // An earlier copy is already kept, or there's no room for one.
+            }
+            emptyList()
         }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "File"
+    }
 
-    private fun load(): List<Book> = runCatching {
-        ChekJson.decodeFromString<StoredLibrary>(file.readText()).books
-    }.getOrDefault(emptyList())
-
+    /** Shows the list and writes it soon after, as every other change does. A write that fails is tried again with the next change. */
     private fun save(books: List<Book>) {
         _books.value = books
         // Turning the whole library into text grows with the library, so it
@@ -141,6 +208,24 @@ class LibraryStore(private val app: AppContainer) {
         // in a burst share a write. StoreFiles writes beside and renames, so
         // a crash mid-write never loses the library.
         StoreFiles.writeLater(file) { ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = _books.value)) }
+    }
+
+    /**
+     * Adds an imported book to the list and waits until the list is
+     * written. A book that's only in memory would be lost at the next
+     * start, so an import isn't called done before this. Throws when the list can't be written, and
+     * the book is off the list again.
+     */
+    private suspend fun saveAdded(book: Book) {
+        _books.value = _books.value + book
+        try {
+            withContext(Dispatchers.IO) {
+                StoreFiles.write(file) { ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = _books.value)) }
+            }
+        } catch (e: IOException) {
+            save(_books.value.filterNot { it.id == book.id })
+            throw e
+        }
     }
 }
 
