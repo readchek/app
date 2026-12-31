@@ -1,6 +1,7 @@
 import { onCleanup } from "solid-js"
 import { useRouter } from "@tanstack/solid-router"
 import { announce, announcement } from "../lib/announce.ts"
+import { appName } from "./title.ts"
 
 // A browser that loads a page starts the keyboard at its top and has
 // screen readers speak its title. Moving between screens without loading
@@ -38,6 +39,21 @@ export function ScreenFocus() {
   let goingBack = false
   let waiting: MutationObserver | undefined
   let titled: ReturnType<typeof setTimeout> | undefined
+  let titleBefore = document.title
+
+  /**
+   * Speaks the screen's title. Screens named after what they show take it
+   * once that loads, and until then the last screen's title is still up, so
+   * this waits for it to change, for a while.
+   */
+  const speakTitle = (tries = 20) => {
+    clearTimeout(titled)
+    titled = setTimeout(() => {
+      const waits = document.title === titleBefore || document.title === appName
+      if (waits && tries > 0) speakTitle(tries - 1)
+      else announce(document.title)
+    }, 500)
+  }
 
   const stopWaiting = () => {
     waiting?.disconnect()
@@ -66,6 +82,7 @@ export function ScreenFocus() {
       goingBack = action.type === "BACK" || action.type === "GO"
     }),
     router.subscribe("onBeforeNavigate", ({ fromLocation, pathChanged }) => {
+      if (pathChanged) titleBefore = document.title
       const link = document.activeElement?.closest("a")
       if (!fromLocation || !pathChanged || !link || !main()?.contains(link)) return
       leftBy.set(key(fromLocation), link.getAttribute("href") ?? "")
@@ -82,9 +99,7 @@ export function ScreenFocus() {
         const href = goingBack ? leftBy.get(key(toLocation)) : undefined
         if (href) returnTo(href)
       })
-      // Screens named after what they show take their title once it loads.
-      clearTimeout(titled)
-      titled = setTimeout(() => announce(document.title), 500)
+      speakTitle()
     }),
   ]
   onCleanup(() => {

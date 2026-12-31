@@ -1,4 +1,4 @@
-import { type JSX, Show, createEffect, createSignal, onCleanup } from "solid-js"
+import { type JSX, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { useNavigate, useRouter } from "@tanstack/solid-router"
 import { ChevronLeft, ChevronRight } from "../../components/icons.tsx"
 import { Button } from "../../components/ui/button.tsx"
@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog.tsx"
+import { announce, focusReturns } from "../../lib/announce.ts"
 import { cn } from "../../lib/cn.ts"
 import type { Progress } from "../client.ts"
 import { singleKeys } from "../keys.ts"
@@ -49,10 +50,14 @@ export type Neighbors = {
 // to it: reading into a chapter starts at one of its ends, and comes
 // without the controls, since nobody asked for them.
 let arriving: "start" | "end" | undefined
+// Whether a reader is opening from another. Chapters can share a path, so
+// their change isn't a new screen for ScreenFocus to speak.
+let switching = false
 
 /** Notes that the next chapter to open was read into, forward from the last page or back from the first. */
 export function arriveBy(from: "start" | "end" | undefined) {
   arriving = from
+  switching = true
 }
 
 /** How the chapter opening now was reached, once. */
@@ -305,6 +310,13 @@ export function createControls(options: { hidden?: boolean } = {}) {
       // takes to find the one that's wanted. A click leaves focus behind
       // too, but the mouse has moved on, so that doesn't count.
       element.addEventListener("focusin", (event) => {
+        const returning = focusReturns()
+        if (returning && event.target instanceof HTMLElement) {
+          // Back from a dialog. A choice made there has put the controls
+          // away, and someone using a mouse isn't on the button at all.
+          if (!shown()) event.target.blur()
+          if (!shown() || returning === "pointer") return
+        }
         if (event.target instanceof Element && event.target.matches(":focus-visible")) {
           hold(`${name} focus`, true)
         }
@@ -345,6 +357,10 @@ export function TopBar(props: {
   const close = useCloseReader()
   const ref = useControl(props.controls, "top")
   useTitle(() => props.title)
+  onMount(() => {
+    if (switching) announce(props.title)
+    switching = false
+  })
   return (
     <header
       ref={ref}

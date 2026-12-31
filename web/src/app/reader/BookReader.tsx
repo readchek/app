@@ -431,6 +431,13 @@ export function BookReader(props: { book: BookSource }) {
           maxValue={Math.max(total(), 2)}
           inverted={rtl}
           onChange={(values) => setScrub(values[0]!)}
+          // Kobalte ends a change made with keys only once focus leaves, and
+          // the page would wait for that.
+          onKeyUp={() => {
+            if (scrub() === undefined) return
+            void view?.goToProgression(progressionOf(scrub()!))
+            setScrub(undefined)
+          }}
           onChangeEnd={(values) => void view?.goToProgression(progressionOf(values[0]!))}
           disabled={total() < 2}
         >

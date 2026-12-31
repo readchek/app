@@ -1,6 +1,6 @@
 import { createEffect, onCleanup } from "solid-js"
 
-const appName = "Chek"
+export const appName = "Chek"
 
 // How many screens are asking for a title at once. The reader opens over a
 // screen that's still mounted for a moment, so the newest ask wins, and the

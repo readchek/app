@@ -154,9 +154,17 @@
 @media (forced-colors: active) {
   [aria-pressed="true"],
   [role="radio"][aria-checked="true"],
+  .forced-switch[data-checked],
   .forced-fill {
     forced-color-adjust: none;
     background: Highlight !important;
     color: HighlightText !important;
+  }
+  .forced-thumb {
+    forced-color-adjust: none;
+    background: CanvasText !important;
+  }
+  .forced-thumb[data-checked] {
+    background: HighlightText !important;
   }
 }

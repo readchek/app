@@ -88,6 +88,10 @@ const focused = (page: Page) =>
         : (element.getAttribute("aria-label") ?? element.textContent ?? "").trim()
   })
 
+/** How much of the reader's top bar shows, from 0 to 1. */
+const barOpacity = (page: Page) =>
+  page.locator("header:has(h1)").evaluate((node) => Number(getComputedStyle(node).opacity))
+
 const looks: Record<string, Options> = {
   light: {},
   dark: { dark: true },
@@ -224,6 +228,93 @@ for (const path of readers) {
       )
     }))
 }
+
+for (const path of readers) {
+  test.concurrent(`the slider's keys turn the page: ${screens[path]}`, () =>
+    on(path, {}, async (page) => {
+      const said = page.getByRole("status").filter({ hasText: /Page/ }).first()
+      const before = await said.textContent()
+      const slider = page.getByRole("slider")
+      await slider.focus()
+      await slider.press("End")
+      await page.waitForTimeout(600)
+      // Said once it has turned, with focus still on the slider.
+      expect(await said.textContent()).not.toBe(before)
+      expect(await slider.evaluate((node) => node === document.activeElement)).toBe(true)
+    }))
+}
+
+test.concurrent("controls go once a chosen chapter is being read", () =>
+  on(readers[1]!, {}, async (page) => {
+    await page.getByRole("button", { name: "Contents" }).press("Enter")
+    await page.getByRole("dialog").getByRole("button", { name: "The Stairs" }).press("Enter")
+    await page.waitForTimeout(3500)
+    expect(await barOpacity(page)).toBe(0)
+  }))
+
+test.concurrent("a dialog opened with the mouse doesn't keep the controls up", () =>
+  on(readers[1]!, {}, async (page) => {
+    await page.getByRole("button", { name: "Contents" }).click()
+    await page.getByRole("dialog").waitFor()
+    await page.keyboard.press("Escape")
+    await page.mouse.move(640, 400)
+    await page.waitForTimeout(3500)
+    expect(await barOpacity(page)).toBe(0)
+  }))
+
+test.concurrent("hiding a commenter moves focus to the way back, only then", () =>
+  on(chapter, {}, async (page) => {
+    const comments = page.getByRole("button", { name: /comment/i }).first()
+    await comments.press("Enter")
+    await page.getByRole("button", { name: /^More for the comment by .*Ana/ }).press("Enter")
+    await page.getByRole("menuitem", { name: /^Hide comments/ }).press("Enter")
+    await page.waitForTimeout(500)
+    expect(await focused(page)).toMatch(/^Show comments from .*Ana$/)
+    await page.reload()
+    await comments.click()
+    await page.getByRole("button", { name: /^Show comments from .*Ana/ }).waitFor()
+    await page.waitForTimeout(500)
+    expect(await focused(page)).not.toMatch(/^Show comments/)
+  }))
+
+test.concurrent("a screen chosen in the search palette takes focus", () =>
+  on("/", {}, async (page) => {
+    await page
+      .getByRole("button", { name: /^Search/ })
+      .first()
+      .press("Enter")
+    await page
+      .getByRole("dialog")
+      .getByRole("option", { name: /Settings/ })
+      .first()
+      .click()
+    await page.waitForURL("**/settings")
+    await page.waitForTimeout(500)
+    expect(await focused(page)).toBe("main")
+  }))
+
+test.concurrent("a slow screen is announced by its own name", () =>
+  on("/shared/chek.test/libraries/1", {}, async (page) => {
+    await page.evaluate(() => {
+      const heard: string[] = []
+      Object.assign(window, { heard })
+      new MutationObserver(() => {
+        for (const region of document.querySelectorAll("[role=status]"))
+          if (region.textContent.endsWith(" · Chek")) heard.push(region.textContent)
+      }).observe(document.body, { childList: true, subtree: true, characterData: true })
+    })
+    await page.route("https://chek.test/**", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await route.fallback()
+    })
+    await page
+      .getByRole("link", { name: /Night Ferry/ })
+      .first()
+      .click()
+    await page.waitForTimeout(4000)
+    const heard = await page.evaluate(() => (window as unknown as { heard: string[] }).heard)
+    expect([...new Set(heard)]).toEqual(["Night Ferry · Chek"])
+  }))
 
 test.concurrent("single-key shortcuts can be turned off", () =>
   on("/settings", {}, async (page) => {

@@ -474,6 +474,9 @@ function Thread(props: { comment: Comment; source: CommentSource }) {
   )
 }
 
+/** The comment whose author was just hidden from its menu. */
+let justHid: Comment["id"] | undefined
+
 /** One comment, or a line saying its author is hidden. */
 function Row(props: { comment: Comment; source: CommentSource; extra?: JSX.Element }) {
   const name = () => props.comment.author.name
@@ -488,7 +491,12 @@ function Row(props: { comment: Comment; source: CommentSource; extra?: JSX.Eleme
             variant="link"
             size="sm"
             class="h-auto px-0 text-[13px] font-semibold"
-            ref={(node: HTMLElement) => refocus(() => node)}
+            ref={(node: HTMLElement) => {
+              // Only for the person who just hid them, whose menu is gone.
+              if (justHid !== props.comment.id) return
+              justHid = undefined
+              refocus(() => node)
+            }}
             onClick={() => hideCommenter(props.source.extensionId, name(), false)}
           >
             Show<span class="sr-only"> comments from {name()}</span>
@@ -637,7 +645,10 @@ function CommentMenu(props: { comment: Comment; source: CommentSource }) {
       {/* Keys stay in the menu rather than reaching the reader, which would turn the page. */}
       <DropdownMenuContent onKeyDown={(event: KeyboardEvent) => event.stopPropagation()}>
         <DropdownMenuItem
-          onSelect={() => hideCommenter(props.source.extensionId, props.comment.author.name, true)}
+          onSelect={() => {
+            justHid = props.comment.id
+            hideCommenter(props.source.extensionId, props.comment.author.name, true)
+          }}
         >
           Hide comments from {props.comment.author.name}
         </DropdownMenuItem>

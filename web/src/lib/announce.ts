@@ -23,11 +23,20 @@ export function announce(text: string) {
  * would start again from the top.
  */
 export function refocus(target: () => HTMLElement | null | undefined) {
-  queueMicrotask(() => {
+  // Not at once: the Enter that did the job would press the new control too.
+  setTimeout(() => {
     const focused = document.activeElement
     if (!focused || focused === document.body || !focused.isConnected) target()?.focus()
   })
 }
+
+let returning: "key" | "pointer" | undefined
+
+/**
+ * Whether focus is being handed back by a closing dialog right now, and
+ * whether the keyboard or a pointer had opened it.
+ */
+export const focusReturns = () => returning
 
 /**
  * Handlers for a dialog's content that give focus back to whatever had it
@@ -36,16 +45,25 @@ export function refocus(target: () => HTMLElement | null | undefined) {
  */
 export function returnFocus(props: { onOpenAutoFocus?: ((event: Event) => void) | undefined }) {
   let opener: Element | null = null
+  let screen: string
+  let openedByKey = false
   return {
     onOpenAutoFocus: (event: Event) => {
       opener = document.activeElement
+      screen = location.pathname
+      openedByKey = opener?.matches(":focus-visible") ?? false
       props.onOpenAutoFocus?.(event)
     },
     onCloseAutoFocus: () => {
-      const back = opener?.isConnected && opener !== document.body ? opener : undefined
+      // A choice that opened another screen starts at that screen instead.
+      const stays = location.pathname === screen && opener?.isConnected
+      const back = stays && opener !== document.body ? opener : undefined
       // What it was opened from can be gone, such as something just removed.
       const target = back ?? document.getElementById("main")
-      if (target instanceof HTMLElement) target.focus({ preventScroll: true })
+      if (!(target instanceof HTMLElement)) return
+      returning = openedByKey ? "key" : "pointer"
+      target.focus({ preventScroll: true })
+      returning = undefined
     },
   }
 }

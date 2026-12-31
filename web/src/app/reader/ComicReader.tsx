@@ -397,6 +397,13 @@ export function ComicReader(props: { book: ComicBook }) {
           maxValue={Math.max(count() - 1, 1)}
           inverted={rtl()}
           onChange={(values) => setScrub(values[0]!)}
+          // Kobalte ends a change made with keys only once focus leaves, and
+          // the page would wait for that.
+          onKeyUp={() => {
+            if (scrub() === undefined) return
+            view?.goTo(scrub()!)
+            setScrub(undefined)
+          }}
           onChangeEnd={(values) => view?.goTo(values[0]!)}
           disabled={count() < 2}
         >
