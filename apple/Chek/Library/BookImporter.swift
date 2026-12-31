@@ -22,6 +22,14 @@ nonisolated struct ImportedBook: Sendable {
     var progress: Double?
 }
 
+/// How one file's import ended, when it didn't fail.
+nonisolated enum ImportOutcome: Sendable {
+    case added(ImportedBook)
+    /// The same file was added before. The book with this id is kept as it
+    /// is, with its reading position.
+    case alreadyInLibrary(UUID)
+}
+
 /// Copies books into the library and reads their metadata and covers.
 nonisolated enum BookImporter {
     /// The file types the library offers to import. The reader detects the
@@ -40,67 +48,77 @@ nonisolated enum BookImporter {
 
     private static let coverPixelSize = 600
 
-    /// Copies the file at `source` into a new folder in the library and
-    /// opens it once to check it can be read.
+    /// Copies the file at `source` into the library and opens it once to
+    /// check it can be read.
     ///
-    /// With `moving`, the file is moved instead, for files already on the
-    /// device that would otherwise take their space twice. `page` is a
-    /// zero-based page to start a comic or PDF at.
+    /// The copy is made and checked in a folder of its own under
+    /// `staging`, which becomes the book's folder in `library` only once
+    /// everything in it is ready. So a copy that fails, a file the reader
+    /// can't open, or the app closing partway leaves no half-made book,
+    /// and the same file can be added again. The file at `source` is
+    /// never changed. On the device a copy shares the original's storage,
+    /// so it takes no extra space while both exist.
+    ///
+    /// A file whose bytes are already one of the `existing` books isn't
+    /// added again. `page` is a zero-based page to start a comic or PDF at.
     ///
     /// Throws the reader's error when the file isn't a publication the
-    /// reader can open, and leaves nothing behind in that case; a moved file
-    /// goes back where it was.
+    /// reader can open.
     @concurrent
-    static func importBook(from source: URL, moving: Bool = false, page: Int? = nil) async throws -> ImportedBook {
+    static func importBook(
+        from source: URL,
+        page: Int? = nil,
+        existing: [LibraryFile] = [],
+        staging: URL = LibraryFiles.staging,
+        library: URL = LibraryFiles.root
+    ) async throws -> ImportOutcome {
         let id = UUID()
-        let folder = LibraryFiles.folder(for: id)
-        let destination = folder.appending(path: source.lastPathComponent)
+        let folder = staging.appending(path: id.uuidString, directoryHint: .isDirectory)
+        let fileName = LibraryFiles.storedName(for: source.lastPathComponent)
+        let file = folder.appending(path: fileName)
 
         // Files picked from other apps or providers are only readable while
         // their security scope is open.
         let scoped = source.startAccessingSecurityScopedResource()
         defer {
             if scoped { source.stopAccessingSecurityScopedResource() }
+            // Gone already when it became the book's folder.
+            try? FileManager.default.removeItem(at: folder)
         }
 
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            if moving {
-                try FileManager.default.moveItem(at: source, to: destination)
-            } else {
-                try FileManager.default.copyItem(at: source, to: destination)
-            }
-        } catch {
-            LibraryFiles.remove(id)
-            throw error
+        if (try? source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            throw ImportError.folder
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: source, to: file)
+        if LibraryFiles.fileSize(of: file) == 0 {
+            throw ImportError.emptyFile
+        }
+        if let same = LibraryFiles.duplicate(of: file, in: existing) {
+            return .alreadyInLibrary(same.id)
         }
 
-        do {
-            let publication = try await Publication.open(.file(destination))
-            let hasCover = await writeCover(of: publication, file: destination, to: LibraryFiles.coverURL(for: id))
-            let size = try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize
-            let start = page.flatMap { startLocator(in: publication, file: destination, page: $0) }
-            return ImportedBook(
-                id: id,
-                title: displayTitle(publication.metadata.title, fileName: destination.deletingPathExtension().lastPathComponent),
-                authors: publication.metadata.authors.map(\.name).formatted(.list(type: .and)),
-                formatName: shortName(of: publication.format),
-                kind: [.cbz, .cbt, .cbr, .cb7].contains(publication.format) ? .comic : .book,
-                seriesTitle: publication.metadata.series?.name,
-                seriesPosition: publication.metadata.series?.position,
-                fileName: destination.lastPathComponent,
-                fileSize: Int64(size ?? 0),
-                hasCover: hasCover,
-                location: start.flatMap { try? JSONEncoder().encode($0) },
-                progress: start?.locations.totalProgression
-            )
-        } catch {
-            if moving {
-                try? FileManager.default.moveItem(at: destination, to: source)
-            }
-            LibraryFiles.remove(id)
-            throw error
-        }
+        let publication = try await Publication.open(.file(file))
+        let hasCover = await writeCover(of: publication, file: file, to: folder.appending(path: LibraryFiles.coverName))
+        let start = page.flatMap { startLocator(in: publication, file: file, page: $0) }
+        let book = ImportedBook(
+            id: id,
+            title: displayTitle(publication.metadata.title, fileName: source.deletingPathExtension().lastPathComponent),
+            authors: publication.metadata.authors.map(\.name).formatted(.list(type: .and)),
+            formatName: shortName(of: publication.format),
+            kind: [.cbz, .cbt, .cbr, .cb7].contains(publication.format) ? .comic : .book,
+            seriesTitle: publication.metadata.series?.name,
+            seriesPosition: publication.metadata.series?.position,
+            fileName: fileName,
+            fileSize: LibraryFiles.fileSize(of: file) ?? 0,
+            hasCover: hasCover,
+            location: start.flatMap { try? JSONEncoder().encode($0) },
+            progress: start?.locations.totalProgression
+        )
+        // Only a finished folder is ever seen among the books.
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: folder, to: library.appending(path: id.uuidString, directoryHint: .isDirectory))
+        return .added(book)
     }
 
     /// A position at the start of zero-based `page`, as the comic and PDF

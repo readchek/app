@@ -45,6 +45,9 @@
         }
       }
     },
+    "%lld books added." : {
+
+    },
     "%lld chapters" : {
 
     },
@@ -65,6 +68,9 @@
       }
     },
     "%lld–%lld" : {
+
+    },
+    "1 book added." : {
 
     },
     "1 chapter" : {
@@ -106,6 +112,9 @@
     "Add a shared library of your own to add repositories." : {
 
     },
+    "Add the books inside it instead." : {
+
+    },
     "Added" : {
 
     },
@@ -131,6 +140,12 @@
 
     },
     "Already Added" : {
+
+    },
+    "Already in Your Library" : {
+
+    },
+    "Already in your library." : {
 
     },
     "Always Show" : {
@@ -246,6 +261,9 @@
 
     },
     "Chek %@ is on the App Store." : {
+
+    },
+    "Chek Can't Add a Folder" : {
 
     },
     "Chek checks for new chapters in series you follow a few times a day and notifies you." : {
@@ -525,6 +543,9 @@
 
     },
     "It may have been removed from this library." : {
+
+    },
+    "It may not have finished downloading. Download it again, then add it." : {
 
     },
     "It's copy-protected and can be opened only in the app it was bought from." : {
@@ -1140,6 +1161,9 @@
 
     },
     "This Comic" : {
+
+    },
+    "This File Is Empty" : {
 
     },
     "This book doesn't have a table of contents." : {

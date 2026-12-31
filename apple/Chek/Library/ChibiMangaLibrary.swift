@@ -5,8 +5,11 @@ import Foundation
 /// folder after updating.
 ///
 /// Chibi Manga kept them in `Documents/imports`, listed in
-/// `.library.json` with the page each was left on. Chek moves each book
-/// into its own library once, then renames the list so it isn't read again.
+/// `.library.json` with the page each was left on. Chek copies each book
+/// into its own library and removes Chibi Manga's file once the book is
+/// stored, then renames the list so it isn't read again. If the app is
+/// closed partway, the books not yet carried over are still listed with
+/// their files, and the next launch goes on with them.
 nonisolated enum ChibiMangaLibrary {
     /// One book as Chibi Manga listed it. Only what Chek carries over is
     /// decoded, so other fields changing between versions doesn't matter.

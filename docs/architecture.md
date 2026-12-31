@@ -103,7 +103,7 @@ left on devices that update.
 | Store | Owns |
 | --- | --- |
 | `AppRouter` | Tabs, navigation paths, the open reader and sheets. |
-| `LibraryStore` | Importing, removing and marking local books. Views read books with `@Query`. |
+| `LibraryStore` | Importing, removing and marking local books. Views read books with `@Query`. Files are added one at a time: each is copied and checked in a staging folder in the temporary directory (`LibraryFiles.staging`), which becomes the book's folder only once the book is ready, so a failed or interrupted import leaves nothing and can be run again. A file whose bytes are already a book isn't added twice. When the last file is done, one alert names each file that failed or was already in the library (`ImportReport`). |
 | `ServerStore` | Connected accounts, their sign-in state and their clients. Also the demo: a temporary account on demo.chek.page with a fixed id (`DemoMode`), dropped at the next launch, whose reading places never sync since the account is shared. |
 | `ProgressStore` | Saving positions for every source, and syncing them to servers. |
 | `ReaderSettings` | Reading theme, text size and margins, kept in `UserDefaults`, and the reading direction chosen per series. |

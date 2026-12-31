@@ -1,3 +1,4 @@
+import ChekReader
 import Foundation
 import Observation
 import SwiftData
@@ -15,52 +16,89 @@ final class LibraryStore {
 
     /// Imports that haven't finished, oldest first.
     private(set) var imports: [Import] = []
-    /// Files that couldn't be added since the last time they were shown.
-    var failures: [ImportFailure] = []
+    /// What became of the files added since the result was last shown.
+    private(set) var report = ImportReport()
 
-    /// Whether ``failures`` are being shown. Dismissing them clears them.
-    var isShowingFailures: Bool {
-        get { !failures.isEmpty }
-        set { if !newValue { failures = [] } }
-    }
-
-    /// ``failures`` as one message.
-    var failureSummary: String {
-        failures.map { failure in
-            [failure.fileName, failure.error.title, failure.error.message].compactMap(\.self).joined(separator: "\n")
-        }
-        .joined(separator: "\n\n")
+    /// Whether ``report`` is being shown: once the last file is done, and
+    /// only when some file wasn't simply added. Dismissing it clears it.
+    var isShowingReport: Bool {
+        get { imports.isEmpty && report.needsShowing }
+        set { if !newValue { report = ImportReport() } }
     }
 
     private let context: ModelContext
     @ObservationIgnored private var hasCarriedOver = false
+    /// Files waiting their turn, with the job that stands for each in ``imports``.
+    @ObservationIgnored private var waiting: [(job: Import, url: URL)] = []
+    /// The task adding the waiting files one after another, while there are any.
+    @ObservationIgnored private var importing: Task<Void, Never>?
 
     init(context: ModelContext) {
         self.context = context
+        // An import the app was closed in the middle of left its copy behind.
+        LibraryFiles.clearStaging()
     }
 
-    /// Copies each file into the library. Files that can't be read are
-    /// reported in ``failures`` and leave nothing behind.
+    /// Copies each file into the library, one after another, so each sees
+    /// the books added before it. A file that can't be read leaves nothing
+    /// behind and doesn't stop the rest, and one that's already a book
+    /// isn't added twice. ``report`` says what became of each.
     func importBooks(from urls: [URL]) {
-        for url in urls {
-            let job = Import(fileName: url.lastPathComponent)
-            imports.append(job)
-            Task {
-                defer { imports.removeAll { $0.id == job.id } }
-                do {
-                    let imported = try await BookImporter.importBook(from: url)
-                    context.insert(Book(imported))
-                    save()
-                } catch {
-                    failures.append(ImportFailure(fileName: job.fileName, error: DisplayError(error)))
-                }
+        let jobs = urls.map { (job: Import(fileName: $0.lastPathComponent), url: $0) }
+        imports.append(contentsOf: jobs.map(\.job))
+        waiting.append(contentsOf: jobs)
+        guard importing == nil else { return }
+        importing = Task {
+            while !waiting.isEmpty {
+                let next = waiting.removeFirst()
+                await add(next.url, named: next.job.fileName)
+                imports.removeAll { $0.id == next.job.id }
             }
+            importing = nil
         }
     }
 
-    /// Moves the books someone had in Chibi Manga into the library, each
-    /// at the page they left it on. It runs once, on the first launch
-    /// after updating; books that can't be read are left where they were.
+    private func add(_ url: URL, named fileName: String) async {
+        do {
+            switch try await BookImporter.importBook(from: url, existing: libraryFiles()) {
+            case .added(let imported):
+                context.insert(Book(imported))
+                save()
+                report.added += 1
+            case .alreadyInLibrary:
+                report.alreadyInLibrary.append(fileName)
+            }
+        } catch {
+            report.failures.append(Self.failure(fileName: fileName, error: error))
+        }
+        // "Open in" from another app hands over a copy made for Chek,
+        // which nothing else will ever remove.
+        if LibraryFiles.isInboxCopy(url) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Every book's file, for telling whether a new file is one of them.
+    private func libraryFiles() -> [LibraryFile] {
+        let books = (try? context.fetch(FetchDescriptor<Book>())) ?? []
+        return books.map { LibraryFile(id: $0.id, url: $0.fileURL, size: $0.fileSize) }
+    }
+
+    /// Why a file couldn't be added, in words for people. The reader's own
+    /// messages are written for developers.
+    static func failure(fileName: String, error: any Error) -> ImportFailure {
+        let shown = if let error = error as? ReaderError {
+            DisplayError(reader: error, kind: .book)
+        } else {
+            DisplayError(error)
+        }
+        return ImportFailure(fileName: fileName, title: shown.title, message: shown.message)
+    }
+
+    /// Brings the books someone had in Chibi Manga into the library, each
+    /// at the page they left it on. It runs on the first launch after
+    /// updating, and again if that was cut short; books that can't be read
+    /// are left where they were.
     func carryOverChibiMangaLibrary() async {
         // Each window asks, and only the first should carry anything over.
         guard !hasCarriedOver else { return }
@@ -72,26 +110,33 @@ final class LibraryStore {
         // One at a time, so a large library doesn't open every book at once.
         for (entry, job) in zip(entries, jobs) {
             defer { imports.removeAll { $0.id == job.id } }
-            let imported: ImportedBook
+            let source = ChibiMangaLibrary.file(for: entry)
+            let outcome: ImportOutcome
             do {
-                imported = try await BookImporter.importBook(
-                    from: ChibiMangaLibrary.file(for: entry),
-                    moving: true,
-                    page: entry.currentPage
-                )
+                outcome = try await BookImporter.importBook(from: source, page: entry.currentPage, existing: libraryFiles())
             } catch {
                 // Said once, like a failed import, rather than vanishing.
-                failures.append(ImportFailure(fileName: entry.fileName, error: DisplayError(error)))
+                report.failures.append(Self.failure(fileName: entry.fileName, error: error))
                 continue
             }
-            let book = Book(imported, at: entry.lastReadAt ?? .now)
-            // A page kept in Chibi Manga means it was being read, even for
-            // books whose pages don't map to a place here.
-            if entry.currentPage > 0 {
-                book.lastOpenedAt = entry.lastReadAt ?? .now
+            switch outcome {
+            case .added(let imported):
+                let book = Book(imported, at: entry.lastReadAt ?? .now)
+                // A page kept in Chibi Manga means it was being read, even for
+                // books whose pages don't map to a place here.
+                if entry.currentPage > 0 {
+                    book.lastOpenedAt = entry.lastReadAt ?? .now
+                }
+                context.insert(book)
+                // Chibi Manga's file goes only once the book is safely
+                // stored. Until then it stays, to be carried over again.
+                if save() {
+                    try? FileManager.default.removeItem(at: source)
+                }
+            case .alreadyInLibrary:
+                // Carried over before, just as the app was closed.
+                try? FileManager.default.removeItem(at: source)
             }
-            context.insert(book)
-            save()
         }
         ChibiMangaLibrary.finish()
     }
@@ -167,16 +212,10 @@ final class LibraryStore {
         )
     }
 
-    private func save() {
-        // A failed save leaves the change in the context, and SwiftData
-        // tries again with the next save or its autosave.
-        try? context.save()
+    /// Whether the changes were stored. A failed save leaves them in the
+    /// context, and SwiftData tries again with the next save or its autosave.
+    @discardableResult
+    private func save() -> Bool {
+        (try? context.save()) != nil
     }
-}
-
-/// A file that couldn't be added to the library, and why.
-struct ImportFailure: Identifiable, Hashable {
-    let id = UUID()
-    var fileName: String
-    var error: DisplayError
 }
