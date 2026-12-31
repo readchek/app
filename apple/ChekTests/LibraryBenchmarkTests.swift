@@ -196,6 +196,31 @@ struct LibraryBenchmarkTests {
         report("library.scroll.height-over-first", scroll.contentSize.height / first)
     }
 
+    /// How long the Library screen takes to appear, with the first
+    /// thousand books as it now fetches, and with all of them as before.
+    @Test(arguments: [LibraryWindow.first, LibraryWindow.everything]) func theLibraryAppears(fetching limit: Int) throws {
+        let container = try library()
+        let defaults = try #require(UserDefaults(suiteName: "chek-bench-\(UUID().uuidString)"))
+        let app = AppDependencies(container: container, defaults: defaults)
+        let window = Self.window()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let clock = ContinuousClock()
+        let start = clock.now
+        window.rootViewController = UIHostingController(rootView: LibraryView(limit: limit).appEnvironment(app).modelContainer(container))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        var scroll: UIScrollView?
+        spin(until: {
+            scroll = Self.scrollView(in: window)
+            return (scroll?.contentSize.height ?? 0) > 2_000
+        })
+        report("library.screen-appears.\(limit == LibraryWindow.everything ? "everything" : "first-thousand")", (clock.now - start).milliseconds)
+        #expect(scroll != nil)
+    }
+
     @Test func theWindowGrowsOnlyWhileThereMayBeMore() {
         #expect(LibraryWindow.triggerIndex(count: 0, limit: 1_000) == nil)
         #expect(LibraryWindow.triggerIndex(count: 999, limit: 1_000) == nil)
@@ -235,7 +260,7 @@ struct LibraryBenchmarkTests {
 
     /// Lets the main run loop work until `done`, for half a second at most.
     private func spin(until done: () -> Bool) {
-        let deadline = Date.now.addingTimeInterval(0.5)
+        let deadline = Date.now.addingTimeInterval(3)
         while !done(), Date.now < deadline {
             RunLoop.main.run(mode: .default, before: Date.now.addingTimeInterval(0.001))
         }

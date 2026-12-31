@@ -11,11 +11,14 @@ struct LibraryView: View {
     /// The books chosen while selecting, nil when not.
     @State private var selection: Set<UUID>?
     /// How many books the screen fetches, which grows as you scroll.
-    @State private var limit = LibraryWindow.first
+    @State private var limit: Int
     /// One book at most, only to know whether there's anything to select.
     @Query private var anyBook: [Book]
 
-    init() {
+    /// `limit` is how many books to fetch to begin with, which only the
+    /// benchmark changes, to time the screen with every book fetched.
+    init(limit: Int = LibraryWindow.first) {
+        _limit = State(initialValue: limit)
         var descriptor = FetchDescriptor<Book>()
         descriptor.fetchLimit = 1
         _anyBook = Query(descriptor)
@@ -165,7 +168,12 @@ private struct LibraryContent: View {
 
     /// Fetches more when `book` is the one near the end of what's here.
     private func fetchMore(at book: Book, trigger: UUID?) {
-        if book.id == trigger {
+        guard book.id == trigger else { return }
+        // The books arriving are below the screen, so there's nothing to
+        // animate, and animating thousands of new cells costs a hitch.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
             limit = LibraryWindow.next(after: limit)
         }
     }
