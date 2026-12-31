@@ -4,6 +4,7 @@ import { splitProps } from "solid-js"
 import * as DialogPrimitive from "@kobalte/core/dialog"
 import * as CommandPrimitive from "cmdk-solid"
 
+import { returnFocus } from "../../lib/announce.ts"
 import { cn } from "../../lib/cn.ts"
 
 // solid-ui's command menu, on cmdk-solid, in Chek's shape. Its dialog opens
@@ -40,7 +41,10 @@ const CommandDialog: Component<CommandDialogProps> = (props) => {
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay class="fixed inset-0 z-50 bg-foreground/30 data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:animate-in data-[expanded]:fade-in-0" />
         <div class="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 sm:pt-[12vh]">
-          <DialogPrimitive.Content class="w-full max-w-xl overflow-hidden rounded-2xl border bg-popover shadow-xl outline-none data-[closed]:animate-out data-[closed]:fade-out-0 data-[closed]:zoom-out-98 data-[expanded]:animate-in data-[expanded]:fade-in-0 data-[expanded]:zoom-in-98">
+          <DialogPrimitive.Content
+            class="w-full max-w-xl overflow-hidden rounded-2xl border bg-popover shadow-xl outline-none data-[closed]:animate-out data-[closed]:fade-out-0 data-[closed]:zoom-out-98 data-[expanded]:animate-in data-[expanded]:fade-in-0 data-[expanded]:zoom-in-98"
+            {...returnFocus({})}
+          >
             <DialogPrimitive.Title class="sr-only">{local.title}</DialogPrimitive.Title>
             <Command
               class="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0"
@@ -76,7 +80,7 @@ const CommandInput: Component<VoidProps<CommandPrimitive.CommandInputProps>> = (
       </svg>
       <CommandPrimitive.CommandInput
         class={cn(
-          "flex h-14 w-full bg-transparent text-[17px] outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-14 w-full bg-transparent text-[17px] outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",
           local.class,
         )}
         {...others}

@@ -128,10 +128,10 @@ function ServerSites(props: { account: Account; showHost: boolean }) {
                               "cursor-pointer disabled:cursor-default disabled:opacity-60",
                             )}
                             disabled={updating() !== undefined}
-                            aria-label={`Update ${extension.name} to ${version()}`}
                             onClick={() => void update(extension)}
                           >
                             {updating() === extension.id ? "Updating…" : `Update to ${version()}`}
+                            <span class="sr-only">, {extension.name}</span>
                           </button>
                         )}
                       </Show>

@@ -65,8 +65,7 @@ extension View {
 }
 
 private struct NowReadingAccessoryModifier: ViewModifier {
-    @Query(filter: #Predicate<Book> { $0.lastOpenedAt != nil && $0.finishedAt == nil }, sort: \Book.lastOpenedAt, order: .reverse)
-    private var books: [Book]
+    @Query(HomeQueries.latestBook) private var books: [Book]
     @Query(filter: #Predicate<RemoteReadingState> { $0.lastOpenedAt != nil }, sort: \RemoteReadingState.lastOpenedAt, order: .reverse)
     private var remote: [RemoteReadingState]
     @Query(filter: #Predicate<SourceReadingState> { $0.lastOpenedAt != nil }, sort: \SourceReadingState.lastOpenedAt, order: .reverse)

@@ -1,4 +1,4 @@
-import { Show, createSignal, onMount } from "solid-js"
+import { Match, Show, Switch, createSignal, onMount } from "solid-js"
 import { useNavigate, useSearch } from "@tanstack/solid-router"
 import {
   ApiError,
@@ -16,6 +16,8 @@ import { AlertCircle, Spinner } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
+import { serverInfo } from "../admin/api.ts"
+import { createResource } from "../lib/resource.ts"
 import { addAccount } from "./accounts.ts"
 import { Screen } from "./AppShell.tsx"
 
@@ -23,19 +25,57 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Try again."
 }
 
+/** Fails after `ms`, for racing against a request that may never answer. */
+export function late<T>(ms: number): Promise<T> {
+  return new Promise((_, reject) => setTimeout(() => reject(new Error("Timed out.")), ms))
+}
+
 /** The first screen, before any server is signed in. */
 export function Welcome() {
+  // A server nobody has claimed yet has no account to sign in with, so its
+  // own app sends the first visitor to set it up instead of asking for a
+  // name and password that can't exist.
+  const [info] = createResource(
+    () => bundled,
+    // A server that doesn't answer in time gets the sign-in form rather
+    // than a spinner that never ends.
+    () => Promise.race([serverInfo(location.origin), late<undefined>(8000)]),
+  )
   return (
-    <Page
-      title="Welcome to Chek"
-      lead={
-        demo
-          ? "This is the Chek demo, with a library of free books and comics to look around."
-          : "Read the books and comics your Chek server shares with you."
-      }
-    >
-      <SignInForm />
-    </Page>
+    <Switch>
+      <Match when={bundled && info.loading}>
+        <Page title="Welcome to Chek">
+          <p role="status" class="flex items-center gap-2.5 text-muted-foreground">
+            <Spinner class="size-[18px] text-link" />
+            Connecting…
+          </p>
+        </Page>
+      </Match>
+      <Match when={!info.error && info()?.setupRequired}>
+        <Page
+          title="Welcome to Chek"
+          lead="This server is new. Set it up to start reading: make your account, then point Chek at your books and comics."
+        >
+          <a href={`${import.meta.env.BASE_URL}admin`} class={buttonVariants({ class: "px-8" })}>
+            Set up this server
+          </a>
+        </Page>
+      </Match>
+      <Match when={true}>
+        <Page
+          title="Welcome to Chek"
+          lead={
+            demo
+              ? "This is the Chek demo, with a library of free books and comics to look around."
+              : bundled
+                ? "Sign in to read this server's books and comics."
+                : "Sign in to your Chek server to read its books and comics in this browser."
+          }
+        >
+          <SignInForm />
+        </Page>
+      </Match>
+    </Switch>
   )
 }
 
@@ -162,13 +202,45 @@ function SignInForm() {
         </p>
       </form>
       <Show when={!bundled}>
-        <p class="border-t pt-6 text-[15px] text-muted-foreground">
-          No server of your own?{" "}
-          <a href={demoServer} class={buttonVariants({ variant: "link", size: "inline" })}>
-            Try the demo
-          </a>
-        </p>
+        <NewToChek />
       </Show>
     </div>
+  )
+}
+
+/**
+ * For someone who landed here without a server: what Chek is, and the
+ * three ways in that don't need one yet.
+ */
+function NewToChek() {
+  const link = buttonVariants({ variant: "link", size: "inline" })
+  return (
+    <section class="grid gap-3 border-t pt-6 text-[15px] leading-relaxed text-muted-foreground">
+      <h2 class="text-sm font-semibold text-foreground">New to Chek?</h2>
+      <p>
+        Chek is a free, open-source reader for books and comics. A Chek server is a library you run
+        yourself, at home or anywhere, and this page reads from it.
+      </p>
+      <ul class="grid gap-2">
+        <li>
+          <a href={demoServer} class={link}>
+            Try the demo
+          </a>{" "}
+          to look around a library of free books and comics. Nothing to install.
+        </li>
+        <li>
+          <a href="https://docs.chek.page/get-started/quick-start/" class={link}>
+            Run your own server
+          </a>{" "}
+          with one Docker command, in about ten minutes.
+        </li>
+        <li>
+          <a href="https://chek.page" class={link}>
+            Get the app
+          </a>{" "}
+          to read your own files on a phone or tablet, with no server or account.
+        </li>
+      </ul>
+    </section>
   )
 }

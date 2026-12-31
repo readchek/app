@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createSignal } from "solid-js"
+import { For, Match, Show, Switch, createSignal, onMount } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { ApiError } from "../api.ts"
 import { AlertCircle, CheckCircle, Lock, Spinner } from "../components/icons.tsx"
@@ -145,7 +145,13 @@ export function Extensions() {
         <AddRepository onAdded={(added) => mutate((items) => [...(items ?? []), added])} />
 
         <Section title="People's own repositories">
-          <div class="border-y">
+          <Show when={policy.error}>
+            <Alert variant="destructive">
+              <AlertCircle />
+              <p>{message(policy.error)}</p>
+            </Alert>
+          </Show>
+          <div class={policy.error ? "hidden" : "border-y"}>
             <Toggle
               class="flex items-start justify-between gap-4 py-4 data-[disabled]:cursor-default [&:not([data-disabled])]:cursor-pointer"
               checked={policy()?.allowAnyRepository ?? false}
@@ -224,6 +230,10 @@ export function Extensions() {
   )
 }
 
+// A row is made again when its repository is replaced by a fresh answer, so
+// what was checked on sight is remembered outside it and checked once.
+const checkedOnSight = new Set<number>()
+
 function RepositoryRow(props: {
   repository: Repository
   onRefreshed: (fresh: Repository) => void
@@ -244,6 +254,16 @@ function RepositoryRow(props: {
       setBusy(false)
     }
   }
+
+  // A repository that was never read, such as the one a new server starts
+  // with on servers before 0.6.1, would say "0 extensions" until someone
+  // thought to check it.
+  const unread = () => !props.repository.fetchedAt && !props.repository.fetchError
+  onMount(() => {
+    if (!unread() || checkedOnSight.has(props.repository.id)) return
+    checkedOnSight.add(props.repository.id)
+    void refresh()
+  })
 
   const host = () => {
     const url = new URL(props.repository.url)
@@ -266,7 +286,11 @@ function RepositoryRow(props: {
             {host()}
           </span>
           <span class="text-sm text-muted-foreground">
-            {count(props.repository.extensionCount, "extension", "extensions")}
+            {unread()
+              ? busy()
+                ? "Checking for extensions…"
+                : "Not checked yet"
+              : count(props.repository.extensionCount, "extension", "extensions")}
             <Show when={props.repository.fetchedAt}>
               {(fetched) => <> · checked {ago(fetched())}</>}
             </Show>
@@ -277,10 +301,10 @@ function RepositoryRow(props: {
             <Show when={busy()}>
               <Spinner />
             </Show>
-            Check now
+            Check now<span class="sr-only">, {props.repository.name ?? host()}</span>
           </Button>
           <Button variant="ghost" size="sm" class="text-destructive" onClick={props.onRemove}>
-            Remove
+            Remove<span class="sr-only"> {props.repository.name ?? host()}</span>
           </Button>
         </div>
       </div>

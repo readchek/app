@@ -39,7 +39,10 @@ export function Book() {
     },
   )
 
-  useTitle(() => (book() ? publicationTitle(book()!.detail) : undefined))
+  useTitle(() => {
+    if (!account() || book.error) return "Book didn't open"
+    return book() ? publicationTitle(book()!.detail) : undefined
+  })
 
   const trail = (): Crumb[] => {
     const detail = book()?.detail

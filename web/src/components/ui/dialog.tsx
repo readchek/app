@@ -4,6 +4,7 @@ import { splitProps } from "solid-js"
 import * as DialogPrimitive from "@kobalte/core/dialog"
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
 
+import { returnFocus } from "../../lib/announce.ts"
 import { cn } from "../../lib/cn.ts"
 
 // solid-ui's dialog in Chek's shape: a sheet from the bottom on a phone and a
@@ -52,7 +53,7 @@ type DialogContentProps<T extends ValidComponent = "div"> =
 const DialogContent = <T extends ValidComponent = "div">(
   props: PolymorphicProps<T, DialogContentProps<T>>,
 ) => {
-  const [, rest] = splitProps(props as DialogContentProps, ["class", "children"])
+  const [, rest] = splitProps(props as DialogContentProps, ["class", "children", "onOpenAutoFocus"])
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -61,10 +62,11 @@ const DialogContent = <T extends ValidComponent = "div">(
           "relative z-50 grid max-h-[90dvh] w-full max-w-lg gap-6 overflow-y-auto rounded-t-3xl border bg-card p-6 text-card-foreground shadow-xl outline-none data-[closed]:animate-out data-[closed]:fade-out-0 data-[closed]:zoom-out-98 data-[expanded]:animate-in data-[expanded]:fade-in-0 data-[expanded]:zoom-in-98 sm:rounded-3xl sm:p-8",
           props.class,
         )}
+        {...returnFocus(props as DialogContentProps)}
         {...rest}
       >
         {props.children}
-        <DialogPrimitive.CloseButton class="absolute top-4 right-4 flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none">
+        <DialogPrimitive.CloseButton class="absolute top-4 right-4 flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
           <svg viewBox="0 0 24 24" class="size-4" aria-hidden="true">
             <path
               d="M6 6l12 12M18 6 6 18"

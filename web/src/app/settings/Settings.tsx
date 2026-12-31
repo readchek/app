@@ -3,12 +3,20 @@ import { Link } from "@tanstack/solid-router"
 import { ChevronRight, Plus } from "../../components/icons.tsx"
 import { Badge } from "../../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
+import {
+  Switch as Toggle,
+  SwitchControl as ToggleControl,
+  SwitchDescription as ToggleDescription,
+  SwitchLabel as ToggleLabel,
+  SwitchThumb as ToggleThumb,
+} from "../../components/ui/switch.tsx"
 import { Choice } from "../../components/Choice.tsx"
 import { accountKey, accounts, host, removeAccount } from "../accounts.ts"
 import { Screen, row } from "../AppShell.tsx"
 import { cn } from "../../lib/cn.ts"
 import { clearFiles } from "../files.ts"
 import { clearImages } from "../images.ts"
+import { singleKeys, useSingleKeys } from "../keys.ts"
 import {
   bookSettings,
   changeBookSettings,
@@ -51,7 +59,8 @@ export function Settings() {
           <section id="servers" class="scroll-mt-10">
             <h2 class="mb-1 text-sm font-semibold">Servers</h2>
             <p class="mb-3 text-[15px] text-muted-foreground">
-              Reading Now shows what's on every server you sign in to.
+              Reading Now shows what's on every server you sign in to. Open a server to connect the
+              Chek apps, an AI assistant or an OPDS reader to it.
             </p>
             <ul class="divide-y border-y">
               <For each={accounts()}>
@@ -60,7 +69,7 @@ export function Settings() {
                     <Link
                       to="/settings/$server"
                       params={{ server: accountKey(account) }}
-                      class="group min-w-0 rounded-lg focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
+                      class="group min-w-0 rounded-lg"
                     >
                       <p class="flex flex-wrap items-center gap-2 font-semibold">
                         <span class="truncate group-hover:underline">{host(account.server)}</span>
@@ -86,7 +95,7 @@ export function Settings() {
                               search={{ server: account.server }}
                               class={buttonVariants({ variant: "ghost", size: "sm" })}
                             >
-                              Admin panel
+                              Admin panel<span class="sr-only"> for {host(account.server)}</span>
                             </Link>
                           </Show>
                         }
@@ -96,7 +105,7 @@ export function Settings() {
                           search={{ server: account.server }}
                           class={buttonVariants({ variant: "ghost", size: "sm" })}
                         >
-                          Sign in again
+                          Sign in again<span class="sr-only"> to {host(account.server)}</span>
                         </Link>
                       </Show>
                       <Button
@@ -105,7 +114,7 @@ export function Settings() {
                         class="text-destructive"
                         onClick={() => void signOut(account.server)}
                       >
-                        Sign out
+                        Sign out<span class="sr-only"> of {host(account.server)}</span>
                       </Button>
                     </div>
                   </li>
@@ -157,6 +166,25 @@ export function Settings() {
             </div>
           </Section>
 
+          <Section title="Keyboard">
+            <Toggle
+              class="flex cursor-pointer items-start justify-between gap-4 border-y py-4"
+              checked={singleKeys()}
+              onChange={useSingleKeys}
+            >
+              <span class="grid min-w-0 gap-0.5">
+                <ToggleLabel class="text-[15px]">Single-key shortcuts</ToggleLabel>
+                <ToggleDescription>
+                  / opens search, and + and − change a page's size. Turn them off if you control
+                  Chek with your voice.
+                </ToggleDescription>
+              </span>
+              <ToggleControl class="mt-0.5">
+                <ToggleThumb />
+              </ToggleControl>
+            </Toggle>
+          </Section>
+
           <Section title="About">
             <ul class="divide-y border-y">
               <AboutLink href="https://chek.page">chek.page</AboutLink>
@@ -173,6 +201,7 @@ export function Settings() {
 const sections = [
   { id: "servers", title: "Servers" },
   { id: "reading", title: "Reading" },
+  { id: "keyboard", title: "Keyboard" },
   { id: "about", title: "About" },
 ] as const
 

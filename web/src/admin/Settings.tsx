@@ -53,7 +53,9 @@ export function Settings() {
             </div>
             <div class="flex justify-between gap-4 py-3">
               <dt class="text-muted-foreground">Version</dt>
-              <dd class="font-semibold">{info()?.version ?? "…"}</dd>
+              <dd class="font-semibold">
+                {info.error ? "Couldn't load" : (info()?.version ?? "…")}
+              </dd>
             </div>
           </dl>
           <p class="text-sm leading-relaxed text-muted-foreground">
@@ -85,7 +87,10 @@ export function Settings() {
             </TextField>
             <Show when={status()}>
               {(shown) => (
-                <Alert variant={shown().ok ? "success" : "destructive"} role="status">
+                <Alert
+                  variant={shown().ok ? "success" : "destructive"}
+                  role={shown().ok ? "status" : "alert"}
+                >
                   {shown().ok ? <CheckCircle /> : <AlertCircle />}
                   <p>{shown().text}</p>
                 </Alert>

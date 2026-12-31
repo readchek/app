@@ -4,13 +4,13 @@ Guidance for anyone changing this repository, human or agent. Read it before wri
 
 ## What this is
 
-The native Chek apps for iPhone, iPad and Android. Chek is a reader for books and comics wherever they are kept: local files first, then libraries served by Chek's own server, Komga and Kavita. Product direction lives in [readchek/chek's docs/product.md](https://github.com/readchek/chek/blob/main/docs/product.md).
+The native Chek apps for iPhone, iPad and Android. Chek is a reader for books and comics wherever they are kept: local files first, then libraries served by Chek's own server, which also reads Komga and Kavita libraries. The apps don't connect to Komga or Kavita directly. Product direction lives in [readchek/chek's docs/product.md](https://github.com/readchek/chek/blob/main/docs/product.md).
 
 ## Decisions already made
 
 - **Reading goes through Chek Reader.** Opening, laying out and paging publications belong to [readchek/chek-reader](https://github.com/readchek/chek-reader). When the app needs something the reader can't do, change the package rather than working around it here, since other apps use it too.
 - **Local reading needs no account or server.** Server sources are added alongside the on-device library, not in place of it.
-- **App identity.** Chek replaces Chibi Manga on the App Store, so it keeps Chibi Manga's bundle id `run.chibi.manga` and team `KZX5HZ32P9`, and its version and build stay above Chibi Manga's last builds (1.6, build 13); the next build after 2.0 (12) is 14. Chek's SwiftData store is named `Chek` so it never opens the default store Chibi Manga left on updated devices. The books Chibi Manga imported (`Documents/imports`, listed in `.library.json`) move into Chek's library on first launch, keeping each one's page.
+- **App identity.** Chek replaces Chibi Manga on the App Store, so it keeps Chibi Manga's bundle id `run.chibi.manga` and team `KZX5HZ32P9`, and its version and build stay above Chibi Manga's last builds (1.6, build 13); every new build number is higher than the last one in the Xcode project. Chek's SwiftData store is named `Chek` so it never opens the default store Chibi Manga left on updated devices. The books Chibi Manga imported (`Documents/imports`, listed in `.library.json`) move into Chek's library on first launch, keeping each one's page.
 - **Platforms.** Build with Xcode 27 and Swift 6.4, and deploy to iOS and iPadOS 26 or later. Put 27-only APIs behind `if #available`.
 - **SwiftUI and SwiftData.** Books are `Book` models; each book's file and cover live in their own folder under Application Support, found by the book's id, because the app container's path changes between installs.
 - **Mature content is turned on only on the web.** Under App Review Guideline 1.2, adult content from a web service must be off by default and turned on through a website. The iOS app offers Everyone and Teen and links to the web app in `web/` (app.chek.page), where adults turn on Mature after confirming their age. Don't add a way to turn it on in the app.
@@ -21,31 +21,71 @@ The native Chek apps for iPhone, iPad and Android. Chek is a reader for books an
 - **Positions** are Chek Reader `Locator` values, stored as their Readium-compatible JSON.
 - **State.** Every value has one owner allowed to change it: a store, a screen model or a view's own `@State`. Phases are enums, not booleans, and stored data is versioned in `ChekSchema`. [docs/architecture.md](docs/architecture.md) has the layers and rules; read it before adding a screen, store or model.
 
-## Build
+## Layout
 
-```sh
-xcodebuild build -project apple/Chek.xcodeproj -scheme Chek \
-  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
-```
+| Path | Contents |
+| --- | --- |
+| `apple/` | The iOS and iPadOS app (`Chek.xcodeproj`), unit tests in `ChekTests`, App Store art |
+| `android/` | The Android app; see [android/README.md](android/README.md) |
+| `web/` | The web app, admin panel and demo; code in `src/app`, `src/admin`, `src/demo` |
+| `docs/` | [architecture.md](docs/architecture.md), [design.md](docs/design.md), [language.md](docs/language.md) and [decision records](docs/adr/README.md) |
 
-CI runs the unit tests in `apple/ChekTests` on every pull request, on an iPhone simulator of its own named "Chek CI" that it leaves running between runs. Building for that simulator is CI's build check, so it doesn't also run the build above unless no simulator can start:
+Read [docs/design.md](docs/design.md) before changing a screen and
+[docs/language.md](docs/language.md) before writing user-facing text.
+
+## Build and test
+
+The iOS app needs a Mac with Xcode 27:
 
 ```sh
 xcodebuild test -project apple/Chek.xcodeproj -scheme Chek \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGNING_ALLOWED=NO
 ```
 
-For `android/`, run this there:
+CI runs those tests in a simulator of its own named "Chek CI". To only build,
+use `xcodebuild build` with `-destination 'generic/platform=iOS Simulator'`.
+
+Android needs JDK 21 and the Android SDK with `platforms;android-37.2`. In `android/`:
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
-The unit tests in `android/app/src/test` run on the JVM with no device; CI runs them on every pull request.
+The web app, in `web/`:
 
-For `web/`, run `bun run typecheck`, `bun run lint`, `bun run format:check`, `bun run test` and `bun run build` there; CI runs them too.
+```sh
+bun install --frozen-lockfile
+bun run typecheck && bun run lint && bun run format:check && bun run test && bun run build
+bun run test:a11y      # every screen of that build in Chrome, or the browser CHROME_PATH names
+bun run build:server   # what the Chek server bundles
+bun run dev            # http://localhost:18358
+bun run dev:demo       # the demo, with no server
+```
 
-Before you push, build what you changed and run the tests. Tests cover logic that doesn't need a screen: address parsing, titles, statuses, settings, decoding. Add one when you fix a bug in such code. If your environment can't build the app, say so in the PR rather than guessing.
+`test:a11y` runs axe on every screen, drives the keyboard and fails each request
+in turn. Add new screens to the list in `web/a11y/checks.ts`.
+
+The Android unit tests in `android/app/src/test` run on the JVM with no device.
+CI checks the iOS app, `web/` and those tests. A pull request that changes
+`android/` also gets a release build from the Android release workflow.
+
+Before you push, build what you changed and run the tests. Tests cover logic that
+doesn't need a screen: address parsing, titles, statuses, settings, decoding. Add
+one when you fix a bug in such code. If your environment can't build the app, say
+so in the PR rather than guessing.
+
+## Gotchas
+
+- Every push to `main` that changes `web/` deploys app.chek.page and
+  demo.chek.page. The Chek server's image also builds `web/` from this
+  repository, at the commit its `Dockerfile` pins.
+- `@readchek/reader` in `web/package.json` is pinned to a chek-reader commit and
+  the iOS package to a release. Android keeps its own copy of `Web/dist` in
+  `android/app/src/main/assets/reader`, so a reader fix has three places to land.
+- A change to a SwiftData model needs a new `ChekSchema` version and a migration
+  stage. Never edit a shipped version.
+- The app talks to servers of different versions. Don't require an endpoint or
+  field that older Chek servers lack without a fallback.
 
 ## Code conventions
 
@@ -55,12 +95,20 @@ Before you push, build what you changed and run the tests. Tests cover logic tha
   - Use `.leading` and `.trailing`, never left and right.
   - Don't use soft-deprecated APIs such as `NavigationView` or the old `onChange`.
 - **Web data loading.** In `web/`, import `createResource` from `src/lib/resource.ts`, never from `solid-js`. Solid's own resources suspend the router's transition, so a screen would stay hidden until every request on it answered. Show placeholders while a resource is undefined instead.
+- **Web accessibility.** In `web/`, every screen's content is in the `main` that `ScreenFocus` moves focus to. Leave focus outlines to the one rule in `styles.css`. When a button repeats down a list, finish its name with `sr-only` text rather than an `aria-label`, so what's seen stays in its name.
+- **Web grids that can grow long.** In `web/`, a cover grid fed by a paged list uses `LongCoverGrid` from `src/app/Shelf.tsx`, which draws only the rows near the screen once the list passes 240 items. `CoverGrid` is for grids that stay short.
 - **Localization.** User-facing strings go through `Localizable.xcstrings`.
 - **Style.** Four-space indentation, one type per file where practical, and comments that explain why rather than what.
 
 ## Pull requests
 
-- For now, while the app's shape is still being worked out, commit straight to `main` at meaningful checkpoints instead of opening PRs. The same goes for Chek Reader changes the app needs.
-- Once PRs are back: branch from `main`, keep each PR to one change, and merge by squash.
+- Branch from `main`, keep each PR to one change, and merge by squash. Merging
+  deploys the web app, so merge only with a maintainer's approval.
 - Fill in the PR template with "Before", "After" and "How" in plain language.
-- Update the README when requirements or usage change, and this file when a convention or decision changes.
+- Update the README when requirements or usage change, and this file when a
+  convention or decision changes.
+
+## Skills
+
+`.claude/skills` has the repeated workflows: `verify`, `update-reader-assets`
+and `update-demo`.

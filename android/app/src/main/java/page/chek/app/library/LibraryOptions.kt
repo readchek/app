@@ -42,22 +42,35 @@ data class LibraryOptions(
 
 /** Compares strings the way people read numbers: "2" before "10". */
 object NaturalOrder : Comparator<String> {
+    // Only 0 to 9 count as numbers. Other scripts' digits, such as "９" or
+    // "٣", compare as letters: taking them for numbers by length while
+    // letters compare by code let three titles each sort before the next
+    // in a circle, and sorting such a library threw.
+    private fun isDigit(c: Char) = c in '0'..'9'
+
     override fun compare(a: String, b: String): Int {
         var i = 0
         var j = 0
         while (i < a.length && j < b.length) {
             val ca = a[i]
             val cb = b[j]
-            if (ca.isDigit() && cb.isDigit()) {
-                val si = i
-                val sj = j
-                while (i < a.length && a[i].isDigit()) i++
-                while (j < b.length && b[j].isDigit()) j++
-                val na = a.substring(si, i).trimStart('0')
-                val nb = b.substring(sj, j).trimStart('0')
-                if (na.length != nb.length) return na.length - nb.length
-                val c = na.compareTo(nb)
-                if (c != 0) return c
+            if (isDigit(ca) && isDigit(cb)) {
+                // Compared in place, without cutting the numbers out as new
+                // strings: sorting a large library compares many thousands.
+                var si = i
+                var sj = j
+                while (i < a.length && isDigit(a[i])) i++
+                while (j < b.length && isDigit(b[j])) j++
+                while (si < i && a[si] == '0') si++
+                while (sj < j && b[sj] == '0') sj++
+                // Without leading zeros, the longer number is the larger.
+                if (i - si != j - sj) return (i - si) - (j - sj)
+                while (si < i) {
+                    val c = a[si].compareTo(b[sj])
+                    if (c != 0) return c
+                    si++
+                    sj++
+                }
             } else {
                 val c = ca.lowercaseChar().compareTo(cb.lowercaseChar())
                 if (c != 0) return c

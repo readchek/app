@@ -3,7 +3,7 @@ import { createResource } from "../lib/resource.ts"
 import { Link, useNavigate, useParams } from "@tanstack/solid-router"
 import { AlertCircle, CheckCircle, Spinner } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
-import { Button } from "../components/ui/button.tsx"
+import { Button, buttonVariants } from "../components/ui/button.tsx"
 import {
   Dialog,
   DialogContent,
@@ -17,8 +17,18 @@ import { Skeleton } from "../components/ui/skeleton.tsx"
 import { Heading, adminSession } from "./AdminShell.tsx"
 import { SCAN_POLL_MS, ScanStatus, origin } from "./Libraries.tsx"
 import { ScanFailures } from "./ScanFailures.tsx"
-import { deleteLibrary, library, renameLibrary, scanLibrary, users } from "./api.ts"
+import {
+  type Library,
+  type LibraryContents,
+  deleteLibrary,
+  library,
+  libraryContents,
+  renameLibrary,
+  scanLibrary,
+  users,
+} from "./api.ts"
 import { ago, call, count, message } from "./util.ts"
+import { found } from "./words.ts"
 
 /** A titled part of a screen, set apart by a rule like the settings page's lists. */
 export function Section(props: { title: string; children: JSX.Element }) {
@@ -30,6 +40,68 @@ export function Section(props: { title: string; children: JSX.Element }) {
   )
 }
 
+/**
+ * What the library holds: how much, with the way to start reading, or why
+ * a finished scan may have found nothing. Without it a scan of the wrong
+ * folder looks the same as a scan that worked.
+ */
+function Found(props: { library: Library; contents: LibraryContents; counting: boolean }) {
+  // While the count is being asked for again it may be behind the scan,
+  // so it reads as a count so far and never as "nothing found".
+  const scanning = () => props.library.scan.status === "scanning" || props.counting
+  const source = () =>
+    props.library.source?.type === "komga"
+      ? "Komga"
+      : props.library.source?.type === "kavita"
+        ? "Kavita"
+        : undefined
+  return (
+    <Switch>
+      <Match when={props.contents.books > 0}>
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <p class="text-[15px]">
+            {scanning() ? "Found so far: " : "Chek has "}
+            {found(props.contents)}
+            {scanning() ? "." : " here."}
+          </p>
+          <Link to="/" class={buttonVariants({ size: "sm" })}>
+            Start reading
+          </Link>
+        </div>
+      </Match>
+      <Match
+        when={
+          !scanning() && props.library.scan.status !== "failed" && props.library.scan.finishedAt
+        }
+      >
+        <Alert>
+          <AlertCircle />
+          <p>
+            <Switch>
+              <Match when={props.library.kind === "folder"}>
+                No books or comics found in{" "}
+                <span class="font-mono text-[14px]" dir="ltr">
+                  {props.library.path}
+                </span>
+                . Chek reads EPUB, PDF, CBZ, CBR, CB7, CBT, MOBI, AZW3, FB2, Markdown and text
+                files, in this folder and the folders inside it. With Docker, check that your folder
+                is mounted into the container at this path.
+              </Match>
+              <Match when={source()}>
+                Nothing found on {source()} yet. Check that the account Chek signs in with can see
+                books there.
+              </Match>
+              <Match when={true}>
+                Nothing here yet. Series you follow from a site show up here.
+              </Match>
+            </Switch>
+          </p>
+        </Alert>
+      </Match>
+    </Switch>
+  )
+}
+
 export function LibraryDetail() {
   const session = adminSession()
   const navigate = useNavigate()
@@ -37,6 +109,12 @@ export function LibraryDetail() {
   const id = () => Number(params().libraryId)
   const [shown, { refetch, mutate }] = createResource(id, (id) => call(library(session, id)))
   const [people] = createResource(() => call(users(session)))
+  // Counted again each time the library is asked for, so the number grows
+  // while a scan runs and settles when it ends.
+  const [contents] = createResource(
+    () => shown.latest && { id: id(), scan: shown.latest.scan },
+    ({ id }) => call(libraryContents(session, id)),
+  )
   const [status, setStatus] = createSignal<{ text: string; ok: boolean }>()
   const [busy, setBusy] = createSignal<"scan" | "rename" | "delete">()
   const [confirming, setConfirming] = createSignal(false)
@@ -105,7 +183,7 @@ export function LibraryDetail() {
             <div class="grid gap-10">
               <Section title="Scan">
                 <div class="flex flex-wrap items-center justify-between gap-4">
-                  <div class="grid gap-1">
+                  <div class="grid gap-1" role="status">
                     <ScanStatus library={current()} />
                     <Show when={current().scan.status === "scanning"}>
                       <span class="text-[15px] text-muted-foreground">
@@ -137,9 +215,14 @@ export function LibraryDetail() {
                     </Alert>
                   )}
                 </Show>
+                <Show when={contents.latest}>
+                  {(found) => (
+                    <Found library={current()} contents={found()} counting={contents.loading} />
+                  )}
+                </Show>
                 <p class="text-sm text-muted-foreground">
                   {current().kind === "folder"
-                    ? "Folders are scanned when the server starts and whenever you ask. Unchanged files are skipped."
+                    ? "Folders are scanned when the server starts, every hour unless you changed that, and whenever you ask. Unchanged files are skipped."
                     : "Sources sync when the server starts, every hour, and whenever you ask."}
                 </p>
               </Section>
@@ -147,7 +230,16 @@ export function LibraryDetail() {
               <Section title="Who can read it">
                 <p class="text-[15px] leading-relaxed text-muted-foreground">
                   Every admin, and{" "}
-                  <Show when={readers().length > 0} fallback="no readers yet">
+                  <Show
+                    when={readers().length > 0}
+                    fallback={
+                      people.error
+                        ? "readers that couldn't be loaded"
+                        : people()
+                          ? "no readers yet"
+                          : "…"
+                    }
+                  >
                     {count(readers().length, "reader", "readers")}:{" "}
                     <span class="text-foreground">
                       {readers()
@@ -184,7 +276,10 @@ export function LibraryDetail() {
 
               <Show when={status()}>
                 {(shownStatus) => (
-                  <Alert variant={shownStatus().ok ? "success" : "destructive"} role="status">
+                  <Alert
+                    variant={shownStatus().ok ? "success" : "destructive"}
+                    role={shownStatus().ok ? "status" : "alert"}
+                  >
                     {shownStatus().ok ? <CheckCircle /> : <AlertCircle />}
                     <p>{shownStatus().text}</p>
                   </Alert>

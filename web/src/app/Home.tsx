@@ -213,8 +213,33 @@ function RecentlyAdded(props: { account: Account; showHost: boolean }) {
               <section class="mb-10">
                 <h2 class="mb-2 text-[22px] leading-tight tracking-[-0.03em]">Recently Added</h2>
                 <p class="text-[15px] text-muted-foreground">
-                  Nothing on {host(props.account.server)} yet. Books and comics show up here once
-                  its admin adds a library.
+                  <Show
+                    when={props.account.user.role === "admin"}
+                    fallback={
+                      <>
+                        Nothing on {host(props.account.server)} yet. Books and comics show up here
+                        once its admin adds a library and gives you access.
+                      </>
+                    }
+                  >
+                    Nothing on {host(props.account.server)} yet.{" "}
+                    <Link
+                      to="/admin/libraries/new"
+                      search={{ server: props.account.server }}
+                      class={buttonVariants({ variant: "link", size: "inline" })}
+                    >
+                      Add a library
+                    </Link>{" "}
+                    to see its books and comics here, or{" "}
+                    <Link
+                      to="/sites/$server/manage"
+                      params={{ server: accountKey(props.account) }}
+                      class={buttonVariants({ variant: "link", size: "inline" })}
+                    >
+                      add a site
+                    </Link>{" "}
+                    to read free comics and classics from the web.
+                  </Show>
                 </p>
               </section>
             }
@@ -302,7 +327,7 @@ function SiteShelves(props: { account: Account }) {
                   params={{ server: accountKey(props.account), extensionId: shelf.site.id }}
                   class={buttonVariants({ variant: "link", size: "inline" })}
                 >
-                  See all
+                  See all<span class="sr-only"> of {shelf.site.name}</span>
                 </Link>
               }
             >

@@ -46,6 +46,7 @@ import {
   type Neighbor,
   type Neighbors,
   PageButtons,
+  PageStatus,
   type Positions,
   TopBar,
   arriveBy,
@@ -53,6 +54,7 @@ import {
   createKeeper,
   createReaderKeys,
   settleWheel,
+  sliderKeys,
   takeArrival,
   useCloseReader,
 } from "./shared.tsx"
@@ -248,6 +250,19 @@ export function BookReader(props: { book: BookSource }) {
     return `${Math.round(progress * 100)}%`
   }
 
+  const slider = sliderKeys({
+    rtl: () => rtl,
+    turn: (forward) => {
+      const place = location()
+      // Past the ends is another book, which isn't on the slider.
+      const atStart =
+        place?.edge === "before" || (place?.position === 1 && place.page === 0 && !place.edge)
+      if (forward ? place?.atEnd : atStart) return
+      return forward ? view?.next() : view?.previous()
+    },
+    goToEnd: (last) => view?.goToProgression(last ? progressionOf(total()) : 0),
+  })
+
   return (
     <div
       ref={(node) => arrival && settleWheel(node)}
@@ -261,7 +276,13 @@ export function BookReader(props: { book: BookSource }) {
         if (event.pointerType === "mouse" && (event.movementX || event.movementY)) controls.moved()
       }}
     >
-      <div ref={(node) => (element = node)} class="absolute inset-0" aria-label="Book" />
+      <div
+        ref={(node) => (element = node)}
+        class="absolute inset-0"
+        role="group"
+        aria-label="Book"
+      />
+      <PageStatus>{scrub() === undefined && label()}</PageStatus>
 
       <TopBar
         controls={controls}
@@ -376,7 +397,9 @@ export function BookReader(props: { book: BookSource }) {
 
       <Show when={failure()}>
         <div class="absolute inset-x-0 top-24 z-10 flex justify-center px-4">
-          <p class="max-w-md rounded-2xl border bg-card p-4 text-[15px] shadow-xl">{failure()}</p>
+          <p role="alert" class="max-w-md rounded-2xl border bg-card p-4 text-[15px] shadow-xl">
+            {failure()}
+          </p>
         </div>
       </Show>
 
@@ -417,11 +440,11 @@ export function BookReader(props: { book: BookSource }) {
       <BottomBar controls={controls}>
         <Slider
           class="flex-row"
+          ref={slider}
           value={[shownPosition()]}
           minValue={1}
           maxValue={Math.max(total(), 2)}
           inverted={rtl}
-          getValueLabel={(params) => scrubLabel(params.values[0]!)}
           onChange={(values) => setScrub(values[0]!)}
           onChangeEnd={(values) => void view?.goToProgression(progressionOf(values[0]!))}
           disabled={total() < 2}
@@ -429,14 +452,12 @@ export function BookReader(props: { book: BookSource }) {
           <SliderLabel class="sr-only">Place in the book</SliderLabel>
           <SliderTrack>
             <SliderFill />
-            <SliderThumb />
+            <SliderThumb aria-valuetext={`${scrubLabel(shownPosition())}, ${percent()}`} />
           </SliderTrack>
         </Slider>
         <ChapterButtons neighbors={neighbors} rtl={rtl} go={(neighbor) => go(neighbor)}>
           <p class="flex min-w-0 justify-center gap-3 text-[13px] text-muted-foreground tabular-nums">
-            <span class="min-w-0 truncate" aria-live="polite">
-              {label()}
-            </span>
+            <span class="min-w-0 truncate">{label()}</span>
             <span>{percent()}</span>
           </p>
         </ChapterButtons>

@@ -25,10 +25,8 @@ struct HomeView: View {
 }
 
 private struct HomeContent: View {
-    @Query(filter: #Predicate<Book> { $0.lastOpenedAt != nil && $0.finishedAt == nil }, sort: \Book.recentAt, order: .reverse)
-    private var startedBooks: [Book]
-    @Query(filter: #Predicate<Book> { $0.lastOpenedAt == nil && $0.finishedAt == nil }, sort: \Book.addedAt, order: .reverse)
-    private var newBooks: [Book]
+    @Query(HomeQueries.startedBooks) private var startedBooks: [Book]
+    @Query(HomeQueries.newBooks) private var newBooks: [Book]
     @Query(filter: #Predicate<RemoteReadingState> { $0.lastOpenedAt != nil }, sort: \RemoteReadingState.updatedAt, order: .reverse)
     private var remoteStates: [RemoteReadingState]
     @Query(filter: #Predicate<SourceReadingState> { $0.lastOpenedAt != nil }, sort: \SourceReadingState.lastOpenedAt, order: .reverse)
@@ -86,7 +84,7 @@ private struct HomeContent: View {
                     }
                     FollowingShelf()
                     if !newBooks.isEmpty {
-                        Shelf(title: "Recently Added", items: newBooks.prefix(20).map(PublicationItem.init))
+                        Shelf(title: "Recently Added", items: newBooks.map(PublicationItem.init))
                             .shelfRow()
                     }
                     // A shelf per shared library, headed by its name and
@@ -156,7 +154,7 @@ private struct HomeContent: View {
             let cover = servers.cover(of: publication.id, on: publication.server)
             dated.append((PublicationItem(publication, status: elsewhere.status, cover: cover), elsewhere.date))
         }
-        return dated.sorted { $0.1 > $1.1 }.prefix(20).map(\.0)
+        return dated.sorted { $0.1 > $1.1 }.prefix(HomeQueries.shelfLength).map(\.0)
     }
 }
 

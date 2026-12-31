@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import page.chek.app.AppContainer
+import page.chek.app.data.StoreFiles
 import page.chek.app.data.api.ChekJson
 import page.chek.app.data.api.Locator
 import page.chek.app.reader.ProgressStore
@@ -135,7 +136,7 @@ class LibraryStore(private val app: AppContainer) {
                 when (val outcome = withContext(Dispatchers.IO) { BookImporter.finish(staged, root, _books.value) }) {
                     is ImportOutcome.Added -> {
                         try {
-                            writeLock.withLock { save(_books.value + outcome.book) }
+                            writeLock.withLock { saveAdded(outcome.book) }
                         } catch (e: IOException) {
                             // Not on the list, so not a book: its folder goes too.
                             withContext(Dispatchers.IO) { File(root, outcome.book.id).deleteRecursively() }
@@ -187,44 +188,26 @@ class LibraryStore(private val app: AppContainer) {
     fun remove(books: Collection<Book>) {
         val ids = books.map { it.id }.toSet()
         scope.launch {
-            // With no space left the list can't be written, and removing
-            // books is how space is made: they go all the same, and the
-            // list is written again once their files are gone.
-            val saved = writeLock.withLock {
-                val kept = _books.value.filterNot { it.id in ids }
-                try {
-                    save(kept)
-                    true
-                } catch (e: IOException) {
-                    _books.value = kept
-                    false
-                }
-            }
-            for (id in ids) progress.remove("local/$id")
-            withContext(Dispatchers.IO) { ids.forEach { File(root, it).deleteRecursively() } }
-            if (!saved) {
-                writeLock.withLock {
-                    try {
-                        save(_books.value)
-                    } catch (e: IOException) {
-                        // Still in memory, and written with the next change.
-                    }
-                }
+            writeLock.withLock { save(_books.value.filterNot { it.id in ids }) }
+            progress.removeAll(ids.map { "local/$it" })
+            withContext(Dispatchers.IO) {
+                // The library stops listing a book before its file goes, so a crash between the two never lists a book that's gone.
+                StoreFiles.flush()
+                ids.forEach { File(root, it).deleteRecursively() }
             }
         }
     }
 
     fun markFinished(books: Collection<Book>) {
-        for (book in books) {
+        progress.saveAll(books.associate { book ->
             val key = book.ref.storageKey
-            val existing = progress.position(key)
-            progress.save(key, SavedPosition(locator = existing?.locator ?: Locator(href = ""), progression = 1.0, title = book.title))
-        }
+            key to SavedPosition(locator = progress.position(key)?.locator ?: Locator(href = ""), progression = 1.0, title = book.title)
+        })
     }
 
     /** Clears the book's place, so it reads as new. */
     fun markUnread(books: Collection<Book>) {
-        for (book in books) progress.remove(book.ref.storageKey)
+        progress.removeAll(books.map { it.ref.storageKey })
     }
 
     fun readingItem(book: Book) = book.readingItem(root, progress.position(book.ref.storageKey))
@@ -248,16 +231,33 @@ class LibraryStore(private val app: AppContainer) {
         }
     }
 
-    /** Writes the list, then shows it. Throws when it can't be written, and the books shown stay as they were. */
-    private suspend fun save(books: List<Book>) {
-        val text = ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = books))
-        withContext(Dispatchers.IO) {
-            // Written beside and renamed, so a crash mid-write never loses the library.
-            val temp = File(file.parentFile, "library.json.tmp")
-            temp.writeText(text)
-            if (!temp.renameTo(file)) throw IOException("couldn't replace library.json")
-        }
+    /** Shows the list and writes it soon after, as every other change does. A write that fails is tried again with the next change. */
+    private fun save(books: List<Book>) {
         _books.value = books
+        // Turning the whole library into text grows with the library, so it
+        // happens on the store thread, never the main one, and books added
+        // in a burst share a write. StoreFiles writes beside and renames, so
+        // a crash mid-write never loses the library.
+        StoreFiles.writeLater(file) { ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = _books.value)) }
+    }
+
+    /**
+     * Adds an imported book to the list and waits until the list is
+     * written. A book that's only in memory would be lost at the next
+     * start, and its folder cleared as a leftover, so an import isn't
+     * called done before this. Throws when the list can't be written, and
+     * the book is off the list again.
+     */
+    private suspend fun saveAdded(book: Book) {
+        _books.value = _books.value + book
+        try {
+            withContext(Dispatchers.IO) {
+                StoreFiles.write(file, ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = _books.value)))
+            }
+        } catch (e: IOException) {
+            save(_books.value.filterNot { it.id == book.id })
+            throw e
+        }
     }
 }
 

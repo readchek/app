@@ -6,6 +6,10 @@ const appName = "Chek"
 // screen that's still mounted for a moment, so the newest ask wins, and the
 // tab goes back to the app's name only once no screen asks for one.
 let asks = 0
+let sets = 0
+
+/** How many times a screen has given its title, to tell one that has from one still loading. */
+export const titleSets = () => sets
 
 /**
  * Puts `title` in the browser tab, as a website does, so history, bookmarks
@@ -16,7 +20,9 @@ export function useTitle(title: () => string | undefined) {
   asks += 1
   createEffect(() => {
     const current = title()?.trim()
-    if (current) document.title = `${current} · ${appName}`
+    if (!current) return
+    document.title = `${current} · ${appName}`
+    sets += 1
   })
   onCleanup(() => {
     asks -= 1

@@ -60,7 +60,7 @@ export function SiteSeries() {
     ({ account, id, seriesId }) => siteSeries(account, id, seriesId),
   )
 
-  useTitle(() => series()?.title)
+  useTitle(() => (!account() || series.error ? "Series didn't open" : series()?.title))
 
   return (
     <Screen
@@ -292,16 +292,16 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
                   {(text) => <p class="[overflow-wrap:anywhere]">{text}</p>}
                 </For>
               </div>
-              <Show when={!expanded()}>
-                <Button
-                  variant="link"
-                  size="inline"
-                  class="mt-1 text-[15px]"
-                  onClick={() => setExpanded(true)}
-                >
-                  More
-                </Button>
-              </Show>
+              <Button
+                variant="link"
+                size="inline"
+                class="mt-1 text-[15px]"
+                aria-expanded={expanded()}
+                onClick={() => setExpanded((now) => !now)}
+              >
+                {expanded() ? "Less" : "More"}
+                <span class="sr-only"> about {props.series.title}</span>
+              </Button>
             </div>
           </Show>
         </>
@@ -385,7 +385,11 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
                         </span>
                       </span>
                       <Show when={place() && !finished()}>
-                        <span class="size-2 shrink-0 rounded-full bg-link" aria-label="Started" />
+                        <span
+                          class="size-2 shrink-0 rounded-full bg-link"
+                          role="img"
+                          aria-label="Started"
+                        />
                       </Show>
                     </Link>
                   </li>

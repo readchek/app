@@ -73,6 +73,11 @@ const ToggleGroupItem = <T extends ValidComponent = "button">(
         }),
         local.class,
       )}
+      // Kobalte takes Escape to mean "press nothing", which would keep the
+      // dialog the group is in from closing on it.
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key === "Escape") event.stopPropagation()
+      }}
       {...others}
     />
   )

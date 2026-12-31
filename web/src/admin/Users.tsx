@@ -52,7 +52,7 @@ export function Users() {
                     <Link
                       to="/admin/users/$userId"
                       params={{ userId: String(user.id) }}
-                      class="-mx-3 flex items-center gap-4 rounded-xl px-3 py-4 transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
+                      class="-mx-3 flex items-center gap-4 rounded-xl px-3 py-4 transition-colors hover:bg-muted/60"
                     >
                       <span class="grid min-w-0 flex-1 gap-0.5">
                         <span class="flex items-center gap-2 font-semibold">
