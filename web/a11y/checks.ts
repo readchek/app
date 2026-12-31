@@ -1,0 +1,288 @@
+// What a browser can check of how Chek works without a mouse or without
+// seeing it: axe's rules on every screen, and how focus moves. Run after a
+// build with `bun run test:a11y`. What needs a person and a screen reader is
+// on the checklist instead.
+
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import type { Browser, Page } from "playwright-core"
+import { type Options, launch, open } from "./browser.ts"
+import { reading } from "./server.ts"
+
+const site = "/sites/chek.test/page.chek.peppercarrot"
+const chapter =
+  "/chapter/chek.test/page.chek.peppercarrot?series=ferry&chapter=two&title=Crossing%202"
+
+const screens: Record<string, string> = {
+  "/": "home",
+  "/shared": "shared libraries",
+  "/shared/chek.test/libraries/1": "library",
+  "/shared/chek.test/series/1": "series",
+  "/shared/chek.test/books/1": "book",
+  "/sites": "sites",
+  "/sites/chek.test/manage": "manage sites",
+  [site]: "site",
+  [`${site}/series?id=ferry`]: "site series",
+  "/search": "search",
+  "/search?q=night": "search results",
+  "/settings": "settings",
+  "/settings/chek.test": "account settings",
+  "/settings/content": "content settings",
+  "/sign-in": "sign in",
+  "/read/chek.test/1": "comic reader",
+  "/read/chek.test/3": "book reader",
+  [chapter]: "chapter reader",
+  "/admin/libraries": "admin libraries",
+  "/admin/libraries/new": "admin new library",
+  "/admin/libraries/2": "admin library",
+  "/admin/users": "admin people",
+  "/admin/users/new": "admin new person",
+  "/admin/users/2": "admin person",
+  "/admin/extensions": "admin extensions",
+  "/admin/settings": "admin settings",
+  "/nope": "missing",
+}
+const readers = ["/read/chek.test/1", "/read/chek.test/3", chapter]
+
+let browser: Browser
+let axe: string
+beforeAll(async () => {
+  browser = await launch()
+  axe = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir)).text()
+})
+afterAll(() => browser?.close())
+
+/** Runs `check` on `path` once the screen has settled. */
+async function on(path: string, options: Options, check: (page: Page) => Promise<void>) {
+  const page = await open(browser, path, { reading, ...options })
+  try {
+    await page.waitForLoadState("networkidle")
+    await page.locator("h1").first().waitFor({ state: "attached" })
+    await check(page)
+  } finally {
+    await page.context().close()
+  }
+}
+
+/** What axe finds wrong, one line for each element. */
+async function violations(page: Page): Promise<string[]> {
+  await page.evaluate(axe)
+  return page.evaluate(async () => {
+    const { axe } = window as unknown as { axe: typeof import("axe-core") }
+    const result = await axe.run(document, {
+      iframes: false,
+      runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"],
+    })
+    return result.violations.flatMap((rule) =>
+      rule.nodes.map((node) => `${rule.id}: ${node.target.join(" ")} (${rule.help})`),
+    )
+  })
+}
+
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const element = document.activeElement as HTMLElement | null
+    return element === document.body || !element
+      ? "nothing"
+      : element.id === "main"
+        ? "main"
+        : (element.getAttribute("aria-label") ?? element.textContent ?? "").trim()
+  })
+
+const looks: Record<string, Options> = {
+  light: {},
+  dark: { dark: true },
+  phone: { phone: true, touch: true },
+}
+for (const [path, name] of Object.entries(screens)) {
+  for (const [look, options] of Object.entries(looks)) {
+    test.concurrent(`axe: ${name}, ${look}`, () =>
+      on(path, options, async (page) => expect(await violations(page)).toEqual([])))
+  }
+}
+for (const path of ["/", "/admin"]) {
+  test.concurrent(`axe: ${path} signed out`, () =>
+    on(path, { signedIn: false }, async (page) => expect(await violations(page)).toEqual([])))
+}
+
+/** Opens what only shows on request, by pressing the named controls. */
+const overlays: [name: string, path: string, press: (page: Page) => Promise<void>][] = [
+  ["search palette", "/", (page) => page.keyboard.press("/")],
+  [
+    "contents",
+    readers[1]!,
+    (page) => page.getByRole("button", { name: "Contents" }).press("Enter"),
+  ],
+  ["chapters", chapter, (page) => page.getByRole("button", { name: "Chapters" }).press("Enter")],
+  ...readers.map((path): (typeof overlays)[number] => [
+    `reading settings, ${screens[path]}`,
+    path,
+    (page) => page.getByRole("button", { name: "Reading settings" }).press("Enter"),
+  ]),
+  [
+    "comments",
+    chapter,
+    (page) =>
+      page
+        .getByRole("button", { name: /comment/i })
+        .first()
+        .press("Enter"),
+  ],
+  [
+    "folder picker",
+    "/admin/libraries/new",
+    (page) => page.getByRole("button", { name: "Browse" }).press("Enter"),
+  ],
+  [
+    "remove repository",
+    "/admin/extensions",
+    (page) => page.getByRole("button", { name: /^Remove/ }).press("Enter"),
+  ],
+]
+for (const [name, path, press] of overlays) {
+  for (const dark of [false, true]) {
+    test.concurrent(`open and close by keyboard: ${name}${dark ? ", dark" : ""}`, () =>
+      on(path, { dark }, async (page) => {
+        await press(page)
+        const panel = page.locator("[role=dialog], [role=alertdialog]").last()
+        await panel.waitFor()
+        await page.waitForTimeout(300)
+        expect(await violations(page)).toEqual([])
+        expect(await panel.evaluate((node) => node.contains(document.activeElement))).toBe(true)
+        await page.keyboard.press("Escape")
+        await panel.waitFor({ state: "detached" })
+        await page.waitForTimeout(100)
+        // Back on the control that opened it. The palette's key has none.
+        if (path !== "/") expect(await focused(page)).not.toMatch(/^(nothing|main)$/)
+      }))
+  }
+}
+
+test.concurrent("every screen has a title of its own", async () => {
+  const titles: string[] = []
+  for (const path of Object.keys(screens)) {
+    // A reader is named after what it reads, as that book's own screen is.
+    if (path === "/search?q=night" || readers.includes(path)) continue
+    await on(path, {}, async (page) => void titles.push(await page.title()))
+  }
+  expect(titles.filter((title, index) => titles.indexOf(title) !== index)).toEqual([])
+})
+
+for (const path of ["/", "/admin/libraries"]) {
+  test.concurrent(`the first Tab stop skips to the content: ${path}`, () =>
+    on(path, {}, async (page) => {
+      await page.keyboard.press("Tab")
+      expect(await focused(page)).toBe("Skip to content")
+      await page.keyboard.press("Enter")
+      expect(await focused(page)).toBe("main")
+    }))
+}
+
+test.concurrent("a new screen takes focus and is announced, and Back returns to the link", () =>
+  on("/shared/chek.test/libraries/1", {}, async (page) => {
+    const link = page.locator("main a", { hasText: "Night Ferry" }).first()
+    await link.focus()
+    await page.keyboard.press("Enter")
+    await page.waitForURL(/series\/1/)
+    await page.waitForFunction(() => document.activeElement?.id === "main")
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("[role=status]")].some((node) =>
+        node.textContent?.includes("Night Ferry"),
+      ),
+    )
+    await page.goBack()
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes("Night Ferry"))
+  }))
+
+for (const path of readers) {
+  test.concurrent(`reader controls answer the keyboard: ${screens[path]}`, () =>
+    on(path, {}, async (page) => {
+      // Left alone, the controls hide.
+      await page.mouse.move(640, 400)
+      await page.waitForTimeout(3500)
+      const close = page
+        .getByRole("link", { name: "Close" })
+        .or(page.getByRole("button", { name: "Close" }))
+      const opacity = () =>
+        close.first().evaluate((node) => {
+          let value = 1
+          for (let at: Element | null = node; at; at = at.parentElement)
+            value *= Number(getComputedStyle(at).opacity)
+          return value
+        })
+      expect(await opacity()).toBe(0)
+      // Tab reaches them, and they stay for as long as focus does.
+      const slider = page.getByRole("slider")
+      for (let presses = 0; presses < 20; presses++) {
+        await page.keyboard.press("Tab")
+        if (await slider.evaluate((node) => node === document.activeElement)) break
+      }
+      expect(await slider.evaluate((node) => node === document.activeElement)).toBe(true)
+      await page.waitForTimeout(3500)
+      expect(await opacity()).toBe(1)
+      expect(await slider.getAttribute("aria-valuetext")).toMatch(
+        path === readers[1] ? /%/ : /^Page \d+ of 4$/,
+      )
+    }))
+}
+
+test.concurrent("single-key shortcuts can be turned off", () =>
+  on("/settings", {}, async (page) => {
+    await page.getByRole("switch", { name: "Single-key shortcuts" }).press("Space")
+    await page.keyboard.press("/")
+    await page.waitForTimeout(300)
+    expect(await page.getByRole("dialog").count()).toBe(0)
+    await page.keyboard.press("Control+k")
+    await page.getByRole("dialog").waitFor()
+  }))
+
+for (const [path, name] of Object.entries(screens)) {
+  test.concurrent(`focus shows on every Tab stop: ${name}`, () =>
+    on(path, {}, async (page) => {
+      const unseen: string[] = []
+      const seen = new Set<string>()
+      for (let presses = 0; presses < 60; presses++) {
+        await page.keyboard.press("Tab")
+        const stop = await page.evaluate(() => {
+          const element = document.activeElement as HTMLElement
+          if (!element || element === document.body) return undefined
+          // Focus has gone into the book's own page, where links show it.
+          if (element instanceof HTMLIFrameElement) return "inside"
+          // Boxes and radios are drawn by the element after their input.
+          const drawn = [
+            element,
+            element.nextElementSibling,
+            element.parentElement?.querySelector("[data-focus-visible]"),
+          ]
+          const shows = drawn.some((node) => {
+            if (!node) return false
+            const style = getComputedStyle(node)
+            return style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2
+          })
+          const field = element.matches(
+            "input[type=text], input[type=url], input[type=password], input[type=search], input:not([type]), textarea",
+          )
+          const all = [...document.querySelectorAll("*")]
+          return {
+            key: String(all.indexOf(element)),
+            name: element.outerHTML.slice(0, 120),
+            // A field shows its caret and a ring of its own.
+            shows: shows || (field && getComputedStyle(element).boxShadow !== "none"),
+          }
+        })
+        if (stop === "inside") continue
+        if (!stop || seen.has(stop.key)) break
+        seen.add(stop.key)
+        if (!stop.shows) unseen.push(stop.name)
+      }
+      expect(seen.size).toBeGreaterThan(0)
+      expect(unseen).toEqual([])
+    }))
+  // 320 pixels is a 1280-pixel window zoomed to 400%.
+  test.concurrent(`nothing runs off a screen zoomed to 400%: ${name}`, () =>
+    on(path, { width: 320 }, async (page) => {
+      const over = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(over).toBeLessThanOrEqual(0)
+    }))
+}

@@ -17,6 +17,7 @@
   },
   "include": [
     "src",
+    "a11y",
     "scripts",
     "vite.config.ts",
     "cloudflare.config.ts",
