@@ -46,6 +46,17 @@ internal object ImportFiles {
         return out.toByteArray()
     }
 
+    /** Reads until [buffer] is full or [input] ends, and says how much it read. `readNBytes` does this only from Android 13. */
+    private fun fill(buffer: ByteArray, input: InputStream): Int {
+        var total = 0
+        while (total < buffer.size) {
+            val read = input.read(buffer, total, buffer.size - total)
+            if (read < 0) break
+            total += read
+        }
+        return total
+    }
+
     /** Whether the two files hold the same bytes. */
     fun sameContent(first: File, second: File): Boolean {
         if (first.length() != second.length()) return false
@@ -54,8 +65,8 @@ internal object ImportFiles {
                 val one = ByteArray(64 * 1024)
                 val other = ByteArray(64 * 1024)
                 while (true) {
-                    val read = a.readNBytes(one, 0, one.size)
-                    if (read != b.readNBytes(other, 0, other.size)) return false
+                    val read = fill(one, a)
+                    if (read != fill(other, b)) return false
                     if (read == 0) return true
                     if (!one.contentEquals(other)) return false
                 }
