@@ -40,4 +40,22 @@ struct SeriesCacheTests {
         #expect(kept.chapter(before: "c3") == nil)
         #expect(kept.chapter(after: "c1") == nil)
     }
+
+    /// Pages of a series can arrive together, as when a check for new
+    /// chapters runs while its screen loads, and every one is kept.
+    @Test func keepsPagesThatArriveTogether() async {
+        let server = UUID()
+        defer { SeriesCache.removeAll(for: server) }
+        let series = ChekAPI.SourceSeries(id: "s", title: "T", summary: nil, coverUrl: nil, contributors: [], readingDirection: nil)
+        await withTaskGroup { group in
+            for position in 1...40 {
+                group.addTask {
+                    let chapter = SeriesCache.KnownChapter(position: position, chapter: ChekAPI.SourceChapter(id: "c\(position)", title: ""))
+                    await SeriesCache.merge(series, chapters: [chapter], total: 40, server: server, source: "x")
+                }
+            }
+        }
+        let kept = await SeriesCache.read(server: server, source: "x", series: "s")
+        #expect(kept?.chapters.map(\.position) == Array(1...40))
+    }
 }

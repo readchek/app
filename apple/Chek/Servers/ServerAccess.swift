@@ -49,8 +49,10 @@ nonisolated struct ServerAccess: Sendable {
         case 401:
             await store.sessionEnded(account)
             throw .unauthorized
+        case 404:
+            throw .notFound
         default:
-            throw .server(status: http.statusCode, code: nil)
+            throw .server(status: http.statusCode, code: ChekClient.errorCode(in: data))
         }
     }
 }

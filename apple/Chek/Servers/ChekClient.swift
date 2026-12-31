@@ -508,9 +508,10 @@ nonisolated struct ChekClient: Sendable {
 
     /// Sends a request whose success has no body, such as a delete.
     private static func sendWithoutBody(_ request: URLRequest, session: URLSession) async throws(ChekError) {
+        let data: Data
         let response: URLResponse
         do {
-            (_, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch let error as URLError {
             throw .offline(error)
         } catch {
@@ -521,8 +522,13 @@ nonisolated struct ChekClient: Sendable {
         case 200..<300: return
         case 401: throw .unauthorized
         case 404: throw .notFound
-        default: throw .server(status: http.statusCode, code: nil)
+        default: throw .server(status: http.statusCode, code: errorCode(in: data))
         }
+    }
+
+    /// The server's own name for what went wrong, if its answer has one.
+    static func errorCode(in data: Data) -> String? {
+        (try? decoder.decode(ChekAPI.ErrorBody.self, from: data))?.code
     }
 
     /// Stops at a redirect, which could carry a password to another host.
@@ -569,7 +575,7 @@ nonisolated struct ChekClient: Sendable {
             }
             fallthrough
         default:
-            throw .server(status: http.statusCode, code: (try? decoder.decode(ChekAPI.ErrorBody.self, from: data))?.code)
+            throw .server(status: http.statusCode, code: errorCode(in: data))
         }
     }
 }
