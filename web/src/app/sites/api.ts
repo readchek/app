@@ -19,6 +19,8 @@ export type InstalledExtension = {
   installedAt: string
   /** False while it came from the person's own repository and the admin allows only the allow list. */
   usable: boolean
+  /** True while the server has lost its file and couldn't download it again. Servers up to 0.6.0 leave it out. */
+  fileMissing?: boolean
   /** The newest version the repository lists that the server runs, when it differs from the installed one. */
   update: string | null
   /** A newer version the server is too old to run, and the oldest Chek release that runs it. */
