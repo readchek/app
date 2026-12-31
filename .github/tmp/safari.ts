@@ -29,12 +29,12 @@ const ask = async (path: string, body?: unknown, method = "POST") => {
   if (!r.ok) throw new Error(JSON.stringify(value))
   return value
 }
-const s = await ask("", { capabilities: { alwaysMatch: { browserName: "safari" } } })
-console.log("Safari", s.capabilities.browserVersion)
+const s = await ask("", { capabilities: { alwaysMatch: { browserName: "safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceUDID": process.env.UDID } } })
+console.log("Safari", JSON.stringify(s.capabilities))
 const go = async (what: string, x: string, search: string) => {
   extra = x; hits = []
   await ask(`/${s.sessionId}/url`, { url: `${origin}/${search}` })
-  await Bun.sleep(3000)
+  await Bun.sleep(5000)
   console.log(what, await ask(`/${s.sessionId}/execute/sync`, { script: "return JSON.stringify(window.heard)", args: [] }), hits.join(" "))
 }
 await go("self only              ", "", "?a")
