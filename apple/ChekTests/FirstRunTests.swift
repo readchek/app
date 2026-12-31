@@ -90,7 +90,8 @@ struct FirstRunTests {
 
     @Test @MainActor func aStalledFileDoesNotHoldBackTheOthers() async throws {
         let (stalled, resume) = AsyncStream.makeStream(of: Void.self)
-        let library = LibraryStore(context: try ModelContainer.chek(inMemory: true).mainContext, patience: .milliseconds(50)) { url in
+        let container = try ModelContainer.chek(inMemory: true)
+        let library = LibraryStore(context: container.mainContext, patience: .milliseconds(50)) { url in
             if url.lastPathComponent == "Stalled.epub" {
                 for await _ in stalled {}
             }
