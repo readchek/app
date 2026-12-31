@@ -26,6 +26,8 @@ final class ReaderSession {
 
     let item: ReadingItem
     let controller: ReaderController
+    /// Which of the reader's pages is a new place to save.
+    @ObservationIgnored var keptPlace: KeptPlace
     private(set) var phase: Phase
     /// Whether the controls show. They stay up for someone who has no way
     /// to bring them back: a tap in the middle of the page isn't something
@@ -65,6 +67,7 @@ final class ReaderSession {
 
     init(item: ReadingItem, preferences: ReaderPreferences) {
         self.item = item
+        keptPlace = KeptPlace(start: item.startLocation)
         controller = ReaderController(preferences: preferences)
         switch item.content {
         case .source: phase = .reading
@@ -221,6 +224,15 @@ final class ReaderSession {
 
     func show(_ panel: Panel) {
         self.panel = panel
+    }
+
+    /// Moves to a place that's already saved, such as another device's. The
+    /// page it lands on starts somewhere else on this screen, so it isn't
+    /// saved as a new place.
+    func go(toKept locator: Locator) async {
+        keptPlace.willArrive()
+        await controller.go(to: locator)
+        keptPlace.didArrive(turned: controller.turnedLocation)
     }
 
     /// Moves to a table of contents entry and gets out of the way.

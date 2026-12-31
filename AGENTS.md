@@ -93,7 +93,8 @@ so in the PR rather than guessing.
   place starts before it, so saving it would move the place back for every
   device. Chek Reader's `turned` says which it was for books, and
   `stillShows` in `web/src/app/reader/places.ts` and `NewPlaces` on Android
-  decide for comics and PDFs. The iOS app doesn't yet.
+  decide for comics and PDFs. On iOS, `KeptPlace` decides from the reader's
+  `turnedLocation`.
 - The app talks to servers of different versions. Don't require an endpoint or
   field that older Chek servers lack without a fallback.
 
