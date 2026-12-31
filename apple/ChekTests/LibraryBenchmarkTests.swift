@@ -1,7 +1,9 @@
 import ChekReader
 import Foundation
 import SwiftData
+import SwiftUI
 import Testing
+import UIKit
 @testable import Chek
 
 /// Times what the Library, Search and Home screens ask of the store when
@@ -16,19 +18,75 @@ import Testing
 /// Scrolling and drawing aren't measured: they need the app on screen.
 /// `docs/big-libraries.md` lists what to check by hand.
 @MainActor
+@Suite(.serialized)
 struct LibraryBenchmarkTests {
     static let bookCount = 10_000
 
-    @Test func tenThousandBooks() throws {
+    /// A store on disk holding the 10,000 books, and the folder to delete after.
+    private func library() throws -> (ModelContainer, URL) {
         let folder = URL.temporaryDirectory.appending(path: "chek-bench-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
         let schema = Schema(versionedSchema: ChekSchema.self)
         let configuration = ModelConfiguration(schema: schema, url: folder.appending(path: "Chek.store"))
         let container = try ModelContainer(for: schema, migrationPlan: ChekMigrationPlan.self, configurations: configuration)
+        try Self.seed(container)
+        return (container, folder)
+    }
 
-        let seeded = try measureOnce { try Self.seed(container) }
-        report("seed.insert-and-save", seeded.1.milliseconds)
+    /// The screens behind the reader stay alive while you read, and each
+    /// holds a query. This turns pages with one such screen in a window
+    /// and times how long the main thread is busy bringing it up to date.
+    @Test func pageTurnsWithAScreenBehindTheReader() throws {
+        let (container, folder) = try library()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let progress = ProgressStore(context: container.mainContext)
+        let book = try #require(try container.mainContext.fetch(HomeQueries.startedBooks).first)
+        let screens: [(String, FetchDescriptor<Book>)] = [
+            ("library", FetchDescriptor<Book>(predicate: Book.predicate(kind: nil, search: ""), sortBy: LibrarySort.recent.descriptors)),
+            ("home.continue-reading", HomeQueries.startedBooks),
+            ("home.recently-added", HomeQueries.newBooks),
+            ("now-reading-bar", HomeQueries.latestBook),
+        ]
+        var page = 0
+        for (name, descriptor) in screens {
+            let counter = BodyCounter()
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+            window.rootViewController = UIHostingController(rootView: QueryProbe(descriptor, counter: counter).modelContainer(container))
+            window.isHidden = false
+            window.layoutIfNeeded()
+            spin(until: { counter.bodies > 0 })
+            #expect(counter.bodies > 0)
+            var times: [Double] = []
+            for _ in 0..<7 {
+                page += 1
+                let seen = counter.bodies
+                let clock = ContinuousClock()
+                let start = clock.now
+                progress.record(Locator(href: "page-\(page)", mediaType: "image/jpeg"), in: book.ref)
+                spin(until: { counter.bodies > seen })
+                times.append((clock.now - start).milliseconds)
+                // Whether the screen was brought up to date at all decides
+                // if the time means anything, so it's said in the line.
+                if counter.bodies == seen { times[times.count - 1] = -1 }
+            }
+            window.isHidden = true
+            window.rootViewController = nil
+            let updated = times.filter { $0 >= 0 }
+            report("page-turn.updates-\(name)", updated.isEmpty ? -1 : updated.sorted()[updated.count / 2], rows: counter.rows)
+        }
+    }
+
+    /// Lets the main run loop work until `done`, for half a second at most.
+    private func spin(until done: () -> Bool) {
+        let deadline = Date.now.addingTimeInterval(0.5)
+        while !done(), Date.now < deadline {
+            RunLoop.main.run(mode: .default, before: Date.now.addingTimeInterval(0.001))
+        }
+    }
+
+    @Test func tenThousandBooks() throws {
+        let (container, folder) = try library()
+        defer { try? FileManager.default.removeItem(at: folder) }
 
         // Library: each order, then each filter, as LibraryContent asks.
         for sort in LibrarySort.allCases {
@@ -80,13 +138,6 @@ struct LibraryBenchmarkTests {
             return 1
         }
         report("reader.page-turn-save", turns.median)
-
-        // What the Library's whole list costs to keep in memory.
-        let before = Self.footprint()
-        let held = try ModelContext(container).fetch(FetchDescriptor<Book>(sortBy: LibrarySort.title.descriptors))
-        let characters = held.reduce(0) { $0 + $1.title.count + $1.authors.count }
-        #expect(characters > 0)
-        report("memory.library-list-held-mb", Double(Self.footprint() - before) / 1_048_576)
     }
 
     // MARK: Timing
@@ -186,17 +237,29 @@ struct LibraryBenchmarkTests {
         }
         try context.save()
     }
+}
 
-    /// The app's memory as iOS counts it against its limit.
-    private static func footprint() -> Int64 {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return result == KERN_SUCCESS ? Int64(info.phys_footprint) : 0
+/// Counts how often a probe's body ran and how many books it last saw.
+@MainActor
+private final class BodyCounter {
+    var bodies = 0
+    var rows = 0
+}
+
+/// A view that keeps one query alive, as a screen does.
+private struct QueryProbe: View {
+    @Query private var books: [Book]
+    let counter: BodyCounter
+
+    init(_ descriptor: FetchDescriptor<Book>, counter: BodyCounter) {
+        _books = Query(descriptor)
+        self.counter = counter
+    }
+
+    var body: some View {
+        counter.bodies += 1
+        counter.rows = books.count
+        return Text(verbatim: "\(books.count)")
     }
 }
 
