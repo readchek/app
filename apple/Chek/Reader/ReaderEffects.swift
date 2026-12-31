@@ -27,12 +27,19 @@ private struct PositionRecorder: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: session.controller.location) { old, location in
-                guard let location, session.controller.state == .ready else { return }
-                progress.record(location, in: session.item.ref, isAtEnd: session.isOnLastPage)
+            .onChange(of: KeptPlace.Report(
+                location: session.controller.location,
+                turned: session.controller.turnedLocation,
+                isArriving: session.isArriving
+            )) { old, report in
+                guard let location = report.location, session.controller.state == .ready else { return }
+                let isAtEnd = session.isOnLastPage
+                if let place = session.keptPlace.place(in: report, isAtEnd: isAtEnd, isFinished: progress.isFinished(session.item.ref)) {
+                    progress.record(place, in: session.item.ref, isAtEnd: isAtEnd)
+                }
                 // The reader refines the opening location as it lays the
                 // page out, which isn't a page turn.
-                if let old, !location.isSamePlace(as: old) {
+                if let old = old.location, !location.isSamePlace(as: old) {
                     session.hideControls()
                     session.leaveEdge()
                 }
@@ -138,14 +145,5 @@ private struct PreferencesApplier: ViewModifier {
             let controller = session.controller
             Task { await controller.setPreferences(preferences) }
         }
-    }
-}
-
-private extension Locator {
-    /// Whether two locations show the same page, ignoring details the
-    /// reader fills in later, such as the position number.
-    func isSamePlace(as other: Locator) -> Bool {
-        href == other.href
-            && abs((locations.progression ?? 0) - (other.locations.progression ?? 0)) < 0.0001
     }
 }

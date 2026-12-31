@@ -75,6 +75,16 @@ final class ProgressStore {
         save()
     }
 
+    /// Whether the place kept in `ref` is its end.
+    func isFinished(_ ref: PublicationRef) -> Bool {
+        let progress = switch ref {
+        case .local(let id): book(id)?.progress
+        case .server: readingState(ref)?.progress
+        case .source: sourceState(ref)?.progress
+        }
+        return (progress ?? 0) >= ReadingStatus.finishedThreshold
+    }
+
     func book(_ id: UUID) -> Book? {
         var descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1

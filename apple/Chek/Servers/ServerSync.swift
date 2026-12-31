@@ -474,11 +474,14 @@ final class ServerSync {
         scheduleUpload()
     }
 
-    /// Takes the other device's place. The reader moves there, and the
-    /// move is recorded like any page turn.
+    /// Takes the other device's place as this one's. The reader moves
+    /// there, and the page it lands on isn't sent back.
     func useOtherDevicePosition(for ref: PublicationRef) -> Locator? {
         guard let prompt = prompts.removeValue(forKey: ref), let state = progress.readingState(ref) else { return nil }
+        state.location = try? JSONEncoder().encode(prompt.locator)
+        state.progress = prompt.locator.locations.totalProgression
         state.revision = prompt.revision
+        state.needsUpload = false
         try? context.save()
         return prompt.locator
     }
