@@ -9,7 +9,7 @@ import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
 import { Failure } from "../shared/Library.tsx"
-import { routeAccount } from "../shared/data.ts"
+import { accountProblem, routeAccount } from "../shared/data.ts"
 import { siteInfo, siteSeriesPage } from "./data.ts"
 import { SiteFailure } from "./SiteFailure.tsx"
 
@@ -65,14 +65,7 @@ export function Site() {
       title={name() || (info.loading ? "" : "Site")}
       back={<Breadcrumbs trail={[{ label: "Sites", to: { to: "/sites" } }]} />}
     >
-      <Show
-        when={account()}
-        fallback={
-          <Failure
-            error={new Error("You're not signed in to this site's server. Add it in Settings.")}
-          />
-        }
-      >
+      <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
         {(current) => (
           <>
             <TextField

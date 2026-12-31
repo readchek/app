@@ -9,7 +9,7 @@ import { announce, refocus } from "../../lib/announce.ts"
 import { type Account, host } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { Failure } from "../shared/Library.tsx"
-import { routeAccount } from "../shared/data.ts"
+import { accountProblem, routeAccount } from "../shared/data.ts"
 import {
   type ContentFormat,
   availableExtensions,
@@ -28,6 +28,8 @@ type Row = {
   repositoryId: number
   version: string
   installed: string | null
+  /** The server lost the site's file and couldn't download it again. */
+  fileMissing: boolean
   /** False when the server is too old to run any version the repository lists. */
   supported: boolean
   /** Why the site can't be added or updated until the server is, if that's so. */
@@ -63,12 +65,7 @@ export function ManageSites() {
       back={<Breadcrumbs trail={[{ label: "Sites", to: { to: "/sites" } }]} />}
       narrow
     >
-      <Show
-        when={account()}
-        fallback={
-          <Failure error={new Error("You're not signed in to this server. Add it in Settings.")} />
-        }
-      >
+      <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
         {(current) => <SiteList account={current()} />}
       </Show>
     </Screen>
@@ -95,6 +92,7 @@ function SiteList(props: { account: Account }) {
           repositoryId: item.repositoryId,
           version: item.version,
           installed: own?.version ?? null,
+          fileMissing: own?.fileMissing === true,
           supported: item.supported !== false,
           needsServer: own?.blockedUpdate
             ? `Version ${own.blockedUpdate.version} ${needsChek(own.blockedUpdate.minServer)}.`
@@ -106,7 +104,13 @@ function SiteList(props: { account: Account }) {
       // Sites added from a repository that's gone stay removable.
       const orphans = installed
         .filter((own) => !listed.some((row) => row.id === own.id && row.installed))
-        .map((own) => ({ ...own, installed: own.version, supported: true, needsServer: null }))
+        .map((own) => ({
+          ...own,
+          installed: own.version,
+          fileMissing: own.fileMissing === true,
+          supported: true,
+          needsServer: null,
+        }))
       return [...listed, ...orphans].sort((a, b) => a.name.localeCompare(b.name))
     },
   )
@@ -187,6 +191,11 @@ function SiteList(props: { account: Account }) {
                               `Version ${row.installed ?? row.version}`,
                             ].join(" · ")}
                           </p>
+                          <Show when={row.fileMissing}>
+                            <p class="text-[13px] text-destructive">
+                              Your server lost this site's file and couldn't download it again.
+                            </p>
+                          </Show>
                           <Show when={row.needsServer}>
                             {(notice) => (
                               <p class="text-[13px] text-muted-foreground">{notice()}</p>
@@ -217,6 +226,19 @@ function SiteList(props: { account: Account }) {
                               </Button>
                             </Match>
                             <Match when={true}>
+                              <Show when={row.fileMissing && row.supported && !update()}>
+                                <Button
+                                  size="sm"
+                                  disabled={working() !== undefined}
+                                  onClick={() =>
+                                    void act(row, "added again", () =>
+                                      installExtension(props.account, row.id, row.repositoryId),
+                                    )
+                                  }
+                                >
+                                  Try again<span class="sr-only">, {row.name}</span>
+                                </Button>
+                              </Show>
                               <Show when={update()}>
                                 <Button
                                   size="sm"

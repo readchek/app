@@ -1,4 +1,4 @@
-import type { Component, ComponentProps, JSX, ParentProps, VoidProps } from "solid-js"
+import type { Component, JSX, ParentProps, VoidProps } from "solid-js"
 import { splitProps } from "solid-js"
 
 import * as DialogPrimitive from "@kobalte/core/dialog"
@@ -103,17 +103,6 @@ const CommandList: Component<ParentProps<CommandPrimitive.CommandListProps>> = (
   )
 }
 
-const CommandEmpty: Component<ParentProps<CommandPrimitive.CommandEmptyProps>> = (props) => {
-  const [local, others] = splitProps(props, ["class"])
-
-  return (
-    <CommandPrimitive.CommandEmpty
-      class={cn("px-4 py-8 text-center text-[15px] text-muted-foreground", local.class)}
-      {...others}
-    />
-  )
-}
-
 const CommandLoading: Component<ParentProps<CommandPrimitive.CommandLoadingProps>> = (props) => {
   const [local, others] = splitProps(props, ["class"])
 
@@ -139,12 +128,6 @@ const CommandGroup: Component<ParentProps<CommandPrimitive.CommandGroupProps>> =
   )
 }
 
-const CommandSeparator: Component<VoidProps<CommandPrimitive.CommandSeparatorProps>> = (props) => {
-  const [local, others] = splitProps(props, ["class"])
-
-  return <CommandPrimitive.CommandSeparator class={cn("h-px bg-border", local.class)} {...others} />
-}
-
 const CommandItem: Component<ParentProps<CommandPrimitive.CommandItemProps>> = (props) => {
   const [local, others] = splitProps(props, ["class"])
 
@@ -155,17 +138,6 @@ const CommandItem: Component<ParentProps<CommandPrimitive.CommandItemProps>> = (
         "relative flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] outline-none select-none aria-selected:bg-accent aria-selected:text-accent-foreground data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&>svg]:size-[18px] [&>svg]:shrink-0 [&>svg]:text-muted-foreground",
         local.class,
       )}
-      {...others}
-    />
-  )
-}
-
-const CommandShortcut: Component<ComponentProps<"span">> = (props) => {
-  const [local, others] = splitProps(props, ["class"])
-
-  return (
-    <span
-      class={cn("ms-auto text-xs tracking-widest text-muted-foreground", local.class)}
       {...others}
     />
   )
@@ -188,11 +160,8 @@ export {
   CommandDialog,
   CommandInput,
   CommandList,
-  CommandEmpty,
   CommandLoading,
   CommandGroup,
   CommandItem,
-  CommandShortcut,
-  CommandSeparator,
   Kbd,
 }

@@ -20,7 +20,7 @@ import { createPagedList } from "../paged.ts"
 import { Loading } from "../Shelf.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, titleFromFileName } from "../titles.ts"
-import { readableLibraries } from "./data.ts"
+import { accountProblem, readableLibraries } from "./data.ts"
 import { Failure } from "./Library.tsx"
 
 /** A series: its cover and title, the button that picks up where you are, and its books. */
@@ -87,9 +87,7 @@ export function Series() {
     <Screen title="" back={<Breadcrumbs trail={trail()} />} detail>
       <Switch>
         <Match when={!account()}>
-          <Failure
-            error={new Error("You're not signed in to this series' server. Add it in Settings.")}
-          />
+          <Failure error={accountProblem(params().server)} />
         </Match>
         <Match when={info.error}>
           <Failure error={info.error} />

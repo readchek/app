@@ -61,6 +61,7 @@ private struct SignedOutBanner: View {
                 session.isSigningIn = true
             }
             .buttonStyle(.glassProminent)
+            .filledButtonTint()
             .buttonBorderShape(.capsule)
         }
         .padding(.leading, 16)

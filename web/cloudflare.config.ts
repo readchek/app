@@ -6,7 +6,9 @@ export default defineConfig({
     name: "chek-web",
     compatibilityDate: "2026-10-08",
     domains: ["app.chek.page"],
-    // Every path is a screen of the one-page app, which routes in the browser.
+    // Every path is a screen of the one-page app, which routes in the browser,
+    // but for a missing file, which the Worker (src/worker.ts) answers.
+    env: { ASSETS: { type: "assets" } },
     assets: { notFoundHandling: "single-page-application" },
   },
 })

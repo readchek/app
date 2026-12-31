@@ -35,6 +35,8 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun ReadingHint(isScrolled: Boolean, onShow: () -> Unit) {
+    // Its taps are TalkBack's to take, so there they aren't how to read.
+    if (rememberKeepsControls()) return
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("reader", Context.MODE_PRIVATE) }
     var visible by remember { mutableStateOf(false) }

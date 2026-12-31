@@ -12,8 +12,10 @@
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",
-    // Every other path is a screen of the one-page app, which routes in the browser.
+    // Pages opened in a browser are screens of the one-page app, which routes
+    // there. The Worker gets every other address that isn't a file: the API,
+    // and files that are missing. Listing paths in run_worker_first would
+    // keep the missing ones from it.
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/health"],
   },
 }

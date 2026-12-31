@@ -187,12 +187,18 @@ final class ChapterComments {
             replies[comment.id] = .loading
         }
         let chapter = chapter
+        let order = order
+        // Closed, or listed in another order, while they loaded: nobody is
+        // waiting for these any more.
+        func isWanted() -> Bool { self.order == order && replies[comment.id] != nil }
         do {
             let page = try await servers.request(chapter.server) { client throws(ChekError) in
                 try await client.replies(to: comment.id, ofChapter: chapter.chapterID, inSource: chapter.source, cursor: cursor)
             }
+            guard isWanted() else { return }
             replies[comment.id] = .loaded(earlier + page.items, next: page.next)
         } catch {
+            guard isWanted() else { return }
             replies[comment.id] = earlier.isEmpty ? .failed : .loaded(earlier, next: cursor)
         }
     }

@@ -13,6 +13,16 @@ enum AppTheme: String, CaseIterable, Identifiable {
     /// has a lighter shade in dark mode.
     var tint: Color { Color(colorName) }
 
+    /// The tint behind text, such as a filled button's. The dark-mode tints
+    /// are light, for links and icons on black, so white text on them is
+    /// hard to read; buttons keep the light-mode ones.
+    var fill: Color {
+        switch self {
+        case .chek: Color("ButtonFill")
+        case .chibiManga: Color("ChibiMangaButtonFill")
+        }
+    }
+
     /// The same tint for UIKit, which draws alerts and menus.
     var uiTint: UIColor? { UIColor(named: colorName) }
 
@@ -62,6 +72,21 @@ extension View {
     /// with the chosen theme.
     func appTheme() -> some View {
         modifier(AppThemeModifier())
+    }
+}
+
+extension View {
+    /// Tints a filled button so its label reads in dark mode too.
+    func filledButtonTint() -> some View {
+        modifier(FilledButtonTint())
+    }
+}
+
+private struct FilledButtonTint: ViewModifier {
+    @Environment(AppearanceSettings.self) private var appearance
+
+    func body(content: Content) -> some View {
+        content.tint(appearance.theme.fill)
     }
 }
 

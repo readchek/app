@@ -17,6 +17,15 @@ sealed interface PublicationRef {
 
     data class Server(override val serverId: String, val publicationId: Long) : PublicationRef {
         override val storageKey get() = "server/$serverId/$publicationId"
+
+        companion object {
+            /** The publication a [storageKey] names, or null when it names something else. */
+            fun fromStorageKey(key: String): Server? {
+                val parts = key.split('/')
+                if (parts.size != 3 || parts[0] != "server" || parts[1].isEmpty()) return null
+                return Server(parts[1], parts[2].toLongOrNull() ?: return null)
+            }
+        }
     }
 
     data class Source(override val serverId: String, val source: String, val chapterId: String) : PublicationRef {

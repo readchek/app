@@ -1,5 +1,8 @@
 package page.chek.app.reader
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
@@ -107,7 +110,7 @@ private fun ChaptersList(session: ReaderSession, chapters: List<ReadingItem>, on
                     )
                 },
                 colors = currentColors(isCurrent),
-                modifier = Modifier.currentRow().clickable(enabled = !isCurrent) { onOpen(chapter) },
+                modifier = Modifier.currentRow().semantics { selected = isCurrent }.clickable(enabled = !isCurrent) { onOpen(chapter) },
             )
         }
     }
@@ -143,6 +146,7 @@ private fun BookContents(session: ReaderSession, onDismiss: () -> Unit) {
                 modifier = Modifier
                     .padding(start = (entry.depth * 16).dp)
                     .currentRow()
+                    .semantics { selected = isCurrent }
                     .clickable {
                         session.navigator?.goToHref(entry.href)
                         onDismiss()
@@ -173,6 +177,10 @@ private fun PageGrid(session: ReaderSession, count: Int, pages: List<Any>?, onDi
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.medium)
+                    .semantics(mergeDescendants = true) {
+                        selected = isCurrent
+                        contentDescription = "Page ${index + 1}"
+                    }
                     .clickable(onClickLabel = "Go to page ${index + 1}") {
                         session.navigator?.goToPage(index)
                         onDismiss()
@@ -198,7 +206,8 @@ private fun PageGrid(session: ReaderSession, count: Int, pages: List<Any>?, onDi
                         AsyncImage(
                             model = pages[index],
                             imageLoader = app.readerImages,
-                            contentDescription = "Page ${index + 1}",
+                            // The number under it says which.
+                            contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.matchParentSize(),
                         )

@@ -18,6 +18,8 @@ struct UpdatesView: View {
         let follow: FollowedSeries
         let chapter: ChekAPI.SourceChapter
         let published: Date?
+        /// Where it stands in its series.
+        let position: Int
 
         var id: String { follow.key + "/" + chapter.id }
 
@@ -106,17 +108,17 @@ struct UpdatesView: View {
             guard let snapshot = await SeriesCache.read(server: follow.serverID, source: follow.sourceID, series: follow.seriesID) else { continue }
             let unseen = Set(follow.unseenChapterIDs)
             for known in snapshot.chapters where unseen.contains(known.chapter.id) {
-                entries.append(Entry(follow: follow, chapter: known.chapter, published: known.chapter.publishedDate))
+                entries.append(Entry(follow: follow, chapter: known.chapter, published: known.chapter.publishedDate, position: known.position))
             }
         }
-        // Newest first; chapters with no date sort by their place in the
-        // series, after the dated ones.
+        // Newest first; chapters with no date come after the dated ones,
+        // series by series, each from its last chapter back.
         entries.sort { a, b in
             switch (a.published, b.published) {
             case (let x?, let y?): x > y
             case (_?, nil): true
             case (nil, _?): false
-            case (nil, nil): a.chapter.id > b.chapter.id
+            case (nil, nil): (a.follow.key, b.position) < (b.follow.key, a.position)
             }
         }
         self.entries = .loaded(entries)

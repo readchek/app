@@ -115,6 +115,7 @@ import page.chek.app.ui.components.LoadingState
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import page.chek.app.ui.theme.filledButtonColors
 
 /** Owns a site's series on screen: its details and its chapters a page at a time. */
 @Stable
@@ -642,6 +643,7 @@ private fun SeriesHeader(
         ) {
             Button(
                 onClick = onRead,
+                colors = filledButtonColors(),
                 enabled = next != null,
                 shapes = ButtonShapes(ButtonGroupDefaults.connectedLeadingButtonShape, ButtonGroupDefaults.connectedLeadingButtonPressShape),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
@@ -666,7 +668,7 @@ private fun SeriesHeader(
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = if (expanded) Int.MAX_VALUE else 4,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.animateContentSize().clickable { expanded = !expanded },
+                modifier = Modifier.animateContentSize().clickable(onClickLabel = if (expanded) "show less" else "show more") { expanded = !expanded },
             )
         }
         series.tags?.takeIf { it.isNotEmpty() }?.let { tags ->

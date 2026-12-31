@@ -27,8 +27,19 @@ import { Message, laterFormat, openBook } from "./Reader.tsx"
 // of the one before are read, so opening it finds the answer waiting.
 const prepared = new Map<string, Promise<ChapterContent>>()
 
-function contentOf(account: Account, extensionId: string, chapterId: string) {
-  const key = `${accountKey(account)}\n${extensionId}\n${chapterId}`
+const contentKey = (account: Account, extensionId: string, chapterId: string) =>
+  `${accountKey(account)}\n${extensionId}\n${chapterId}`
+
+/** A chapter's content for opening it: what was asked for ahead, once, or a fresh answer. */
+function takeContent(account: Account, extensionId: string, chapterId: string) {
+  const key = contentKey(account, extensionId, chapterId)
+  const content = prepared.get(key)
+  prepared.delete(key)
+  return content ?? chapterContent(account, extensionId, chapterId)
+}
+
+function prepareContent(account: Account, extensionId: string, chapterId: string) {
+  const key = contentKey(account, extensionId, chapterId)
   let content = prepared.get(key)
   if (!content) {
     content = chapterContent(account, extensionId, chapterId)
@@ -86,7 +97,7 @@ export function SiteReader() {
         chapterBeside(account, extensionId, seriesId, chapterId, order).catch(() => undefined)
       const [series, content, after, before, extension] = await Promise.all([
         siteSeries(account, extensionId, seriesId),
-        contentOf(account, extensionId, chapterId),
+        takeContent(account, extensionId, chapterId),
         beside("asc"),
         beside("desc"),
         // Only to know whether it shows readers' comments; reading goes on without.
@@ -136,6 +147,12 @@ export function SiteReader() {
       <Switch>
         <Match when={!account() || account()?.expired}>
           <Message title="Sign in to read" text="Sign in to this site's server to read it." />
+        </Match>
+        <Match when={!search().series || !search().chapter}>
+          <Message
+            title="Chapter didn't open"
+            text="This link is incomplete. Open the chapter from its series."
+          />
         </Match>
         <Match when={opened.error}>
           <Message
@@ -230,7 +247,7 @@ function sitePlace(opened: OpenedChapter, open: (chapter: RemoteChapter) => void
       open: () => open(chapter),
       prepare: () => {
         // The page list, then the first pages, which the image cache keeps.
-        void contentOf(account, extensionId, chapter.id).then(
+        void prepareContent(account, extensionId, chapter.id).then(
           (content) => {
             const first = [...(content.pages ?? [])].sort((a, b) => a.index - b.index).slice(0, 3)
             for (const page of first) loadImage(account, page.url).catch(() => {})

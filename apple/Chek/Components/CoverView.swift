@@ -28,6 +28,8 @@ struct CoverView: View {
     var isFramed = true
 
     @State private var image: UIImage?
+    /// Which cover `image` is, by its cache key.
+    @State private var shownKey: String?
     /// Whether there's no picture to wait for: the publication has none,
     /// or it couldn't be loaded.
     @State private var isMissing = false
@@ -71,8 +73,12 @@ struct CoverView: View {
     }
 
     private func load() async {
-        guard let key = source.cacheKey else {
+        // Another publication's cover never stands in while this one loads.
+        if shownKey != source.cacheKey {
             image = nil
+            shownKey = source.cacheKey
+        }
+        guard let key = source.cacheKey else {
             isMissing = true
             return
         }

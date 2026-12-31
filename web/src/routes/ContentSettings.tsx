@@ -60,6 +60,15 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Try again."
 }
 
+/** Whether an address from a link, however it's written, is `server`. */
+function isServer(address: string, server: string): boolean {
+  try {
+    return serverAddress(address) === server
+  } catch {
+    return false
+  }
+}
+
 export function ContentSettings() {
   const search = useSearch({ from: "/settings/content" })
   const [phase, setPhase] = createSignal<"opening" | "ready">("opening")
@@ -74,17 +83,20 @@ export function ContentSettings() {
     const current = session()
     if (code && server) {
       try {
-        const address = serverAddress(server)
+        // The session here ends only once the link has opened a new one.
+        const opened = await openLink(serverAddress(server), code)
         if (current) await forget()
-        remember(await openLink(address, code))
+        remember(opened)
       } catch (error) {
+        // Never leave another server's settings showing for this link.
+        if (current && !isServer(server, current.server)) await forget()
         setNotice(
           error instanceof ApiError && error.status === 400
-            ? "This link has expired or was already used. Open it again from the Chek app, or sign in below."
+            ? `This link has expired or was already used. Open it again from the Chek app${session() ? "" : ", or sign in below"}.`
             : message(error),
         )
       }
-    } else if (current && server && current.server !== server.replace(/\/+$/, "")) {
+    } else if (current && server && !isServer(server, current.server)) {
       // Opened for a different server than the one this tab is signed in to.
       await forget()
     }
@@ -103,6 +115,12 @@ export function ContentSettings() {
         <Match when={session()}>
           {(current) => (
             <div class="grid gap-8">
+              <Show when={notice()}>
+                <Alert variant="destructive">
+                  <AlertCircle />
+                  <p>{notice()}</p>
+                </Alert>
+              </Show>
               <p class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[15px] text-muted-foreground">
                 <span>
                   Signed in as{" "}

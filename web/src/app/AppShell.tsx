@@ -1,10 +1,11 @@
-import { For, type JSX, Show } from "solid-js"
+import { For, type JSX, Show, createEffect, onCleanup } from "solid-js"
 import { Link, type NavigateOptions, Outlet, useRouter } from "@tanstack/solid-router"
 import { Wordmark } from "../components/Wordmark.tsx"
 import { BookOpen, Building, ChevronLeft, ChevronRight, Gear, Globe } from "../components/icons.tsx"
 import { Button } from "../components/ui/button.tsx"
 import { cn } from "../lib/cn.ts"
 import { accounts } from "./accounts.ts"
+import { sendUnsent } from "./reader/unsent.ts"
 import { SearchButton, SearchPalette } from "./SearchPalette.tsx"
 import { SkipLink, mainId } from "./ScreenFocus.tsx"
 import { Welcome } from "./SignIn.tsx"
@@ -24,6 +25,34 @@ const places = [
 
 /** The frame of every reading screen, or the welcome when no server is signed in yet. */
 export function AppShell() {
+  // Places read on a bad connection, or just as a tab closed, reach the
+  // server now: when the app opens, after signing in again, and when the
+  // network comes back.
+  let later: ReturnType<typeof setTimeout> | undefined
+  const send = () => {
+    clearTimeout(later)
+    for (const account of accounts()) {
+      if (account.expired) continue
+      void sendUnsent(account).then(
+        (waiting) => {
+          // A place reached moments ago is left to its reader's own tab;
+          // if it's still here in half a minute, that tab is gone.
+          if (waiting) {
+            clearTimeout(later)
+            later = setTimeout(send, 31_000)
+          }
+        },
+        () => {},
+      )
+    }
+  }
+  createEffect(send)
+  addEventListener("online", send)
+  onCleanup(() => {
+    removeEventListener("online", send)
+    clearTimeout(later)
+  })
+
   return (
     <Show when={accounts().length > 0} fallback={<Welcome />}>
       <SkipLink />

@@ -293,11 +293,13 @@ private struct ExtensionsList: View {
     var isChecking = false
 
     var body: some View {
-        let installed = Dictionary(content.installed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // Two repositories can offer the same site; only the one it came
+        // from says it's added, and only that one updates it.
+        let installed = Dictionary(content.installed.map { ("\($0.repositoryId)/\($0.id)", $0) }, uniquingKeysWith: { first, _ in first })
         // Installed from a repository that's gone or no longer allowed, so
         // no listing shows it; it still needs a way to be removed.
-        let offered = Set(content.available.map(\.id))
-        let orphans = content.installed.filter { !offered.contains($0.id) }
+        let offered = Set(content.available.map(\.listingID))
+        let orphans = content.installed.filter { !offered.contains("\($0.repositoryId)/\($0.id)") }
         List {
             if isChecking {
                 Label {
@@ -314,7 +316,7 @@ private struct ExtensionsList: View {
             } else if !content.available.isEmpty {
                 Section {
                     ForEach(content.available, id: \.listingID) { item in
-                        ExtensionRow(item: item, installed: installed[item.id], isChanging: model.changing.contains(item.id), model: model)
+                        ExtensionRow(item: item, installed: installed[item.listingID], isChanging: model.changing.contains(item.id), model: model)
                     }
                 } footer: {
                     Text("Sites you add appear on Home and in Search on all your devices.")

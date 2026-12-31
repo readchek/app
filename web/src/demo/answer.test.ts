@@ -41,6 +41,16 @@ test("lists only the chapters the snapshot kept", async () => {
   expect(page.chapterCount).toBe(2)
 })
 
+test("doesn't start over after a chapter it doesn't have", async () => {
+  const response = await answer(
+    new Request(
+      "https://demo.test/api/v1/me/extensions/comic/chapters?seriesId=strip&after=three&limit=1",
+    ),
+    backend,
+  )
+  expect(response.status).toBe(404)
+})
+
 test("has nothing after the last chapter kept", async () => {
   expect((await chapters("&after=two&limit=1")).items).toEqual([])
   expect((await chapters("&after=two&order=desc&limit=1")).items.map((item) => item.id)).toEqual([

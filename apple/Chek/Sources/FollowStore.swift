@@ -147,6 +147,11 @@ final class FollowStore {
                 if !fresh.isEmpty {
                     found.append(NewChapters(key: follow.key, server: server, source: source, seriesID: seriesID, title: follow.title, count: fresh.count))
                 }
+            } else if page.total < known, page.items.contains(where: { $0.publishedDate != nil }) {
+                // The site took some down, so the next new one counts from
+                // here. Without dates only the count tells new from old, and
+                // one short answer would make old chapters look new.
+                follow.chapterCount = page.total
             }
             follow.lastCheckedAt = .now
         }

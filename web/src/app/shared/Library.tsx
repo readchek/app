@@ -11,7 +11,7 @@ import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
 import { publicationTitle, seriesTitle, titleFromFileName } from "../titles.ts"
-import { readableLibraries, routeAccount } from "./data.ts"
+import { readableLibraries, accountProblem, routeAccount } from "./data.ts"
 
 const pageSize = 60
 
@@ -66,7 +66,7 @@ export function Library() {
         fallback={
           <Alert variant="destructive">
             <AlertCircle />
-            <p>You're not signed in to this library's server. Add it in Settings.</p>
+            <p>{accountProblem(params().server).message}</p>
           </Alert>
         }
       >

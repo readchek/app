@@ -1,10 +1,11 @@
-// Prepares Vite's build in dist/ for `cf deploy --prebuilt`, as static
-// assets only: no server code is deployed. `bun scripts/cloudflare.ts demo`
+// Prepares Vite's build in dist/ for `cf deploy --prebuilt`: static assets,
+// and the small Worker that answers for missing ones (src/worker.ts). `bun scripts/cloudflare.ts demo`
 // only writes the headers, for the demo, which wrangler deploys from dist/
 // with its Worker (wrangler.demo.jsonc).
 import { resolve } from "node:path"
 import {
   cleanBuildOutputDir,
+  getWorkerBundleDir,
   writeAssets,
   writeRootConfig,
   writeWorkerConfig,
@@ -66,5 +67,15 @@ if (Bun.argv[2] === "demo") process.exit(0)
 
 await cleanBuildOutputDir(root)
 await writeRootConfig(root, { accountId: config.accountId }, { isPreview: false, mode: undefined })
-await writeWorkerConfig({ root, config: config.worker })
+const bundle = await Bun.build({
+  entrypoints: [resolve(root, "src/worker.ts")],
+  outdir: getWorkerBundleDir(root),
+  naming: "worker.js",
+})
+if (!bundle.success) throw new AggregateError(bundle.logs, "The Worker didn't build.")
+await writeWorkerConfig({
+  root,
+  config: config.worker,
+  manifest: { type: "partial", mainModule: "worker.js", modules: {} },
+})
 await writeAssets({ root, sourceDirectory: dist })
