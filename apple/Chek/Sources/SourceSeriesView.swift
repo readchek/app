@@ -569,6 +569,7 @@ struct SourceSeriesHeader: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .filledButtonTint()
                 .disabled(next == nil)
                 // Following keeps the series on Home, with its new
                 // chapters counted, so you don't have to search again.

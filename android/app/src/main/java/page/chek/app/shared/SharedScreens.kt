@@ -65,6 +65,7 @@ import page.chek.app.ui.components.ChekLargeTopBar
 import page.chek.app.ui.components.ShapedIcon
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import page.chek.app.ui.theme.filledButtonColors
 
 /** The libraries shared with you. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -229,6 +230,7 @@ private fun SharedEmptyState(modifier: Modifier = Modifier) {
         )
         Button(
             onClick = { router.push(Routes.AddServer) },
+            colors = filledButtonColors(),
             shapes = ButtonDefaults.shapes(),
             modifier = Modifier.padding(top = 8.dp),
         ) {

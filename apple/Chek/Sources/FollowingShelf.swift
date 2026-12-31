@@ -24,6 +24,7 @@ struct FollowedSeriesCell: View {
     let follow: FollowedSeries
     @Environment(ServerStore.self) private var servers
     @Environment(FollowStore.self) private var follows
+    @Environment(AppearanceSettings.self) private var appearance
 
     var body: some View {
         let unseen = follow.unseenChapterIDs.count
@@ -37,7 +38,7 @@ struct FollowedSeriesCell: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
-                                .background(.tint, in: .capsule)
+                                .background(appearance.theme.fill, in: .capsule)
                                 .padding(6)
                                 // The caption under it says the same.
                                 .accessibilityHidden(true)

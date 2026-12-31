@@ -34,6 +34,7 @@ struct LibraryView: View {
                             Button("Done", role: .confirm) {
                                 withAnimation(.snappy) { selection = nil }
                             }
+                            .filledButtonTint()
                         }
                     } else {
                         ToolbarItemGroup(placement: .primaryAction) {
