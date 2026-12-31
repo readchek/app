@@ -11,6 +11,8 @@ extension View {
     func readerEffects(session: ReaderSession) -> some View {
         self
             .modifier(PositionRecorder(session: session))
+            .modifier(ControlsKeeper(session: session))
+            .modifier(ReaderKeys(session: session))
             .modifier(MiddleTapHandler(controller: session.controller, session: session))
             .modifier(PreferencesApplier(session: session))
             .modifier(NextChapterWarmer(session: session))
@@ -60,6 +62,57 @@ private struct NextChapterWarmer: ViewModifier {
     private var chapter: SourceChapterRef? {
         guard session.isOnLastPage, case .chapter(let chapter)? = session.next.target else { return nil }
         return chapter
+    }
+}
+
+/// Keeps the controls up while VoiceOver or Switch Control is on.
+private struct ControlsKeeper: ViewModifier {
+    let session: ReaderSession
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+
+    func body(content: Content) -> some View {
+        // On the session too, which is a new one for each chapter.
+        content.onChange(of: Needs(session: session.item.id, controls: voiceOver || switchControl), initial: true) { _, needs in
+            session.keepsControls = needs.controls
+        }
+    }
+
+    private struct Needs: Equatable {
+        var session: PublicationRef
+        var controls: Bool
+    }
+}
+
+/// Escape on a keyboard, and the two-finger scrub VoiceOver has for it.
+/// The keys that turn pages belong to the reader package. Without this
+/// one, a keyboard had no way to the controls, or out.
+private struct ReaderKeys: ViewModifier {
+    let session: ReaderSession
+    @Environment(AppRouter.self) private var router
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                Button(session.isShowingControls ? "Close" : "Show Controls") {
+                    // An open panel is what Escape closes first. Appearance
+                    // leaves the page behind it live, so this hears the key.
+                    if session.panel != nil {
+                        session.panel = nil
+                    } else if session.isShowingControls {
+                        router.closeReader()
+                    } else {
+                        session.toggleControls()
+                    }
+                }
+                .keyboardShortcut(.escape, modifiers: [])
+                .disabled(session.isSigningIn)
+                .opacity(0)
+                .accessibilityHidden(true)
+            }
+            .accessibilityAction(.escape) {
+                router.closeReader()
+            }
     }
 }
 

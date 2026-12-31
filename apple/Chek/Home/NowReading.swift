@@ -138,6 +138,8 @@ private struct NowReadingBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Continue reading \(current.title)"))
+        // The label replaces the bar's text, so how far you are is said here.
+        .accessibilityValue(current.progress.flatMap { $0 >= 0.01 ? Text($0, format: .percent.precision(.fractionLength(0))) : nil } ?? Text(verbatim: ""))
     }
 
     private func resume() {
