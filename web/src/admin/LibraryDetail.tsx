@@ -44,8 +44,10 @@ export function Section(props: { title: string; children: JSX.Element }) {
  * a finished scan may have found nothing. Without it a scan of the wrong
  * folder looks the same as a scan that worked.
  */
-function Found(props: { library: Library; contents: LibraryContents }) {
-  const scanning = () => props.library.scan.status === "scanning"
+function Found(props: { library: Library; contents: LibraryContents; counting: boolean }) {
+  // While the count is being asked for again it may be behind the scan,
+  // so it reads as a count so far and never as "nothing found".
+  const scanning = () => props.library.scan.status === "scanning" || props.counting
   const source = () =>
     props.library.source?.type === "komga"
       ? "Komga"
@@ -212,7 +214,9 @@ export function LibraryDetail() {
                   )}
                 </Show>
                 <Show when={contents.latest}>
-                  {(found) => <Found library={current()} contents={found()} />}
+                  {(found) => (
+                    <Found library={current()} contents={found()} counting={contents.loading} />
+                  )}
                 </Show>
                 <p class="text-sm text-muted-foreground">
                   {current().kind === "folder"

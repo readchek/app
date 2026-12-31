@@ -127,7 +127,19 @@ export async function libraryContents(session: Session, id: number): Promise<Lib
     cursor = body.nextCursor
     if (!cursor) break
   }
-  return { books, series, more: Boolean(cursor) }
+  // A full last page comes with a cursor too, so "more" is only said once
+  // one more series is seen.
+  let more = false
+  if (cursor) {
+    const query = new URLSearchParams({ limit: "1", cursor })
+    const next = await request<{ items: unknown[] }>(
+      session.server,
+      `/api/v1/libraries/${id}/series?${query}`,
+      auth(session),
+    )
+    more = next.items.length > 0
+  }
+  return { books, series, more }
 }
 
 export function addLibrary(session: Session, library: NewLibrary): Promise<Library> {

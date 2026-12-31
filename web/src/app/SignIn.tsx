@@ -25,6 +25,11 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Try again."
 }
 
+/** Fails after `ms`, for racing against a request that may never answer. */
+export function late<T>(ms: number): Promise<T> {
+  return new Promise((_, reject) => setTimeout(() => reject(new Error("Timed out.")), ms))
+}
+
 /** The first screen, before any server is signed in. */
 export function Welcome() {
   // A server nobody has claimed yet has no account to sign in with, so its
@@ -32,7 +37,9 @@ export function Welcome() {
   // name and password that can't exist.
   const [info] = createResource(
     () => bundled,
-    () => serverInfo(location.origin),
+    // A server that doesn't answer in time gets the sign-in form rather
+    // than a spinner that never ends.
+    () => Promise.race([serverInfo(location.origin), late<undefined>(8000)]),
   )
   return (
     <Switch>

@@ -1,4 +1,4 @@
-import { type JSX, Show, createSignal } from "solid-js"
+import { type JSX, createSignal } from "solid-js"
 import { serverInfo } from "../../admin/api.ts"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import { createResource } from "../../lib/resource.ts"
@@ -21,7 +21,7 @@ export function Connect(props: { account: Account }) {
   const link = buttonVariants({ variant: "link", size: "inline" })
 
   return (
-    <section>
+    <section class="min-w-0">
       <h2 class="mb-1 text-sm font-semibold">Apps and assistants</h2>
       <p class="mb-3 text-[15px] text-muted-foreground">
         Read this library in the Chek apps, or open it to an AI assistant or another reading app.
@@ -39,7 +39,7 @@ export function Connect(props: { account: Account }) {
             </>
           }
         >
-          <Copyable text={host(props.account.server)} label="Address" />
+          <Copyable text={host(props.account.server)} label="address" />
         </Way>
         <Way
           title="AI assistants"
@@ -55,7 +55,7 @@ export function Connect(props: { account: Account }) {
           }
         >
           {commands().map((command) => (
-            <Copyable text={command} label="Command" />
+            <Copyable text={command} label={`command ${command}`} />
           ))}
         </Way>
         <Way
@@ -75,7 +75,7 @@ export function Connect(props: { account: Account }) {
             </>
           }
         >
-          <Copyable text={`${props.account.server}/opds/v2/catalog`} label="Catalog address" />
+          <Copyable text={`${props.account.server}/opds/v2/catalog`} label="catalog address" />
         </Way>
       </ul>
     </section>
@@ -84,10 +84,10 @@ export function Connect(props: { account: Account }) {
 
 function Way(props: { title: string; detail: JSX.Element; children: JSX.Element }) {
   return (
-    <li class="grid gap-2 py-4">
+    <li class="grid min-w-0 gap-2 py-4">
       <h3 class="font-sans text-[15px] font-semibold">{props.title}</h3>
       <p class="text-[15px] leading-relaxed text-muted-foreground">{props.detail}</p>
-      <div class="grid gap-2">{props.children}</div>
+      <div class="grid min-w-0 gap-2">{props.children}</div>
     </li>
   )
 }
@@ -95,30 +95,41 @@ function Way(props: { title: string; detail: JSX.Element; children: JSX.Element 
 /** A line of text to paste somewhere else, with a button that copies it. */
 function Copyable(props: { text: string; label: string }) {
   const [copied, setCopied] = createSignal(false)
+  let line: HTMLElement | undefined
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(props.text)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
     } catch {
-      // Plain http pages can't write to the clipboard; the text stays
-      // selectable.
+      // A page on plain http, as a home server's often is, has no
+      // clipboard to write to. Copying the selected line still works there.
+      if (!line) return
+      const selection = getSelection()
+      selection?.selectAllChildren(line)
+      const done = document.execCommand("copy")
+      if (!done) return
+      selection?.removeAllRanges()
     }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
   return (
-    <div class="flex items-center gap-2">
+    <div class="flex min-w-0 items-center gap-2">
       <code
+        ref={(element) => (line = element)}
         class="min-w-0 flex-1 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-[13px] whitespace-nowrap select-all"
         dir="ltr"
-        aria-label={props.label}
       >
         {props.text}
       </code>
-      <Show when={typeof navigator !== "undefined" && navigator.clipboard}>
-        <Button variant="outline" size="sm" class="shrink-0" onClick={() => void copy()}>
-          <span aria-live="polite">{copied() ? "Copied" : "Copy"}</span>
-        </Button>
-      </Show>
+      <Button
+        variant="outline"
+        size="sm"
+        class="shrink-0"
+        aria-label={`Copy ${props.label}`}
+        onClick={() => void copy()}
+      >
+        <span aria-live="polite">{copied() ? "Copied" : "Copy"}</span>
+      </Button>
     </div>
   )
 }

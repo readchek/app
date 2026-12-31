@@ -45,3 +45,16 @@ test("versions compare by number, not by text", () => {
   expect(atLeast("0.5.9", 0, 6)).toBe(false)
   expect(atLeast("edge", 0, 6)).toBe(false)
 })
+
+test("an answer with no body, such as a started scan's 202, isn't read as JSON", async () => {
+  const { request } = await import("../api.ts")
+  const real = globalThis.fetch
+  globalThis.fetch = (async () => new Response(null, { status: 202 })) as unknown as typeof fetch
+  try {
+    expect(
+      await request<void>("http://chek.test", "/api/v1/libraries/1/scan", { method: "POST" }),
+    ).toBeUndefined()
+  } finally {
+    globalThis.fetch = real
+  }
+})

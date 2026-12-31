@@ -224,6 +224,10 @@ export function Extensions() {
   )
 }
 
+// A row is made again when its repository is replaced by a fresh answer, so
+// what was checked on sight is remembered outside it and checked once.
+const checkedOnSight = new Set<number>()
+
 function RepositoryRow(props: {
   repository: Repository
   onRefreshed: (fresh: Repository) => void
@@ -250,7 +254,9 @@ function RepositoryRow(props: {
   // thought to check it.
   const unread = () => !props.repository.fetchedAt && !props.repository.fetchError
   onMount(() => {
-    if (unread()) void refresh()
+    if (!unread() || checkedOnSight.has(props.repository.id)) return
+    checkedOnSight.add(props.repository.id)
+    void refresh()
   })
 
   const host = () => {

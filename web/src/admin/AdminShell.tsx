@@ -55,6 +55,17 @@ function Frame(props: { nav?: boolean; children: JSX.Element }) {
             <Wordmark />
           </a>
           <Badge variant="secondary">Admin</Badge>
+          {/* Beside the badge rather than in the sections, which fill a
+              phone's width on their own. */}
+          <Show when={props.nav}>
+            <Link
+              to="/"
+              class={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-link")}
+              title="Read your books and comics"
+            >
+              Open Chek
+            </Link>
+          </Show>
         </span>
         <Show when={props.nav}>
           <nav aria-label="Admin" class="-mx-3 flex gap-1 overflow-x-auto sm:mx-0">
@@ -72,13 +83,6 @@ function Frame(props: { nav?: boolean; children: JSX.Element }) {
                 </Link>
               )}
             </For>
-            <Link
-              to="/"
-              class={cn(buttonVariants({ variant: "ghost", size: "sm" }), "text-link")}
-              title="Read your books and comics"
-            >
-              Open Chek
-            </Link>
           </nav>
         </Show>
       </header>
@@ -336,11 +340,12 @@ function SetUp(props: { server: string }) {
       // Whoever sets a server up reads on it next, so the reading app is
       // signed in too, with a session of its own: signing out of the admin
       // panel then leaves the reading app as it was. If this fails, the
-      // reading app only asks for the name and password.
       const name = String(form.get("name")).trim()
-      await signIn(props.server, name, password)
-        .then(addAccount)
-        .catch(() => {})
+      // reading app only asks for the name and password, so setup doesn't
+      // wait on it for long.
+      const reading = signIn(props.server, name, password).then(addAccount)
+      await Promise.race([reading, new Promise((done) => setTimeout(done, 5000))]).catch(() => {})
+      reading.catch(() => {})
       void navigate({ to: "/admin/libraries/new", search: { welcome: true } })
     } catch (failure) {
       setError(message(failure))
