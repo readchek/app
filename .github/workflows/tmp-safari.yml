@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
+        ios: ["26-2", "26-4", "26-5"]
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -26,7 +26,7 @@ jobs:
           d = json.load(sys.stdin)["devices"]
           v = lambda k: [int(n) for n in re.findall(r"\d+", k.split("iOS-")[1])]
           ios = sorted((k for k in d if "iOS-" in k and any("iPhone" in x["name"] for x in d[k])), key=v)
-          ios = [k for k in ios if v(k)[0] >= 18]
+          ios = [k for k in ios if k.endswith("iOS-${{ matrix.ios }}")]
           k = ios[0]
           print(k, file=sys.stderr)
           print(next(x["udid"] for x in d[k] if "iPhone" in x["name"]))

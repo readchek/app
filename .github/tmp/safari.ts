@@ -22,7 +22,7 @@ Bun.serve({ port: 28331, fetch(q) {
   return kept ? new Response(null, { status: 304, headers }) : new Response(readFileSync(f), { headers })
 } })
 const driver = Bun.spawn(["safaridriver", "-p", "28400"], { stdout: "inherit", stderr: "inherit" })
-await Bun.sleep(3000)
+for (let i = 0; i < 60 && !(await fetch("http://localhost:28400/status").then((r) => r.ok, () => false)); i++) await Bun.sleep(1000)
 const ask = async (path: string, body?: unknown, method = "POST") => {
   const r = await fetch(`http://localhost:28400/session${path}`, { method, body: body ? JSON.stringify(body) : undefined, headers: { "content-type": "application/json" } })
   const { value } = (await r.json()) as any
