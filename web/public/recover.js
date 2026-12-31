@@ -18,12 +18,17 @@
       [...document.querySelectorAll("script[src], link[href]")]
         .map((element) => element.src || element.href)
         .filter(built)
-        .map((address) => fetch(address, { cache: "reload" }).then((file) => file.blob())),
+        .map((address) =>
+          fetch(address, { cache: "reload", signal: AbortSignal.timeout(10_000) }).then((file) =>
+            file.blob(),
+          ),
+        ),
     )
 
-  /** Loads this address again, or answers false once that hasn't helped. */
+  /** Loads this address again, or answers false offline or once that hasn't helped. */
   window.chekRecover = () => {
     if (reloading) return true
+    if (!navigator.onLine) return false
     let wait
     try {
       const reloads = JSON.parse(sessionStorage.getItem(key) ?? "[]").filter(
@@ -37,7 +42,16 @@
       return false
     }
     reloading = true
-    setTimeout(() => void refetch().then(() => location.reload()), wait)
+    // The address is read once the router has moved to it. Someone who has
+    // left it by the time the wait is over is doing something else.
+    setTimeout(() => {
+      const address = location.href
+      setTimeout(async () => {
+        await refetch()
+        if (location.href === address) location.reload()
+        else reloading = false
+      }, wait)
+    })
     return true
   }
 

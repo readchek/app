@@ -312,7 +312,7 @@ addEventListener("vite:preloadError", () => {
   const opening = router.state.status === "pending" || !router.state.resolvedLocation
   const reading = /^\/(read|chapter)\//.test(location.pathname)
   if (opening || reading) window.chekRecover?.()
-  else outdated = true
+  else if (navigator.onLine) outdated = true
 })
 router.subscribe("onBeforeLoad", ({ pathChanged }) => {
   if (outdated && pathChanged) window.chekRecover?.()
