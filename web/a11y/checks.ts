@@ -259,6 +259,18 @@ for (const path of readers) {
     }))
 }
 
+test.concurrent("the slider doesn't go back into the chapter before", () =>
+  on(chapter, { reading: {} }, async (page) => {
+    // Onto the page before the first, which names the chapter before.
+    await page.keyboard.press("ArrowLeft")
+    await page.waitForTimeout(400)
+    const slider = page.getByRole("slider")
+    await slider.focus()
+    await slider.press("ArrowLeft")
+    await page.waitForTimeout(800)
+    expect(page.url()).toContain("chapter=two")
+  }))
+
 test.concurrent("controls go once a chosen chapter is being read", () =>
   on(readers[1]!, {}, async (page) => {
     await page.getByRole("button", { name: "Contents" }).press("Enter")

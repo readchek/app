@@ -260,7 +260,9 @@ export function ComicReader(props: { book: ComicBook }) {
     turn: (forward) => {
       const place = location()
       // Past the ends is another chapter, which isn't on the slider.
-      if (forward ? place?.atEnd : place?.page === 0 && !place.edge) return
+      if (forward ? place?.atEnd : place?.edge === "before") return
+      // A strip can be partway down its first page.
+      if (!forward && place?.page === 0 && !place.edge) return view?.goTo(0)
       return forward ? view?.next() : view?.previous()
     },
     goToEnd: (last) => view?.goTo(last ? count() - 1 : 0),

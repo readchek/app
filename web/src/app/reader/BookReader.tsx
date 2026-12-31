@@ -255,7 +255,8 @@ export function BookReader(props: { book: BookSource }) {
     turn: (forward) => {
       const place = location()
       // Past the ends is another book, which isn't on the slider.
-      const atStart = place?.position === 1 && place.page === 0 && !place.edge
+      const atStart =
+        place?.edge === "before" || (place?.position === 1 && place.page === 0 && !place.edge)
       if (forward ? place?.atEnd : atStart) return
       return forward ? view?.next() : view?.previous()
     },
