@@ -25,10 +25,8 @@ struct HomeView: View {
 }
 
 private struct HomeContent: View {
-    @Query(filter: #Predicate<Book> { $0.lastOpenedAt != nil && $0.finishedAt == nil }, sort: \Book.recentAt, order: .reverse)
-    private var startedBooks: [Book]
-    @Query(filter: #Predicate<Book> { $0.lastOpenedAt == nil }, sort: \Book.addedAt, order: .reverse)
-    private var newBooks: [Book]
+    @Query(HomeQueries.startedBooks) private var startedBooks: [Book]
+    @Query(HomeQueries.newBooks) private var newBooks: [Book]
     @Query(filter: #Predicate<RemoteReadingState> { $0.lastOpenedAt != nil }, sort: \RemoteReadingState.updatedAt, order: .reverse)
     private var remoteStates: [RemoteReadingState]
     @Query(filter: #Predicate<SourceReadingState> { $0.lastOpenedAt != nil }, sort: \SourceReadingState.lastOpenedAt, order: .reverse)
