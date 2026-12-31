@@ -358,6 +358,7 @@ private struct SelectableCell: ViewModifier {
     let id: UUID
     let item: PublicationItem
     @Binding var selection: Set<UUID>?
+    @Environment(AppearanceSettings.self) private var appearance
 
     private var isSelected: Bool { selection?.contains(id) ?? false }
 
@@ -368,7 +369,7 @@ private struct SelectableCell: ViewModifier {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.black.opacity(0.35)))
+                    .foregroundStyle(.white, isSelected ? AnyShapeStyle(appearance.theme.fill) : AnyShapeStyle(Color.black.opacity(0.35)))
                     .shadow(radius: 1)
                     .padding(6)
             }
