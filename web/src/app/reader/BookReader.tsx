@@ -36,6 +36,7 @@ import {
   createComments,
   isDocked,
 } from "./Comments.tsx"
+import { type ShownPage, turned } from "./places.ts"
 import { ChapterEndPage, ChapterStartPage } from "./ChapterEnd.tsx"
 import { ContentsDialog } from "./Contents.tsx"
 import { type BookSettings, bookSettings, changeBookSettings } from "./settings.ts"
@@ -113,6 +114,9 @@ export function BookReader(props: { book: BookSource }) {
   const [failure, setFailure] = createSignal<string>()
   const [systemDark, setSystemDark] = createSignal(dark.matches)
   const keeper = createKeeper(book.positions)
+  // Going to another device's place: the page it lands on isn't a place of this device's to keep.
+  let arriving = false
+  let finished = (book.start?.locations?.totalProgression ?? 0) >= 1
 
   /** Opens the book either side, saying how it was reached. */
   const go = (neighbor: Neighbor, from?: "start" | "end") => {
@@ -160,6 +164,7 @@ export function BookReader(props: { book: BookSource }) {
     if (!element) return
     let lastPage: number | undefined
     let prepared = false
+    let shown: ShownPage | undefined
     // A book finished before starts over, since its last page is no
     // place to pick it up again.
     const finishedBefore = (book.start?.locations?.totalProgression ?? 0) >= 1
@@ -184,7 +189,18 @@ export function BookReader(props: { book: BookSource }) {
             prepared = true
             neighbors?.next?.prepare?.()
           }
-          keeper.keep(place.locator)
+          // Only a page turned to is a new place. The page a place opens
+          // on starts before it, and so does the one a new width or text
+          // size puts under it, which would move the place back for every
+          // device. A book with no place gets its first page as one.
+          const moved = shown ? turned(shown, place) : start === null
+          shown = place
+          if (arriving) return
+          // The last page counts as finishing the book however it was reached.
+          if (moved || (place.atEnd && !finished)) {
+            finished = place.atEnd
+            keeper.keep(place.locator)
+          }
         },
         tap: () => controls.tap(),
         pointer: () => controls.moved(),
@@ -486,7 +502,10 @@ export function BookReader(props: { book: BookSource }) {
           return progress === undefined ? "another place" : `${Math.round(progress * 100)}%`
         }}
         onTake={(other) => {
-          if (other.locator) void view?.goTo(other.locator)
+          if (!other.locator || !view) return
+          arriving = true
+          finished = (other.locator.locations?.totalProgression ?? 0) >= 1
+          void view.goTo(other.locator).finally(() => (arriving = false))
         }}
       />
     </div>
