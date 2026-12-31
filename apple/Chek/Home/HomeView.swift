@@ -75,6 +75,8 @@ private struct HomeContent: View {
             } else if !hasShelves {
                 NothingToReadView()
             } else {
+                // Built once here, not again for every cover.
+                let statuses = statuses
                 // A plain list of shelves, the same page as a shared
                 // library's own screen.
                 List {

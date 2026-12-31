@@ -217,13 +217,26 @@ final class ChapterList {
     /// every device, or goes back to the default pick for nil. Pages loaded
     /// already are reordered here, since cached ones keep the old pick.
     func prefer(group: String?) async {
-        preferredGroup = group
-        entries = entries.map { Entry(position: $0.position, chapter: $0.chapter.preferring(group: group)) }
+        let previous = preferredGroup
+        show(group: group)
         let seriesID = seriesID
         let source = source
-        try? await servers.request(server) { client throws(ChekError) in
-            try await client.setReleaseGroup(group, forSeries: seriesID, inSource: source)
+        do {
+            try await servers.request(server) { client throws(ChekError) in
+                try await client.setReleaseGroup(group, forSeries: seriesID, inSource: source)
+            }
+        } catch {
+            // Pages still to load come in the pick the server has, so the
+            // loaded ones go back to it, unless another was made since.
+            guard preferredGroup == group else { return }
+            show(group: previous)
+            moreFailure = DisplayError(error)
         }
+    }
+
+    private func show(group: String?) {
+        preferredGroup = group
+        entries = entries.map { Entry(position: $0.position, chapter: $0.chapter.preferring(group: group)) }
     }
 
     /// What a page says about the whole series, and where the next starts.

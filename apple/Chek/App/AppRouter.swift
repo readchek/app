@@ -22,6 +22,17 @@ enum Route: Hashable {
     case extensions(UUID)
     /// New chapters across every followed series.
     case updates
+
+    /// The shared library the screen is about, if it's about one.
+    var account: UUID? {
+        switch self {
+        case .server(let account), .serverLibrary(let account, _), .series(let account, _, _, _),
+             .source(let account, _), .sourceSeries(let account, _, _, _), .extensions(let account):
+            account
+        case .updates:
+            nil
+        }
+    }
 }
 
 /// Something shown in a sheet over the whole app.
@@ -67,8 +78,6 @@ final class AppRouter {
         reading = item
     }
 
-    /// A server is gone, so nothing points at it any more: its tab, if
-    /// selected, gives way to Browse, and its stack goes.
     /// Someone else signed in to `account`, so screens deep in its library
     /// go back to its top, where what they see is asked for again.
     func serverUserChanged(_ account: UUID) {
@@ -78,12 +87,17 @@ final class AppRouter {
         }
     }
 
+    /// A server is gone, so nothing points at it any more: its tab, if
+    /// selected, gives way to Browse, its stack goes, and its screens leave
+    /// the other tabs' stacks.
     func serverRemoved(_ account: UUID) {
         serverPaths[account] = nil
         if tab == .server(account) {
             tab = .browse
         }
-        browsePath.removeAll { if case .server(account) = $0 { true } else { false } }
+        homePath.removeAll { $0.account == account }
+        browsePath.removeAll { $0.account == account }
+        searchPath.removeAll { $0.account == account }
     }
 
     /// Pushes `route` onto the selected tab's stack, as a tapped shelf

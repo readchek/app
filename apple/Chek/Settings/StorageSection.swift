@@ -70,7 +70,7 @@ struct StorageSection: View {
         Sizes(
             library: size(of: LibraryFiles.root),
             chapters: size(of: ChapterFiles.root) + size(of: PublicationFiles.root),
-            downloads: size(of: URL.cachesDirectory.appending(path: "Servers")),
+            downloads: size(of: URL.cachesDirectory.appending(path: "Servers")) + size(of: ChapterBooks.root),
             covers: size(of: URL.cachesDirectory.appending(path: "Covers"))
         )
     }
@@ -78,6 +78,7 @@ struct StorageSection: View {
     @concurrent
     nonisolated private static func clearCaches() async {
         try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "Servers"))
+        try? FileManager.default.removeItem(at: ChapterBooks.root)
         try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "Covers"))
     }
 

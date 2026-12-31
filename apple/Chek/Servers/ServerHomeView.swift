@@ -200,6 +200,7 @@ private struct ServerHomeContent: View {
             if kept.isEmpty {
                 signedOut
             } else {
+                let statuses = ReadingStatuses(states)
                 ScrollView {
                     VStack(spacing: 0) {
                         // Most of the screen, so it reads as the screen's
@@ -207,7 +208,7 @@ private struct ServerHomeContent: View {
                         signedOut
                             .containerRelativeFrame(.vertical) { height, _ in height * 0.65 }
                         // What's on the device needs no session.
-                        Shelf(title: "Downloaded", items: kept.map { servers.item($0, status: ReadingStatuses(states)[$0.id]) })
+                        Shelf(title: "Downloaded", items: kept.map { servers.item($0, status: statuses[$0.id]) })
                             .padding(.bottom, Metrics.sectionSpacing)
                     }
                 }

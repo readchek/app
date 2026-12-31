@@ -144,6 +144,8 @@ struct ContentRatingsSection: View {
     }
 
     private func load() async {
+        // A save under way answers with what's stored.
+        guard !isSaving else { return }
         let before: Set<Rating>? = if case .loaded(let ratings) = phase { ratings } else { nil }
         if before == nil {
             phase = .loading
@@ -153,6 +155,7 @@ struct ContentRatingsSection: View {
             let ratings = Set(try await servers.request(id) { client throws(ChekError) in
                 try await client.contentRatings()
             })
+            guard !isSaving else { return }
             phase = .loaded(ratings)
             // Changed on the web: search shouldn't answer from before.
             if let before, before != ratings {
