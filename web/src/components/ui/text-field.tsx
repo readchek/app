@@ -7,9 +7,9 @@ import { cva } from "class-variance-authority"
 
 import { cn } from "../../lib/cn.ts"
 
-// solid-ui's text field in Chek's shape. Kobalte ties the label, description
-// and error message to the input, and the root takes the field's `name`,
-// `value` and `onChange`.
+// solid-ui's text field in Chek's shape. Kobalte ties the label and
+// description to the input, and the root takes the field's `name`, `value` and
+// `onChange`.
 
 type TextFieldRootProps<T extends ValidComponent = "div"> =
   TextFieldPrimitive.TextFieldRootProps<T> & {
@@ -42,27 +42,11 @@ const TextFieldInput = <T extends ValidComponent = "input">(
   )
 }
 
-type TextFieldTextAreaProps<T extends ValidComponent = "textarea"> =
-  TextFieldPrimitive.TextFieldTextAreaProps<T> & { class?: string | undefined }
-
-const TextFieldTextArea = <T extends ValidComponent = "textarea">(
-  props: PolymorphicProps<T, TextFieldTextAreaProps<T>>,
-) => {
-  const [local, others] = splitProps(props as TextFieldTextAreaProps, ["class"])
-  return (
-    <TextFieldPrimitive.TextArea
-      class={cn(inputClass, "h-auto min-h-24 py-3", local.class)}
-      {...others}
-    />
-  )
-}
-
 const labelVariants = cva("text-sm peer-disabled:cursor-not-allowed peer-disabled:opacity-70", {
   variants: {
     variant: {
       label: "font-semibold",
       description: "leading-snug text-muted-foreground",
-      error: "leading-snug text-destructive",
     },
   },
   defaultVariants: {
@@ -97,29 +81,4 @@ const TextFieldDescription = <T extends ValidComponent = "div">(
   )
 }
 
-type TextFieldErrorMessageProps<T extends ValidComponent = "div"> =
-  TextFieldPrimitive.TextFieldErrorMessageProps<T> & {
-    class?: string | undefined
-  }
-
-const TextFieldErrorMessage = <T extends ValidComponent = "div">(
-  props: PolymorphicProps<T, TextFieldErrorMessageProps<T>>,
-) => {
-  const [local, others] = splitProps(props as TextFieldErrorMessageProps, ["class"])
-  return (
-    <TextFieldPrimitive.ErrorMessage
-      class={cn(labelVariants({ variant: "error" }), local.class)}
-      {...others}
-    />
-  )
-}
-
-export {
-  TextField,
-  TextFieldInput,
-  TextFieldTextArea,
-  TextFieldLabel,
-  TextFieldDescription,
-  TextFieldErrorMessage,
-  labelVariants,
-}
+export { TextField, TextFieldInput, TextFieldLabel, TextFieldDescription, labelVariants }

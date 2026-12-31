@@ -12,7 +12,6 @@ import { labelVariants } from "./text-field.tsx"
 
 const Select = SelectPrimitive.Root
 const SelectValue = SelectPrimitive.Value
-const SelectHiddenSelect = SelectPrimitive.HiddenSelect
 
 type SelectTriggerProps<T extends ValidComponent = "button"> =
   SelectPrimitive.SelectTriggerProps<T> & {
@@ -116,48 +115,4 @@ const SelectLabel = <T extends ValidComponent = "label">(
   return <SelectPrimitive.Label class={cn(labelVariants(), local.class)} {...others} />
 }
 
-type SelectDescriptionProps<T extends ValidComponent = "div"> =
-  SelectPrimitive.SelectDescriptionProps<T> & {
-    class?: string | undefined
-  }
-
-const SelectDescription = <T extends ValidComponent = "div">(
-  props: PolymorphicProps<T, SelectDescriptionProps<T>>,
-) => {
-  const [local, others] = splitProps(props as SelectDescriptionProps, ["class"])
-  return (
-    <SelectPrimitive.Description
-      class={cn(labelVariants({ variant: "description" }), local.class)}
-      {...others}
-    />
-  )
-}
-
-type SelectErrorMessageProps<T extends ValidComponent = "div"> =
-  SelectPrimitive.SelectErrorMessageProps<T> & {
-    class?: string | undefined
-  }
-
-const SelectErrorMessage = <T extends ValidComponent = "div">(
-  props: PolymorphicProps<T, SelectErrorMessageProps<T>>,
-) => {
-  const [local, others] = splitProps(props as SelectErrorMessageProps, ["class"])
-  return (
-    <SelectPrimitive.ErrorMessage
-      class={cn(labelVariants({ variant: "error" }), local.class)}
-      {...others}
-    />
-  )
-}
-
-export {
-  Select,
-  SelectValue,
-  SelectHiddenSelect,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-  SelectLabel,
-  SelectDescription,
-  SelectErrorMessage,
-}
+export { Select, SelectValue, SelectTrigger, SelectContent, SelectItem, SelectLabel }

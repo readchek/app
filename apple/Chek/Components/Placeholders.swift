@@ -126,23 +126,6 @@ struct PlaceholderGrid: View {
     }
 }
 
-/// A row with a small cover, as search results and lists show books.
-struct PlaceholderRow: View {
-    var body: some View {
-        HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: Metrics.rowCoverRadius)
-                .fill(.fill.tertiary)
-                .frame(width: Metrics.rowCoverWidth, height: Metrics.rowCoverWidth * 1.5)
-            VStack(alignment: .leading, spacing: 6) {
-                TextBar(width: 180, height: 12)
-                TextBar(width: 110, height: 9)
-            }
-            Spacer(minLength: 0)
-        }
-        .shimmering()
-    }
-}
-
 /// A chapter's row: its title and date, before the list has loaded.
 struct PlaceholderChapterRow: View {
     var body: some View {
