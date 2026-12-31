@@ -79,7 +79,13 @@ interface ReaderNavigator {
 }
 
 /** A place another device saved that differs from this one. */
-data class OtherDevicePosition(val locator: Locator, val device: String?, val updatedAt: String?)
+data class OtherDevicePosition(
+    val locator: Locator,
+    val device: String?,
+    val updatedAt: String?,
+    /** The server's revision of it, which the reader's choice is saved on top of. */
+    val revision: Long = 0,
+)
 
 /**
  * Owns one open publication: loading it, where the reader is, and saving
@@ -249,7 +255,14 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         val here = app.progress.position(item.ref.storageKey)
         val remoteRevision = remote.revision
         val remoteLocator = remote.locator
-        if (remoteLocator != null && remoteRevision > (here?.revision ?: 0)) {
+        if (remoteLocator == null) {
+            // The server has no place. One that went up from here before was
+            // lost there, as after a restore from a backup, so it goes again.
+            revision = remoteRevision
+            if (here != null && (here.revision ?: 0) > 0) saveToServer(here.locator, immediately = true)
+            return
+        }
+        if (remoteRevision > (here?.revision ?: 0)) {
             val there = remoteLocator.locations.totalProgression ?: remoteLocator.locations.progression ?: 0.0
             // Opened from somewhere that didn't know the server's place: go there without asking.
             if (here == null && item.startLocator == null) {
@@ -261,7 +274,14 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
             }
             val hereProgression = here?.progression ?: (item.startLocator?.locations?.totalProgression ?: 0.0)
             if (abs(there - hereProgression) > 0.005) {
-                otherDevice = OtherDevicePosition(remoteLocator, remote.device, remote.updatedAt)
+                // A save already waiting to go would replace the other
+                // device's place before the reader has chosen.
+                serverSave?.cancel()
+                otherDevice = OtherDevicePosition(remoteLocator, remote.device, remote.updatedAt, remoteRevision)
+                // Until the reader chooses, this device's place stays on the
+                // revision it was read on, so closing the book instead of
+                // answering asks again next time and replaces nothing.
+                return
             }
         }
         revision = remoteRevision
@@ -270,11 +290,14 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     fun useOtherDevice() {
         val prompt = otherDevice ?: return
         otherDevice = null
+        revision = maxOf(revision, prompt.revision)
         navigator?.goTo(prompt.locator)
     }
 
     fun keepThisDevice() {
+        val prompt = otherDevice ?: return
         otherDevice = null
+        revision = maxOf(revision, prompt.revision)
         location?.let { saveToServer(it.locator, immediately = true) }
     }
 
@@ -285,11 +308,21 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
             delay(400)
             app.progress.save(
                 item.ref.storageKey,
-                SavedPosition(place.locator, place.progression, revision = revision, title = item.title, chapter = item.chapter),
+                savedPosition(place),
             )
         }
         saveToServer(place.locator, immediately = false)
     }
+
+    /** A place as it's kept here: waiting to be sent, when it's a server publication's. */
+    private fun savedPosition(place: ReaderLocation) = SavedPosition(
+        place.locator,
+        place.progression,
+        revision = revision,
+        unsent = item.ref is PublicationRef.Server,
+        title = item.title,
+        chapter = item.chapter,
+    )
 
     private fun saveToServer(locator: Locator, immediately: Boolean) {
         val ref = item.ref as? PublicationRef.Server ?: return
@@ -298,16 +331,39 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         serverSave?.cancel()
         serverSave = scope.launch {
             if (!immediately) delay(2_000)
-            try {
-                revision = client.saveProgress(ref.publicationId, ProgressUpdate(revision, locator)).revision
-                noteSaved(locator, revision)
-            } catch (e: ChekError.ProgressConflict) {
-                revision = e.current.revision
-                val there = e.current.locator
-                if (there != null) otherDevice = OtherDevicePosition(there, e.current.device, e.current.updatedAt)
-            } catch (e: Throwable) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                // Offline: the position is kept here and sent with the next turn.
+            var wait = 10_000L
+            var sentAgain = false
+            while (true) {
+                try {
+                    revision = client.saveProgress(ref.publicationId, ProgressUpdate(revision, locator)).revision
+                    noteSaved(locator, revision)
+                    return@launch
+                } catch (e: ChekError.ProgressConflict) {
+                    when (val answer = conflictAnswer(e.current, locator)) {
+                        is ConflictAnswer.Ask -> {
+                            otherDevice = answer.other
+                            return@launch
+                        }
+                        ConflictAnswer.CatchUp -> {
+                            revision = e.current.revision
+                            noteSaved(locator, revision)
+                            return@launch
+                        }
+                        ConflictAnswer.SendAgain -> {
+                            if (sentAgain) return@launch
+                            sentAgain = true
+                            revision = e.current.revision
+                        }
+                    }
+                } catch (e: Throwable) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    // The place is kept here either way. Offline, it goes
+                    // again shortly without waiting for a page turn; signed
+                    // out, it goes when the app next opens signed in.
+                    if (!e.asChekError().isWorthSendingAgain()) return@launch
+                    delay(wait)
+                    wait = (wait * 2).coerceAtMost(120_000)
+                }
             }
         }
     }
@@ -315,32 +371,20 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     /** Sends the last place before closing, without waiting for the debounce. */
     fun flush() {
         val place = location ?: return
-        app.progress.save(item.ref.storageKey, SavedPosition(place.locator, place.progression, revision = revision, title = item.title, chapter = item.chapter))
-        val ref = item.ref as? PublicationRef.Server ?: return
-        val client = client ?: return
+        app.progress.save(item.ref.storageKey, savedPosition(place))
+        if (item.ref !is PublicationRef.Server) return
+        // The reader is choosing between two places; this one stays here.
         if (otherDevice != null) return
         serverSave?.cancel()
-        // The screen's scope ends with it, so this outlives the reader on the app's own.
-        val key = item.ref.storageKey
-        val progress = app.progress
-        kotlinx.coroutines.GlobalScope.launch {
-            runCatching { client.saveProgress(ref.publicationId, ProgressUpdate(revision, place.locator)) }
-                .onSuccess { saved -> noteSaved(progress, key, place.locator, saved.revision) }
-        }
+        // The screen's scope ends with it, so this outlives the reader on
+        // the app's own. It sends this place and any other still waiting.
+        val app = app
+        kotlinx.coroutines.GlobalScope.launch { runCatching { app.sendUnsentPlaces() } }
     }
 
-    private fun noteSaved(locator: Locator, revision: Long) = noteSaved(app.progress, item.ref.storageKey, locator, revision)
+    private fun noteSaved(locator: Locator, revision: Long) = app.progress.noteSent(item.ref.storageKey, locator, revision)
 
     companion object {
-        /**
-         * Keeps the revision the server gave this device's own save beside
-         * the saved place, so the next open doesn't take it for another device's.
-         */
-        private fun noteSaved(progress: ProgressStore, key: String, locator: Locator, revision: Long) {
-            val saved = progress.position(key) ?: return
-            if (saved.locator == locator && (saved.revision ?: 0) < revision) progress.save(key, saved.copy(revision = revision))
-        }
-
         /** A comic page's locator, as Chek Reader's `comicLocator`. */
         fun comicLocator(index: Int, count: Int, type: String = "image/jpeg"): Locator = Locator(
             href = "pages/${index + 1}",

@@ -21,9 +21,20 @@ data class SavedPosition(
     val updatedAt: Long = System.currentTimeMillis(),
     /** The server revision this position was saved over, for server publications. */
     val revision: Long? = null,
+    /**
+     * Whether the server has yet to take this place, for server
+     * publications: it was read offline, or its save was never answered.
+     */
+    val unsent: Boolean = false,
     val title: String? = null,
     /** For a site chapter, its series and chapter, so Continue Reading can show and reopen it. */
     val chapter: SourceChapterRef? = null,
+)
+
+/** This place once the server holds [locator] at [revision]; see [ProgressStore.noteSent]. */
+fun SavedPosition.sent(locator: Locator, revision: Long): SavedPosition = copy(
+    revision = maxOf(this.revision ?: 0, revision),
+    unsent = unsent && this.locator != locator,
 )
 
 @Serializable
@@ -47,6 +58,23 @@ class ProgressStore(context: Context) {
     fun save(key: String, position: SavedPosition) {
         _positions.update { it + (key to position) }
         persist()
+    }
+
+    /**
+     * Records that the server holds [locator] at [revision]. The place kept
+     * here builds on that revision from now on, so the next open doesn't
+     * take this device's own save for another device's. It stops waiting
+     * to be sent unless the reader has moved on since.
+     */
+    fun noteSent(key: String, locator: Locator, revision: Long) {
+        var changed = false
+        _positions.update { all ->
+            val saved = all[key] ?: return@update all
+            val next = saved.sent(locator, revision)
+            changed = next != saved
+            if (changed) all + (key to next) else all
+        }
+        if (changed) persist()
     }
 
     fun remove(key: String) {

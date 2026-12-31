@@ -344,18 +344,69 @@ final class ServerSync {
         guard let remote = try? await servers.request(publication.server, { client throws(ChekError) in
             try await client.progress(of: publication.id)
         }) else { return }
-        guard remote.revision > state.revision, let locator = remote.locator else { return }
-        guard let local = state.savedLocation else {
+        switch Self.answer(toServer: remote, local: state.savedLocation, localRevision: state.revision) {
+        case .nothing:
+            break
+        case .adopt:
             // Nothing here yet, so start where you left off elsewhere.
             adopt(remote, into: state)
-            return
-        }
-        if local.isNear(locator) {
+        case .catchUp:
             state.revision = remote.revision
             try? context.save()
-        } else {
-            prompts[publication.ref] = OtherDevicePosition(locator: locator, device: remote.device, updatedAt: remote.updatedAt, revision: remote.revision)
+        case .ask(let other):
+            prompts[publication.ref] = other
+        case .sendMine:
+            state.revision = remote.revision
+            state.needsUpload = true
+            try? context.save()
+            scheduleUpload()
         }
+    }
+
+    /// What opening a publication does about the server's place for it.
+    enum OpeningAnswer: Equatable {
+        /// The server has nothing newer than what this device has seen.
+        case nothing
+        /// Take the server's place; there's none here.
+        case adopt
+        /// Both are at about the same place; note the server's revision.
+        case catchUp
+        /// Another device is somewhere else; you choose.
+        case ask(OtherDevicePosition)
+        /// The server has no place though this device has one, such as
+        /// after the server was restored from a backup; send it again.
+        case sendMine
+    }
+
+    static func answer(toServer remote: ChekAPI.Progress, local: Locator?, localRevision: Int64) -> OpeningAnswer {
+        guard let theirs = remote.locator else {
+            // A device that never uploaded (revision 0) sends its place the
+            // usual way, when a page turns.
+            return local != nil && localRevision > 0 ? .sendMine : .nothing
+        }
+        guard remote.revision > localRevision else { return .nothing }
+        guard let local else { return .adopt }
+        if local.isNear(theirs) { return .catchUp }
+        return .ask(OtherDevicePosition(locator: theirs, device: remote.device, updatedAt: remote.updatedAt, revision: remote.revision))
+    }
+
+    /// What to do about a save the server refused because its place had
+    /// moved on from the revision this device knew.
+    enum ConflictAnswer: Equatable {
+        /// Another device is somewhere else; you choose.
+        case ask(OtherDevicePosition)
+        /// Both are at about the same place, as when an earlier upload
+        /// arrived but its answer didn't; note the server's revision.
+        case catchUp
+        /// The server has no place at all, so this one conflicts with
+        /// nothing; send it again on top of the server's revision.
+        case sendAgain
+    }
+
+    static func answer(toConflict current: ChekAPI.Progress, sent locator: Locator) -> ConflictAnswer {
+        guard let theirs = current.locator else { return .sendAgain }
+        if theirs.isNear(locator) { return .catchUp }
+        return .ask(OtherDevicePosition(locator: theirs, device: current.device, updatedAt: current.updatedAt, revision: current.revision))
     }
 
     /// Remembers whether the server calls a comic's series a strip, so
@@ -448,7 +499,7 @@ final class ServerSync {
         }
     }
 
-    private func upload(_ state: RemoteReadingState) async {
+    private func upload(_ state: RemoteReadingState, isSecondTry: Bool = false) async {
         guard let locator = state.savedLocation, let sent = state.location else { return }
         let ref = state.ref
         let publication = state.publicationID
@@ -463,12 +514,21 @@ final class ServerSync {
                 state.needsUpload = false
             }
         } catch .progressConflict(let current) {
-            if let theirs = current.locator, !theirs.isNear(locator) {
-                prompts[ref] = OtherDevicePosition(locator: theirs, device: current.device, updatedAt: current.updatedAt, revision: current.revision)
-            } else {
-                // Both devices are at the same place; just catch up.
+            switch Self.answer(toConflict: current, sent: locator) {
+            case .ask(let other):
+                prompts[ref] = other
+            case .catchUp:
                 state.revision = current.revision
                 state.needsUpload = state.location != sent
+            case .sendAgain:
+                // The place stays waiting, so it isn't lost if this second
+                // try fails too.
+                state.revision = current.revision
+                try? context.save()
+                if !isSecondTry {
+                    await upload(state, isSecondTry: true)
+                }
+                return
             }
         } catch .server(status: 403, "demo_account") {
             // A shared demo account keeps no one's place, so there's no
