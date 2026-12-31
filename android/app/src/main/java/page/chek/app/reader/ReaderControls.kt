@@ -342,7 +342,8 @@ internal fun ReaderSlider(
     fun step(target: Float): Boolean {
         val first = firstPage ?: page
         val next = steppedPage(page, target, pages ?: 1, first)
-        if (next in first..page) return false
+        // Nowhere further on, or from "Finished", which is past the last page.
+        if (next in first..page || (target > page && next <= page)) return false
         onValueChange(next.toFloat() / (pages!! - 1))
         onValueChangeFinished()
         return true

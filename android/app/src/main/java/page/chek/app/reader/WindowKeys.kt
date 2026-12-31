@@ -41,6 +41,11 @@ fun WindowKeys(enabled: Boolean, onKey: (code: Int, shift: Boolean) -> Boolean) 
             val takes = method.name == "dispatchKeyEvent" && event != null && when {
                 event.action != KeyEvent.ACTION_DOWN -> taken.remove(event.keyCode)
                 // Alt, Ctrl and Meta make a key someone else's shortcut.
+                // A held key goes on as it began: one that brought the controls
+                // up doesn't go on to close the reader, and one pressed on a
+                // control doesn't turn pages once that control has gone.
+                event.repeatCount > 0 && event.keyCode !in taken -> false
+                event.repeatCount > 0 && event.keyCode in pressedOnce -> true
                 event.isAltPressed || event.isCtrlPressed || event.isMetaPressed -> false
                 else -> key(event.keyCode, event.isShiftPressed).also { if (it) taken += event.keyCode else taken -= event.keyCode }
             }
@@ -60,6 +65,9 @@ fun WindowKeys(enabled: Boolean, onKey: (code: Int, shift: Boolean) -> Boolean) 
         }
     }
 }
+
+/** Keys that act once however long they're held. */
+private val pressedOnce = setOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER)
 
 internal tailrec fun Context.findHostActivity(): Activity? = when (this) {
     is Activity -> this

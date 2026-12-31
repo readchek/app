@@ -2,11 +2,13 @@ package page.chek.app.reader
 
 import android.app.Application
 import android.view.KeyEvent
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -15,7 +17,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -36,7 +38,7 @@ import kotlin.math.roundToInt
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ReaderAccessTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val turns = mutableListOf<String>()
     private val navigator = object : ReaderNavigator {
@@ -95,11 +97,12 @@ class ReaderAccessTest {
                 value = value,
                 spoken = "${(value * (pages - 1)).roundToInt() + 1} of $pages",
                 pages = pages,
+                firstPage = firstPage,
                 chrome = ReaderChrome(Color.White, Color.Black),
                 enabled = true,
                 navigator = { navigator },
                 onValueChange = { value = it },
-                onValueChangeFinished = {},
+                onValueChangeFinished = { moves++ },
             )
         }
         shown = true
@@ -107,6 +110,8 @@ class ReaderAccessTest {
 
     private var value by mutableFloatStateOf(0f)
     private var pages by mutableIntStateOf(2)
+    private var firstPage by mutableStateOf<Int?>(null)
+    private var moves = 0
     private var shown = false
 
     @Test
@@ -150,6 +155,40 @@ class ReaderAccessTest {
         slider.performKeyInput { pressKey(Key.DirectionLeft) }
         compose.waitForIdle()
         assertEquals(1, (value * 19).roundToInt())
+    }
+
+    @Test
+    fun aHeldKeyGoesOnAsItBegan() {
+        val heard = mutableListOf<Int>()
+        var takes = true
+        compose.setContent { WindowKeys(enabled = true) { code, _ -> heard += code; takes } }
+        compose.waitForIdle()
+        val window = compose.activity.window
+        fun press(code: Int, repeat: Int) = window.callback.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, repeat))
+        // Escape acts once. An arrow goes on turning pages.
+        press(KeyEvent.KEYCODE_ESCAPE, 0); press(KeyEvent.KEYCODE_ESCAPE, 1)
+        press(KeyEvent.KEYCODE_DPAD_RIGHT, 0); press(KeyEvent.KEYCODE_DPAD_RIGHT, 1)
+        assertEquals(listOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_RIGHT), heard)
+        // One that began on a control stays the control's.
+        heard.clear(); takes = false
+        press(KeyEvent.KEYCODE_DPAD_UP, 0); takes = true; press(KeyEvent.KEYCODE_DPAD_UP, 1)
+        assertEquals(listOf(KeyEvent.KEYCODE_DPAD_UP), heard)
+    }
+
+    @Test
+    fun pressingOnFromFinishedStaysThere() {
+        value = 1f
+        pages = 6
+        firstPage = 6
+        showSlider()
+        val slider = compose.onNodeWithContentDescription("Position")
+        slider.requestFocus()
+        slider.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        assertEquals(0, moves)
+        slider.performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        assertEquals(1, moves)
     }
 
     @Test
