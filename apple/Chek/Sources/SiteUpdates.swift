@@ -104,11 +104,12 @@ final class SiteUpdates {
 
     /// Installs every waiting update for `account` now.
     func updateAll(_ account: UUID) async {
+        guard !checking.contains(account) else { return }
+        checking.insert(account)
+        defer { checking.remove(account) }
         guard let installed = try? await servers.request(account, { client throws(ChekError) in
             try await client.installedExtensions()
         }) else { return }
-        checking.insert(account)
-        defer { checking.remove(account) }
         var left = 0
         for site in installed where site.update != nil && site.usable {
             do {

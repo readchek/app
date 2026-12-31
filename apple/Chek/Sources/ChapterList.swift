@@ -38,6 +38,10 @@ final class ChapterList {
     /// The release group you prefer for this series, whose release of each
     /// chapter is the one shown.
     private(set) var preferredGroup: String?
+    /// The pick the server has, to go back to when saving another fails.
+    private var savedGroup: String?
+    /// Counts picks, so only the latest goes back.
+    private var pick = 0
     /// Where `entries` starts, counted in releases from the end `order`
     /// names.
     private(set) var start = 0
@@ -217,13 +221,29 @@ final class ChapterList {
     /// every device, or goes back to the default pick for nil. Pages loaded
     /// already are reordered here, since cached ones keep the old pick.
     func prefer(group: String?) async {
-        preferredGroup = group
-        entries = entries.map { Entry(position: $0.position, chapter: $0.chapter.preferring(group: group)) }
+        pick += 1
+        let pick = pick
+        show(group: group)
+        moreFailure = nil
         let seriesID = seriesID
         let source = source
-        try? await servers.request(server) { client throws(ChekError) in
-            try await client.setReleaseGroup(group, forSeries: seriesID, inSource: source)
+        do {
+            try await servers.request(server) { client throws(ChekError) in
+                try await client.setReleaseGroup(group, forSeries: seriesID, inSource: source)
+            }
+            savedGroup = group
+        } catch {
+            // Pages still to load come in the pick the server has, so the
+            // loaded ones go back to it, unless another was made since.
+            guard pick == self.pick else { return }
+            show(group: savedGroup)
+            moreFailure = DisplayError(error)
         }
+    }
+
+    private func show(group: String?) {
+        preferredGroup = group
+        entries = entries.map { Entry(position: $0.position, chapter: $0.chapter.preferring(group: group)) }
     }
 
     /// What a page says about the whole series, and where the next starts.
@@ -234,6 +254,7 @@ final class ChapterList {
             chapterCount = count
         }
         preferredGroup = page.preferredGroup
+        savedGroup = page.preferredGroup
     }
 
     private func fetch(offset: Int = 0, after: String? = nil, limit: Int, order: Order? = nil, refresh: Bool = false) async throws(ChekError) -> ChekAPI.SourceChapterPage {

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// What a source last said about a series and the chapters seen of it,
 /// kept on the device so the series still shows, and the next chapter is
@@ -56,8 +57,16 @@ nonisolated enum SeriesCache {
             .appending(path: hex(series) + ".json")
     }
 
+    /// Held while a file is read, added to and written back, so two pages
+    /// arriving together can't each drop what the other added.
+    private static let merging = Mutex(())
+
     @concurrent
     static func read(server: UUID, source: String, series: String) async -> Snapshot? {
+        snapshot(server: server, source: source, series: series)
+    }
+
+    private static func snapshot(server: UUID, source: String, series: String) -> Snapshot? {
         guard let data = try? Data(contentsOf: file(server: server, source: source, series: series)) else { return nil }
         return try? JSONDecoder().decode(Snapshot.self, from: data)
     }
@@ -67,7 +76,14 @@ nonisolated enum SeriesCache {
     /// another now holds is dropped, as when a source renumbers.
     @concurrent
     static func merge(_ series: ChekAPI.SourceSeries, chapters: [KnownChapter], total: Int?, server: UUID, source: String) async {
-        var kept = await read(server: server, source: source, series: series.id)?.chapters ?? []
+        merging.withLock { _ in
+            let kept = snapshot(server: server, source: source, series: series.id)?.chapters ?? []
+            write(series, kept: kept, adding: chapters, total: total, server: server, source: source)
+        }
+    }
+
+    private static func write(_ series: ChekAPI.SourceSeries, kept: [KnownChapter], adding chapters: [KnownChapter], total: Int?, server: UUID, source: String) {
+        var kept = kept
         let ids = Set(chapters.map(\.chapter.id))
         let positions = Set(chapters.map(\.position))
         kept.removeAll { ids.contains($0.chapter.id) || positions.contains($0.position) }
@@ -85,8 +101,10 @@ nonisolated enum SeriesCache {
     /// without loading the series.
     @concurrent
     static func mergeChapters(_ chapters: [KnownChapter], total: Int?, server: UUID, source: String, series fallback: ChekAPI.SourceSeries) async {
-        let series = await read(server: server, source: source, series: fallback.id)?.series ?? fallback
-        await merge(series, chapters: chapters, total: total, server: server, source: source)
+        merging.withLock { _ in
+            let known = snapshot(server: server, source: source, series: fallback.id)
+            write(known?.series ?? fallback, kept: known?.chapters ?? [], adding: chapters, total: total, server: server, source: source)
+        }
     }
 
     static func removeAll(for server: UUID) {

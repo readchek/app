@@ -172,6 +172,9 @@ final class ServerStore {
     /// `displayName` is what the server is called in Chek; when empty it
     /// starts as the server's host name.
     func connect(address: String, displayName: String = "", name: String, password: String) async throws(DisplayError) -> ServerAccount {
+        // Trimmed as the server does, so a stray space can't add the same
+        // person's library twice.
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let baseURL = try await locate(Self.addresses(from: address))
         if let existing = accounts().first(where: { $0.baseURL == baseURL && $0.userName.caseInsensitiveCompare(name) == .orderedSame }) {
             try await signIn(existing, as: name, password: password)

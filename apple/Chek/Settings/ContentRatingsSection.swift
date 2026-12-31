@@ -14,6 +14,8 @@ struct ContentRatingsSection: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var phase = Phase.loading
+    /// Counts saves, so a load that began before one is dropped.
+    @State private var saves = 0
     /// Why the last change, or opening the web app, didn't work, until the
     /// next try.
     @State private var failure: DisplayError?
@@ -144,6 +146,9 @@ struct ContentRatingsSection: View {
     }
 
     private func load() async {
+        // A save under way answers with what's stored.
+        guard !isSaving else { return }
+        let saves = saves
         let before: Set<Rating>? = if case .loaded(let ratings) = phase { ratings } else { nil }
         if before == nil {
             phase = .loading
@@ -153,13 +158,15 @@ struct ContentRatingsSection: View {
             let ratings = Set(try await servers.request(id) { client throws(ChekError) in
                 try await client.contentRatings()
             })
+            // Nor does an answer from before a save say what's stored now.
+            guard saves == self.saves else { return }
             phase = .loaded(ratings)
             // Changed on the web: search shouldn't answer from before.
             if let before, before != ratings {
                 servers.contentRatingsChanged(on: id)
             }
         } catch {
-            if before == nil {
+            if before == nil, saves == self.saves {
                 phase = .failed(DisplayError(error))
             }
         }
@@ -168,6 +175,7 @@ struct ContentRatingsSection: View {
     private func save(_ ratings: Set<Rating>) {
         guard case .loaded(let before) = phase, ratings != before else { return }
         phase = .saving(ratings)
+        saves += 1
         failure = nil
         let id = account.id
         Task {
