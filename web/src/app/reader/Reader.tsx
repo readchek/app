@@ -9,7 +9,6 @@ import { buttonVariants } from "../../components/ui/button.tsx"
 import { type Account, accountByKey, accountKey } from "../accounts.ts"
 import {
   type PageInfo,
-  type Progress,
   type PublicationDetail,
   type PublicationSummary,
   comicFormats,
@@ -17,7 +16,6 @@ import {
   pages,
   progress,
   publication,
-  saveProgress,
   seriesPublications,
 } from "../client.ts"
 import { loadFile } from "../files.ts"
@@ -25,13 +23,8 @@ import { publicationTitle, seriesTitle } from "../titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
 import { loadImage } from "../images.ts"
 import { type ComicBook, ComicReader, type SeriesEntry, serverPages } from "./ComicReader.tsx"
-import {
-  type Neighbor,
-  type Neighbors,
-  type Positions,
-  createReaderKeys,
-  useCloseReader,
-} from "./shared.tsx"
+import { type Opening, opening, serverPositions } from "./unsent.ts"
+import { type Neighbor, type Neighbors, createReaderKeys, useCloseReader } from "./shared.tsx"
 
 /** A publication open full screen, in the reader its format needs. */
 export function Reader() {
@@ -66,7 +59,7 @@ export function Reader() {
           `${id}.${detail.format}`,
         ),
       ])
-      return { account, detail, pages: pageList, progress: saved, series, book }
+      return { account, detail, pages: pageList, place: opening(account, id, saved), series, book }
     },
   )
 
@@ -129,22 +122,10 @@ type Opened = {
   account: Account
   detail: PublicationDetail
   pages: PageInfo[]
-  progress: Progress
+  /** Where it opens: the server's place, or one left unsent in this browser. */
+  place: Opening
   /** Its series' publications, in reading order; empty when they couldn't be asked for. */
   series: PublicationSummary[]
-}
-
-/** A publication's place, kept on the server. */
-function serverPositions(account: Account, id: number, saved: Progress): Positions {
-  let revision = saved.revision
-  return {
-    save: async (locator) => {
-      revision = (await saveProgress(account, id, revision, locator)).revision
-    },
-    prefer: (other) => {
-      revision = other.revision
-    },
-  }
 }
 
 /** What's either side of a publication in its series, when it has company there. */
@@ -200,10 +181,10 @@ function publicationComic(opened: Opened, open: (id: number) => void): ComicBook
       account,
       opened.pages.map((page) => pagePath(detail.id, page.index)),
     ),
-    start: opened.progress.locator,
+    start: opened.place.start,
     seriesKey: `${accountKey(account)}/${detail.series.id}`,
     direction: detail.readingDirection,
-    positions: serverPositions(account, detail.id, opened.progress),
+    positions: serverPositions(account, detail.id, opened.place),
     neighbors: seriesNeighbors(opened, open),
     series: seriesEntries(opened, open),
   }
@@ -232,8 +213,8 @@ function publicationBook(
     title: publicationTitle(detail),
     subtitle: seriesTitle(detail),
     publication: book,
-    start: opened.progress.locator,
-    positions: serverPositions(account, detail.id, opened.progress),
+    start: opened.place.start,
+    positions: serverPositions(account, detail.id, opened.place),
     neighbors: seriesNeighbors(opened, open),
   }
 }

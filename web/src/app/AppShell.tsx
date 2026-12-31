@@ -1,10 +1,11 @@
-import { For, type JSX, Show } from "solid-js"
+import { For, type JSX, Show, createEffect, onCleanup } from "solid-js"
 import { Link, type NavigateOptions, Outlet, useRouter } from "@tanstack/solid-router"
 import { Wordmark } from "../components/Wordmark.tsx"
 import { BookOpen, Building, ChevronLeft, ChevronRight, Gear, Globe } from "../components/icons.tsx"
 import { Button } from "../components/ui/button.tsx"
 import { cn } from "../lib/cn.ts"
 import { accounts } from "./accounts.ts"
+import { sendUnsent } from "./reader/unsent.ts"
 import { SearchButton, SearchPalette } from "./SearchPalette.tsx"
 import { Welcome } from "./SignIn.tsx"
 import { useTitle } from "./title.ts"
@@ -23,6 +24,18 @@ const places = [
 
 /** The frame of every reading screen, or the welcome when no server is signed in yet. */
 export function AppShell() {
+  // Places read on a bad connection, or just as a tab closed, reach the
+  // server now: when the app opens, after signing in again, and when the
+  // network comes back.
+  const send = () => {
+    for (const account of accounts()) {
+      if (!account.expired) void sendUnsent(account).catch(() => {})
+    }
+  }
+  createEffect(send)
+  addEventListener("online", send)
+  onCleanup(() => removeEventListener("online", send))
+
   return (
     <Show when={accounts().length > 0} fallback={<Welcome />}>
       <div class="min-h-dvh md:grid md:grid-cols-[4.5rem_1fr] lg:grid-cols-[15rem_1fr]">

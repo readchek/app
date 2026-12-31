@@ -59,7 +59,14 @@ export const bundled = import.meta.env.MODE === "server"
 export async function request<T>(
   server: string,
   path: string,
-  init: { method?: string; token?: string; body?: unknown; signal?: AbortSignal } = {},
+  init: {
+    method?: string
+    token?: string
+    body?: unknown
+    signal?: AbortSignal
+    /** Lets the request finish after its page has gone, for a save made on leaving. */
+    keepalive?: boolean
+  } = {},
 ): Promise<T> {
   let response: Response
   try {
@@ -67,6 +74,7 @@ export async function request<T>(
       method: init.method ?? "GET",
       cache: "no-store",
       signal: init.signal,
+      keepalive: init.keepalive,
       headers: {
         ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
         ...(init.body ? { "Content-Type": "application/json" } : {}),

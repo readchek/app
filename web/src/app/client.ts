@@ -80,7 +80,7 @@ export const comicFormats: readonly Format[] = ["cbz", "cbt", "cbr", "cb7", "rem
 export async function call<T>(
   account: Account,
   path: string,
-  init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+  init: { method?: string; body?: unknown; signal?: AbortSignal; keepalive?: boolean } = {},
 ): Promise<T> {
   try {
     return await request<T>(account.server, path, { ...init, token: account.token })
@@ -174,11 +174,13 @@ export async function saveProgress(
   id: number,
   expectedRevision: number,
   locator: Locator,
+  options: { keepalive?: boolean } = {},
 ): Promise<Progress> {
   try {
     return await call<Progress>(account, `/api/v1/publications/${id}/progress`, {
       method: "PUT",
       body: { expectedRevision, locator },
+      keepalive: options.keepalive,
     })
   } catch (error) {
     if (error instanceof ApiError && error.code === "progress_conflict" && error.body) {
