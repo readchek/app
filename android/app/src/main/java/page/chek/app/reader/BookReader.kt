@@ -158,7 +158,7 @@ fun BookReader(
                                 else -> "Page $page of $pageCount"
                             },
                             scrubsPages = false,
-                            shown = ShownPage(message["resource"]?.jsonPrimitive?.intOrNull ?: 0, page - 1, pageCount),
+                            turned = message["turned"]?.jsonPrimitive?.booleanOrNull ?: false,
                         )
                     )
                 }
