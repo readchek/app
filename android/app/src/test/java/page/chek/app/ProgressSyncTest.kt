@@ -53,6 +53,13 @@ class ProgressSyncTest {
         assertEquals(ConflictAnswer.SendAgain, conflictAnswer(ChekApi.Progress(0), page(12)))
     }
 
+    @Test fun aConflictWithThisDevicesOwnUnansweredSaveSendsAgain() {
+        // Page 12 arrived but its answer was lost; the reader went on to page 30.
+        assertEquals(ConflictAnswer.SendAgain, conflictAnswer(ChekApi.Progress(4, page(12), "Pixel"), page(30), unanswered = page(12)))
+        // Another device saved since, so the place in the way is theirs.
+        assertTrue(conflictAnswer(ChekApi.Progress(5, page(90), "iPad"), page(30), unanswered = page(12)) is ConflictAnswer.Ask)
+    }
+
     @Test fun aPlaceReadOfflineIsSentOnTheRevisionItWasReadOn() = runBlocking {
         val server = Server(ChekApi.Progress(3, page(1), "Pixel"))
         assertEquals(4L, sendPlace(page(12), 3) { server.save(it) })

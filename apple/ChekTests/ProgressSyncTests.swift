@@ -38,6 +38,19 @@ struct ProgressSyncTests {
         #expect(ServerSync.answer(toConflict: server(0, at: nil, device: nil), sent: page(12)) == .sendAgain)
     }
 
+    /// Page 12 was sent and arrived, but its answer was lost; the reader
+    /// went on to page 30, whose save names the old revision. The place in
+    /// the way is this device's own, so nothing is asked.
+    @Test func aConflictWithThisDevicesOwnUnansweredSaveSendsAgain() {
+        #expect(ServerSync.answer(toConflict: server(4, at: page(12)), sent: page(30), unanswered: page(12)) == .sendAgain)
+    }
+
+    /// Another device saved since the unanswered one, so it's theirs.
+    @Test func aConflictWithAnotherPlaceStillAsksAfterAnUnansweredSave() {
+        let answer = ServerSync.answer(toConflict: server(5, at: page(90)), sent: page(30), unanswered: page(12))
+        #expect(answer == .ask(OtherDevicePosition(locator: page(90), device: "iPad", updatedAt: nil, revision: 5)))
+    }
+
     // MARK: - Opening
 
     @Test func openingWithNothingNewerDoesNothing() {

@@ -29,6 +29,8 @@ final class ServerSync {
     private let progress: ProgressStore
     private let context: ModelContext
     @ObservationIgnored private var uploadTask: Task<Void, Never>?
+    /// The place last sent for each publication that got no answer at all.
+    @ObservationIgnored private var unanswered: [PublicationRef: Locator] = [:]
 
     init(servers: ServerStore, progress: ProgressStore, context: ModelContext) {
         self.servers = servers
@@ -398,14 +400,19 @@ final class ServerSync {
         /// Both are at about the same place, as when an earlier upload
         /// arrived but its answer didn't; note the server's revision.
         case catchUp
-        /// The server has no place at all, so this one conflicts with
-        /// nothing; send it again on top of the server's revision.
+        /// The server has no place at all, or only this device's own
+        /// earlier one, so this one conflicts with nothing; send it again
+        /// on top of the server's revision.
         case sendAgain
     }
 
-    static func answer(toConflict current: ChekAPI.Progress, sent locator: Locator) -> ConflictAnswer {
+    /// `unanswered` is the place this device last sent without hearing
+    /// back. When the server holds exactly that, the save in the way was
+    /// this device's own, and the newer place goes over it.
+    static func answer(toConflict current: ChekAPI.Progress, sent locator: Locator, unanswered: Locator? = nil) -> ConflictAnswer {
         guard let theirs = current.locator else { return .sendAgain }
         if theirs.isNear(locator) { return .catchUp }
+        if let unanswered, theirs == unanswered { return .sendAgain }
         return .ask(OtherDevicePosition(locator: theirs, device: current.device, updatedAt: current.updatedAt, revision: current.revision))
     }
 
@@ -509,12 +516,14 @@ final class ServerSync {
                 try await client.saveProgress(locator, of: publication, expectedRevision: expected)
             }
             state.revision = saved.revision
+            unanswered[ref] = nil
             // A page turned during the upload is still waiting.
             if state.location == sent {
                 state.needsUpload = false
             }
         } catch .progressConflict(let current) {
-            switch Self.answer(toConflict: current, sent: locator) {
+            let own = unanswered.removeValue(forKey: ref)
+            switch Self.answer(toConflict: current, sent: locator, unanswered: own) {
             case .ask(let other):
                 prompts[ref] = other
             case .catchUp:
@@ -536,6 +545,8 @@ final class ServerSync {
             state.needsUpload = false
         } catch {
             // Offline or signed out: the place stays waiting for next time.
+            // It may have arrived all the same, with only the answer lost.
+            unanswered[ref] = locator
             return
         }
         try? context.save()

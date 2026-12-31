@@ -17,13 +17,19 @@ sealed interface ConflictAnswer {
     /** Both are at about the same place, as when an earlier save arrived but its answer didn't. */
     data object CatchUp : ConflictAnswer
 
-    /** The server has no place at all, so this one conflicts with nothing and goes again. */
+    /** The server has no place at all, or only this device's own earlier one, so this one goes again. */
     data object SendAgain : ConflictAnswer
 }
 
-fun conflictAnswer(current: ChekApi.Progress, sent: Locator): ConflictAnswer {
+/**
+ * [unanswered] is the place this device last sent without hearing back.
+ * When the server holds exactly that, the save in the way was this
+ * device's own, and the newer place goes over it.
+ */
+fun conflictAnswer(current: ChekApi.Progress, sent: Locator, unanswered: Locator? = null): ConflictAnswer {
     val theirs = current.locator ?: return ConflictAnswer.SendAgain
     if (theirs.isNear(sent)) return ConflictAnswer.CatchUp
+    if (unanswered != null && theirs == unanswered) return ConflictAnswer.SendAgain
     return ConflictAnswer.Ask(OtherDevicePosition(theirs, current.device, current.updatedAt, current.revision))
 }
 
@@ -73,19 +79,23 @@ suspend fun sendPlace(locator: Locator, expected: Long, send: suspend (ProgressU
  * Runs when the app opens and when a reader closes.
  */
 suspend fun AppContainer.sendUnsentPlaces() {
-    val waiting = progress.positions.value.filter { it.value.unsent }
-    for ((key, position) in waiting) {
+    val waiting = progress.positions.value.filter { it.value.unsent }.keys
+    for (key in waiting) {
         val ref = PublicationRef.Server.fromStorageKey(key) ?: continue
         val client = servers.client(ref.serverId) ?: continue
+        // As it is now: an open reader may have sent it, or moved on, since the list was made.
+        val position = progress.position(key)?.takeIf { it.unsent } ?: continue
         try {
             val revision = sendPlace(position.locator, position.revision ?: 0) { client.saveProgress(ref.publicationId, it) } ?: continue
             progress.noteSent(key, position.locator, revision)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            // Still unreachable, or signed out: it waits for next time. A
-            // book that's gone from the library has nowhere to be sent.
-            if (e is ChekError.NotFound) progress.noteSent(key, position.locator, position.revision ?: 0)
+            // Still unreachable, or signed out: it waits for next time. One
+            // the server will never take, such as for a book that's gone
+            // from the library, has nowhere to be sent.
+            val refused = e is ChekError.NotFound || (e is ChekError.Server && e.status in 400..499 && e.status != 408 && e.status != 429)
+            if (refused) progress.noteSent(key, position.locator, position.revision ?: 0)
         }
     }
 }

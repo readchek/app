@@ -13,10 +13,11 @@ export type Unsent = {
   /** The server revision it was read on top of. */
   revision: number
   /**
-   * Set while a save of it is on its way. One still set when the page comes
-   * back was cut off mid-save, so the server may or may not have it.
+   * Places sent on top of `revision` that got no answer at all. Any of them
+   * may have arrived, so a server holding one of these holds this
+   * browser's own earlier place, not another device's.
    */
-  sending?: true
+  unanswered?: Locator[]
   /** When it was reached, by this browser's clock. Only ever compared with that clock. */
   at?: number
 }
@@ -24,7 +25,10 @@ export type Unsent = {
 type Send = typeof saveProgress
 
 const prefix = "chek.unsent/"
-const keyOf = (account: Account, id: number) => `${prefix}${accountKey(account)}/${id}`
+// By person as well as server: someone else signing in to the same server in
+// this browser must never be handed, or send as theirs, the last person's place.
+const ownerOf = (account: Account) => `${prefix}${accountKey(account)}/user-${account.user.id}/`
+const keyOf = (account: Account, id: number) => `${ownerOf(account)}${id}`
 
 function read(key: string): Unsent | undefined {
   try {
@@ -56,6 +60,8 @@ export function unsentPlace(account: Account, id: number): Unsent | undefined {
 export type Opening = {
   start: Locator | null
   revision: number
+  /** The place the server holds, which needs no saving again. */
+  held: Locator | null
   /** A place left unsent last time, which the reader opens at and sends. */
   waiting?: Locator
 }
@@ -69,19 +75,18 @@ export type Opening = {
 export function opening(account: Account, id: number, saved: Progress): Opening {
   const key = keyOf(account, id)
   const unsent = read(key)
-  const fromServer = { start: saved.locator, revision: saved.revision }
+  const fromServer = { start: saved.locator, revision: saved.revision, held: saved.locator }
   if (!unsent) return fromServer
-  // The server has it, or it was cut off mid-save and the server has moved
-  // on since. That save most likely arrived and was read past, so asking
-  // would be asking about a place already given up.
-  if (
-    samePlace(unsent.locator, saved.locator) ||
-    (unsent.sending && saved.revision !== unsent.revision)
-  ) {
+  // The server has it already: its save arrived and only the answer was lost.
+  if (samePlace(unsent.locator, saved.locator)) {
     write(key, undefined)
     return fromServer
   }
-  return { start: unsent.locator, revision: unsent.revision, waiting: unsent.locator }
+  // The server has an earlier place of this browser's own, whose answer was
+  // lost. The newer one goes over it without asking.
+  const own = unsent.unanswered?.some((sent) => samePlace(sent, saved.locator))
+  const revision = own ? saved.revision : unsent.revision
+  return { start: unsent.locator, revision, held: saved.locator, waiting: unsent.locator }
 }
 
 /** A publication's place, kept on the server and, until it's there, in this browser. */
@@ -93,38 +98,81 @@ export function serverPositions(
 ): Positions {
   const key = keyOf(account, id)
   let revision = from.revision
+  let unanswered: Locator[] = read(key)?.unanswered ?? []
+  // What the server is known to hold. Saving it again would only raise the
+  // revision, and put a device that never heard of this one in conflict.
+  let held = from.held
   return {
     waiting: from.waiting,
     note: (locator) => {
       // Opening a book isn't reading it: the place it opened at is the
       // server's already, until the reader has been somewhere else.
       if (!read(key) && samePlace(locator, from.start)) return
-      write(key, { locator, revision, at: Date.now() })
+      write(key, {
+        locator,
+        revision,
+        at: Date.now(),
+        unanswered: unanswered.length ? unanswered : undefined,
+      })
     },
     save: async (locator, leaving) => {
-      const noted = read(key)
-      if (noted && samePlace(noted.locator, locator)) write(key, { ...noted, sending: true })
-      try {
-        revision = (await send(account, id, revision, locator, { keepalive: leaving })).revision
-      } catch (error) {
-        // Not on its way any more. It stays waiting unless the server can never take it.
+      if (samePlace(held, locator)) {
         const left = read(key)
-        if (left) write(key, isRefusedForGood(error) ? undefined : { ...left, sending: undefined })
-        throw error
+        if (left && samePlace(left.locator, locator)) write(key, undefined)
+        return
       }
+      // Twice at most: once more when the place in the way was this
+      // browser's own.
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          revision = (await send(account, id, revision, locator, { keepalive: leaving })).revision
+          break
+        } catch (error) {
+          const left = read(key)
+          if (error instanceof ProgressConflict) {
+            const theirs = error.current.locator
+            held = theirs
+            if (samePlace(theirs, locator)) {
+              // The server has this very place already.
+              if (left && samePlace(left.locator, locator)) write(key, undefined)
+            } else if (attempt === 0 && unanswered.some((sent) => samePlace(sent, theirs))) {
+              // It has an earlier place sent from here whose answer was
+              // lost. Servers that accept a repeated save never get here.
+              revision = error.current.revision
+              unanswered = []
+              if (left) write(key, { ...left, revision, unanswered: undefined })
+              continue
+            }
+          } else if (isRefusedForGood(error)) {
+            if (left) write(key, undefined)
+          } else {
+            // No answer at all: it may have arrived all the same.
+            unanswered = [...unanswered.filter((sent) => !samePlace(sent, locator)), locator].slice(
+              -8,
+            )
+            if (left) write(key, { ...left, unanswered })
+          }
+          throw error
+        }
+      }
+      unanswered = []
+      held = locator
       // A page turned meanwhile stays waiting, on top of this save.
       const left = read(key)
       if (left) {
         write(
           key,
-          samePlace(left.locator, locator) ? undefined : { ...left, revision, sending: undefined },
+          samePlace(left.locator, locator)
+            ? undefined
+            : { ...left, revision, unanswered: undefined },
         )
       }
     },
     prefer: (other) => {
       revision = other.revision
+      held = other.locator
       const left = read(key)
-      if (left) write(key, { ...left, revision, sending: undefined })
+      if (left) write(key, { ...left, revision, unanswered: undefined })
     },
     forget: () => write(key, undefined),
   }
@@ -134,27 +182,29 @@ export function serverPositions(
  * Sends every place waiting for `account`, so a book read on a bad
  * connection reaches other devices without being opened here again. One
  * another device read past stays for the reader to choose when the book
- * opens.
+ * opens. Answers whether a place was left for later because it was reached
+ * only moments ago.
  */
 // A wrong or changed clock can only delay a place by one visit: the reader
 // sends it anyway when its book opens.
 export async function sendUnsent(
   account: Account,
   options: { send?: Send; settledFor?: number } = {},
-) {
+): Promise<boolean> {
   const send = options.send ?? saveProgress
   // A place reached moments ago belongs to a reader open in another tab,
   // which is about to send it itself.
   const settledFor = options.settledFor ?? 30_000
-  const start = `${prefix}${accountKey(account)}/`
+  const start = ownerOf(account)
   const keys: string[] = []
+  let later = false
   try {
     for (let index = 0; index < localStorage.length; index += 1) {
       const key = localStorage.key(index)
       if (key?.startsWith(start)) keys.push(key)
     }
   } catch {
-    return
+    return false
   }
   for (const key of keys) {
     const unsent = read(key)
@@ -163,24 +213,27 @@ export async function sendUnsent(
       write(key, undefined)
       continue
     }
-    if (Math.abs(Date.now() - (unsent.at ?? 0)) < settledFor) continue
+    if (Math.abs(Date.now() - (unsent.at ?? 0)) < settledFor) {
+      later = true
+      continue
+    }
     try {
       await send(account, id, unsent.revision, unsent.locator)
       write(key, undefined)
     } catch (error) {
       if (error instanceof ProgressConflict) {
-        if (samePlace(error.current.locator, unsent.locator) || unsent.sending)
-          write(key, undefined)
+        if (samePlace(error.current.locator, unsent.locator)) write(key, undefined)
       } else if (isRefusedForGood(error)) {
         write(key, undefined)
       }
     }
   }
+  return later
 }
 
 /** Forgets the places waiting for an account that's being removed. */
 export function forgetUnsent(account: Account) {
-  const start = `${prefix}${accountKey(account)}/`
+  const start = ownerOf(account)
   try {
     const keys: string[] = []
     for (let index = 0; index < localStorage.length; index += 1) {

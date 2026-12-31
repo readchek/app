@@ -118,6 +118,8 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     private var revision: Long = app.progress.position(item.ref.storageKey)?.revision ?: 0
     private var localSave: Job? = null
     private var serverSave: Job? = null
+    /** The last place sent to the server that got no answer at all. */
+    private var unanswered: Locator? = null
 
     private var loading: Job? = null
 
@@ -336,10 +338,13 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
             while (true) {
                 try {
                     revision = client.saveProgress(ref.publicationId, ProgressUpdate(revision, locator)).revision
+                    unanswered = null
                     noteSaved(locator, revision)
                     return@launch
                 } catch (e: ChekError.ProgressConflict) {
-                    when (val answer = conflictAnswer(e.current, locator)) {
+                    val own = unanswered
+                    unanswered = null
+                    when (val answer = conflictAnswer(e.current, locator, own)) {
                         is ConflictAnswer.Ask -> {
                             otherDevice = answer.other
                             return@launch
@@ -361,6 +366,8 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
                     // again shortly without waiting for a page turn; signed
                     // out, it goes when the app next opens signed in.
                     if (!e.asChekError().isWorthSendingAgain()) return@launch
+                    // It may have arrived all the same, with only the answer lost.
+                    unanswered = locator
                     delay(wait)
                     wait = (wait * 2).coerceAtMost(120_000)
                 }
@@ -371,7 +378,9 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     /** Sends the last place before closing, without waiting for the debounce. */
     fun flush() {
         val place = location ?: return
-        app.progress.save(item.ref.storageKey, savedPosition(place))
+        // A place the server already has isn't marked to be sent again.
+        val kept = app.progress.position(item.ref.storageKey)
+        if (kept == null || kept.locator != place.locator) app.progress.save(item.ref.storageKey, savedPosition(place))
         if (item.ref !is PublicationRef.Server) return
         // The reader is choosing between two places; this one stays here.
         if (otherDevice != null) return

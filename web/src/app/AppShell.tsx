@@ -28,14 +28,30 @@ export function AppShell() {
   // Places read on a bad connection, or just as a tab closed, reach the
   // server now: when the app opens, after signing in again, and when the
   // network comes back.
+  let later: ReturnType<typeof setTimeout> | undefined
   const send = () => {
+    clearTimeout(later)
     for (const account of accounts()) {
-      if (!account.expired) void sendUnsent(account).catch(() => {})
+      if (account.expired) continue
+      void sendUnsent(account).then(
+        (waiting) => {
+          // A place reached moments ago is left to its reader's own tab;
+          // if it's still here in half a minute, that tab is gone.
+          if (waiting) {
+            clearTimeout(later)
+            later = setTimeout(send, 31_000)
+          }
+        },
+        () => {},
+      )
     }
   }
   createEffect(send)
   addEventListener("online", send)
-  onCleanup(() => removeEventListener("online", send))
+  onCleanup(() => {
+    removeEventListener("online", send)
+    clearTimeout(later)
+  })
 
   return (
     <Show when={accounts().length > 0} fallback={<Welcome />}>
