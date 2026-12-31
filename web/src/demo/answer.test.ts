@@ -57,3 +57,19 @@ test("has nothing after the last chapter kept", async () => {
     "one",
   ])
 })
+
+test("says no scan left any file out, for the libraries it has", async () => {
+  const withLibraries = {
+    ...backend,
+    catalog: { ...catalog, libraries: [{ id: 1 }] } as unknown as Catalog,
+  }
+  const ask = (id: number) =>
+    answer(
+      new Request(`https://demo.test/api/v1/libraries/${id}/scan/failures?limit=50`),
+      withLibraries,
+    )
+  const known = await ask(1)
+  expect(known.status).toBe(200)
+  expect(await known.json()).toEqual({ items: [] })
+  expect((await ask(2)).status).toBe(404)
+})
