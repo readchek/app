@@ -453,7 +453,7 @@ private fun SiteShelf(site: SiteResults, items: List<SourceSeriesItem>, onHeader
 }
 
 /** Books on this device whose title, author or series has every word typed. */
-private fun matching(books: List<Book>, query: String, filter: KindFilter): List<Book> {
+internal fun matching(books: List<Book>, query: String, filter: KindFilter): List<Book> {
     val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     if (words.isEmpty()) return emptyList()
     return books.filter { book ->

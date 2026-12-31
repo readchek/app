@@ -35,8 +35,9 @@ private data class StoredPositions(val version: Int = 1, val positions: Map<Stri
  * library, Home and server screens read it for statuses. Server
  * positions are also sent to the server by the reader.
  */
-class ProgressStore(context: Context) {
-    private val file = File(context.filesDir, "positions.json")
+class ProgressStore(private val file: File) {
+    constructor(context: Context) : this(File(context.filesDir, "positions.json"))
+
     private val _positions = MutableStateFlow(
         runCatching { ChekJson.decodeFromString<StoredPositions>(file.readText()).positions }.getOrDefault(emptyMap())
     )
@@ -52,6 +53,16 @@ class ProgressStore(context: Context) {
     fun remove(key: String) {
         _positions.update { it - key }
         persist()
+    }
+
+    /** Saves many places at once, as marking a selection finished does. */
+    fun saveAll(positions: Map<String, SavedPosition>) {
+        for ((key, position) in positions) save(key, position)
+    }
+
+    /** Forgets many places at once. */
+    fun removeAll(keys: Collection<String>) {
+        for (key in keys) remove(key)
     }
 
     // Saves come from the reader, background checks and the server sync at

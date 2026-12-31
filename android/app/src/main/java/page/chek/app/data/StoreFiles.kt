@@ -37,6 +37,11 @@ object StoreFiles {
         writer.execute { runCatching { write(file, text()) } }
     }
 
+    /** Waits until every write asked for so far has landed. */
+    fun flush() {
+        writer.submit {}.get()
+    }
+
     /** Reads [file], or null when it's missing or unreadable. */
     fun read(file: File): String? = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
 }

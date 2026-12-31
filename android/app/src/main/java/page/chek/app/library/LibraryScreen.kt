@@ -362,7 +362,7 @@ fun LibraryScreen() {
 }
 
 /** The books matching the options, in their order. */
-private fun arrange(books: List<Book>, positions: Map<String, SavedPosition>, options: LibraryOptions): List<Book> {
+internal fun arrange(books: List<Book>, positions: Map<String, SavedPosition>, options: LibraryOptions): List<Book> {
     val filtered = books.filter { book ->
         val status = ReadingStatus.of(positions[book.ref.storageKey])
         when (options.filter) {

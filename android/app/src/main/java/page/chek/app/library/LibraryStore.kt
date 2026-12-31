@@ -108,22 +108,21 @@ class LibraryStore(private val app: AppContainer) {
         val ids = books.map { it.id }.toSet()
         scope.launch {
             writeLock.withLock { save(_books.value.filterNot { it.id in ids }) }
-            for (id in ids) progress.remove("local/$id")
+            progress.removeAll(ids.map { "local/$it" })
             withContext(Dispatchers.IO) { ids.forEach { File(root, it).deleteRecursively() } }
         }
     }
 
     fun markFinished(books: Collection<Book>) {
-        for (book in books) {
+        progress.saveAll(books.associate { book ->
             val key = book.ref.storageKey
-            val existing = progress.position(key)
-            progress.save(key, SavedPosition(locator = existing?.locator ?: Locator(href = ""), progression = 1.0, title = book.title))
-        }
+            key to SavedPosition(locator = progress.position(key)?.locator ?: Locator(href = ""), progression = 1.0, title = book.title)
+        })
     }
 
     /** Clears the book's place, so it reads as new. */
     fun markUnread(books: Collection<Book>) {
-        for (book in books) progress.remove(book.ref.storageKey)
+        progress.removeAll(books.map { it.ref.storageKey })
     }
 
     fun readingItem(book: Book) = book.readingItem(root, progress.position(book.ref.storageKey))
