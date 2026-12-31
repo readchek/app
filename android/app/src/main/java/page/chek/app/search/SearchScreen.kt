@@ -462,7 +462,12 @@ internal fun matching(books: List<Book>, query: String, filter: KindFilter): Lis
                 book.authors.contains(word, ignoreCase = true) ||
                 book.seriesTitle?.contains(word, ignoreCase = true) == true
         }
-    }.sortedBy { it.title.lowercase() }.take(50)
+    }
+        // Each title is lowercased once, not once per comparison: one letter can match most of a large library.
+        .map { it.title.lowercase() to it }
+        .sortedBy { it.first }
+        .take(50)
+        .map { it.second }
 }
 
 @Composable

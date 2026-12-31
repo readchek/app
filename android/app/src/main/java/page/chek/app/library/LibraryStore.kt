@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import page.chek.app.AppContainer
+import page.chek.app.data.StoreFiles
 import page.chek.app.data.api.ChekJson
 import page.chek.app.data.api.Locator
 import page.chek.app.incomingFiles
@@ -109,7 +110,11 @@ class LibraryStore(private val app: AppContainer) {
         scope.launch {
             writeLock.withLock { save(_books.value.filterNot { it.id in ids }) }
             progress.removeAll(ids.map { "local/$it" })
-            withContext(Dispatchers.IO) { ids.forEach { File(root, it).deleteRecursively() } }
+            withContext(Dispatchers.IO) {
+                // The library stops listing a book before its file goes, so a crash between the two never lists a book that's gone.
+                StoreFiles.flush()
+                ids.forEach { File(root, it).deleteRecursively() }
+            }
         }
     }
 
@@ -140,15 +145,13 @@ class LibraryStore(private val app: AppContainer) {
         ChekJson.decodeFromString<StoredLibrary>(file.readText()).books
     }.getOrDefault(emptyList())
 
-    private suspend fun save(books: List<Book>) {
+    private fun save(books: List<Book>) {
         _books.value = books
-        val text = ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = books))
-        withContext(Dispatchers.IO) {
-            // Written beside and renamed, so a crash mid-write never loses the library.
-            val temp = File(file.parentFile, "library.json.tmp")
-            temp.writeText(text)
-            temp.renameTo(file)
-        }
+        // Turning the whole library into text grows with the library, so it
+        // happens on the store thread, never the main one, and books added
+        // in a burst share a write. StoreFiles writes beside and renames, so
+        // a crash mid-write never loses the library.
+        StoreFiles.writeLater(file) { ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = _books.value)) }
     }
 }
 

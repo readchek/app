@@ -79,8 +79,8 @@ class LibraryBenchmark {
                 books.filter { positions[it.ref.storageKey] == null }.sortedByDescending { it.addedAt }.take(20).size
             }
 
-            // Adding one book writes the whole library again.
-            time("library.save-after-one-import") {
+            // Adding one book turns the whole library into text and writes it again.
+            time("library.write-after-one-import") {
                 val text = ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = books))
                 File(folder, "library.json.tmp").writeText(text)
                 text.length

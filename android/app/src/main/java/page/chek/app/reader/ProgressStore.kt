@@ -57,12 +57,18 @@ class ProgressStore(private val file: File) {
 
     /** Saves many places at once, as marking a selection finished does. */
     fun saveAll(positions: Map<String, SavedPosition>) {
-        for ((key, position) in positions) save(key, position)
+        if (positions.isEmpty()) return
+        // One new map and one write, not one of each per place: each copies every place kept.
+        _positions.update { it + positions }
+        persist()
     }
 
     /** Forgets many places at once. */
     fun removeAll(keys: Collection<String>) {
-        for (key in keys) remove(key)
+        if (keys.isEmpty()) return
+        val gone = keys.toSet()
+        _positions.update { all -> all.filterKeys { it !in gone } }
+        persist()
     }
 
     // Saves come from the reader, background checks and the server sync at
