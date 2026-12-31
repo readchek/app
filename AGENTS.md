@@ -87,6 +87,12 @@ so in the PR rather than guessing.
   `.filledButtonTint()` on iOS.
 - A change to a SwiftData model needs a new `ChekSchema` version and a migration
   stage. Never edit a shipped version.
+- A reader reports a location when a book opens and when its pages are laid
+  out again (a new width, a turned phone, a new text size), not only when a
+  page is turned. Only a turn is a new place to save: the page that holds a
+  place starts before it, so saving it would move the place back for every
+  device. `turned` and `stillShows` in `web/src/app/reader/places.ts` and
+  `NewPlaces` on Android decide. The iOS app doesn't yet.
 - The app talks to servers of different versions. Don't require an endpoint or
   field that older Chek servers lack without a fallback.
 
