@@ -306,7 +306,7 @@ private struct SourceSeriesContent: View {
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     if SourceFormats.canDownload(source, on: account) {
                         DownloadAction(item: .chapter(ref), state: download)
-                            .tint(download == .downloaded ? .secondary : appearance.theme.tint)
+                            .tint(download == .downloaded ? .secondary : appearance.theme.fill)
                     }
                 }
                 .onAppear {
