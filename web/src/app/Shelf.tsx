@@ -17,7 +17,7 @@ import { cn } from "../lib/cn.ts"
 import { ChevronLeft, ChevronRight } from "../components/icons.tsx"
 import { Button } from "../components/ui/button.tsx"
 import { Skeleton } from "../components/ui/skeleton.tsx"
-import { type GridWindow, gridWindow } from "./window.ts"
+import { type GridLayout, gridLayout } from "./window.ts"
 
 /**
  * Where a cover leads: a publication in the reader, a series' page, a
@@ -249,17 +249,36 @@ export function LongCoverGrid<T>(props: {
   const [columns, setColumns] = createSignal(widths ? widths.split(" ").length : 1)
   // Undefined until the grid is measured: how many columns fit isn't known
   // before it is on the page.
-  const [shown, setShown] = createSignal<GridWindow>()
+  const [shown, setShown] = createSignal<GridLayout>()
 
   const long = () => props.each.length > drawWholeUpTo
   const chunkSize = () => columns() * chunkRows
-  // The window is kept up even while the grid is short and drawn whole, so
+  // The parts of the list that are on the page, as [start, end) in items.
+  // The layout is kept up even while the grid is short and drawn whole, so
   // it's already right on the frame the list grows long.
-  const drawn = createMemo(() => {
-    if (!long()) return props.each
+  const ranges = (): (readonly [number, number])[] => {
+    const count = props.each.length
+    if (!long()) return [[0, count]]
     const current = shown()
-    if (!current) return props.each.slice(0, chunkSize())
-    return props.each.slice(current.first * chunkSize(), (current.last + 1) * chunkSize())
+    if (!current) return [[0, Math.min(chunkSize(), count)]]
+    return current.runs.map(
+      ([first, last]) => [first * chunkSize(), Math.min((last + 1) * chunkSize(), count)] as const,
+    )
+  }
+  // Spacers go through the same list as the items, so that items which stay
+  // on the page are never built again, wherever the spacers move to.
+  const spacerMarks = [{ spacer: 0 }, { spacer: 1 }, { spacer: 2 }]
+  const entries = createMemo((): readonly (T | (typeof spacerMarks)[number])[] => {
+    if (!long()) return props.each
+    const heights = shown()?.spacers ?? []
+    const all: (T | (typeof spacerMarks)[number])[] = []
+    ranges().forEach(([start, end], run) => {
+      if (heights[run]) all.push(spacerMarks[run]!)
+      for (let index = start; index < end; index++) all.push(props.each[index]!)
+    })
+    const last = ranges().length
+    if (heights[last]) all.push(spacerMarks[last]!)
+    return all
   })
 
   let settled = false
@@ -274,6 +293,23 @@ export function LongCoverGrid<T>(props: {
       measure()
     })
   }
+  const cards = () => list!.querySelectorAll<HTMLElement>(":scope > li:not([data-spacer])")
+  /** Where in the list the card at `at` on the page is, and the other way round. */
+  const indexAt = (drawn: (readonly [number, number])[], at: number) => {
+    for (const [start, end] of drawn) {
+      if (at < end - start) return start + at
+      at -= end - start
+    }
+    return -1
+  }
+  const placeOf = (drawn: (readonly [number, number])[], index: number) => {
+    let at = 0
+    for (const [start, end] of drawn) {
+      if (index >= start && index < end) return at + index - start
+      at += end - start
+    }
+    return -1
+  }
 
   const measure = () => {
     if (!list?.isConnected) return
@@ -284,9 +320,8 @@ export function LongCoverGrid<T>(props: {
     const count = props.each.length
     const chunks = Math.ceil(count / size)
     const current = shown()
-    const items = list.querySelectorAll<HTMLElement>(":scope > li:not([data-spacer])")
-    // Where in the list the first item on the page is.
-    const offset = long() && current ? current.first * chunkSize() : 0
+    const items = cards()
+    const drawn = ranges()
     const reflowed = style.gridTemplateColumns !== widths
     widths = style.gridTemplateColumns
 
@@ -296,11 +331,13 @@ export function LongCoverGrid<T>(props: {
       // and the items on the page no longer start at a chunk's first row.
       // Go by how far apart their rows are until the next measure.
       heights = []
-      const rows = Math.floor((items.length - 1) / tracks.length)
+      const [start, end] = drawn.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a))
+      const from = placeOf(drawn, start)
+      const rows = Math.floor((end - start - 1) / tracks.length)
       const apart =
-        rows > 0
-          ? (items[rows * tracks.length]!.getBoundingClientRect().top -
-              items[0]!.getBoundingClientRect().top) /
+        rows > 0 && items[from + rows * tracks.length]
+          ? (items[from + rows * tracks.length]!.getBoundingClientRect().top -
+              items[from]!.getBoundingClientRect().top) /
             rows
           : // Nothing to go by: guess from a cover's shape and two lines of caption.
             parseFloat(tracks[0] ?? "") * 1.5 + 64 + gap
@@ -308,11 +345,15 @@ export function LongCoverGrid<T>(props: {
     } else {
       // Chunks on the page say how tall they are; they stand in for
       // themselves at that height once they're scrolled away.
-      for (let chunk = Math.ceil(offset / size); ; chunk++) {
-        const first = items[chunk * size - offset]
-        const last = items[Math.min((chunk + 1) * size, count) - 1 - offset]
-        if (!first || !last) break
-        heights[chunk] = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top
+      for (const [start, end] of drawn) {
+        for (let chunk = Math.ceil(start / size); ; chunk++) {
+          const stop = Math.min((chunk + 1) * size, count)
+          if (chunk * size >= stop || stop > end) break
+          const first = items[placeOf(drawn, chunk * size)]
+          const last = items[placeOf(drawn, stop - 1)]
+          if (!first || !last) break
+          heights[chunk] = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top
+        }
       }
       // The last chunk can be short of rows, so it doesn't count toward the usual height.
       const whole = heights.filter(
@@ -336,51 +377,60 @@ export function LongCoverGrid<T>(props: {
       for (let at = 0; at < items.length; at++) {
         const box = items[at]!.getBoundingClientRect()
         if (box.bottom > 0) {
-          held = { index: offset + at, top: box.top }
+          held = { index: indexAt(drawn, at), top: box.top }
           break
         }
       }
       lastHeld = held
     }
 
+    // A card with keyboard focus stays on the page wherever the screen goes.
+    const active = document.activeElement
+    const focused = active?.closest("li")
+    const focusedAt = focused?.parentElement === list ? [...items].indexOf(focused) : -1
+    const keep = focusedAt < 0 ? undefined : Math.floor(indexAt(drawn, focusedAt) / size)
+
     let top = list.getBoundingClientRect().top
     if (reflowed && held && long()) {
       // The held item's chunk now sits somewhere else in the grid. Work out
-      // the window as if the page were already scrolled to keep it in place.
+      // the layout as if the page were already scrolled to keep it in place.
       const chunk = Math.floor(held.index / size)
       let above = 0
       for (let index = 0; index < chunk; index++) above += (heights[index] ?? estimate) + gap
       const row = Math.floor((held.index - chunk * size) / tracks.length)
       top = held.top - above - (row * ((heights[chunk] ?? estimate) + gap)) / chunkRows
     }
-    const next = gridWindow(chunks, heights, estimate, gap, top, innerHeight, drawnMargin)
+    const next = gridLayout(chunks, heights, estimate, gap, top, innerHeight, drawnMargin, keep)
     const same =
       !reflowed &&
       current !== undefined &&
-      next.first === current.first &&
-      next.last === current.last &&
-      Math.abs(next.before - current.before) <= 0.5 &&
-      Math.abs(next.after - current.after) <= 0.5
+      next.runs.length === current.runs.length &&
+      next.runs.every(
+        (run, at) => run[0] === current.runs[at]![0] && run[1] === current.runs[at]![1],
+      ) &&
+      next.spacers.every((height, at) => Math.abs(height - current.spacers[at]!) <= 0.5)
     if (same) return
     batch(() => {
       setColumns(tracks.length)
       setShown(next)
     })
+    // Redrawing can move the focused card within the list, which takes its focus away.
+    if (focusedAt >= 0 && active instanceof HTMLElement && active.isConnected) {
+      if (document.activeElement !== active) active.focus({ preventScroll: true })
+    }
     // What was just drawn is measured on the next frame.
     soon()
     // On the first measure the page hasn't been redrawn yet, and has no place to keep.
     if (!held || !long() || !settled) return
     // Browsers that anchor scrolling keep the page still themselves when
-    // a spacer and its chunk differ in height. Safari doesn't, and no
-    // browser does it across a change of columns.
+    // a spacer and its chunk differ in height. Not every browser does, and
+    // none does it across a change of columns.
     const anchors =
       !reflowed &&
       CSS.supports("overflow-anchor", "auto") &&
       getComputedStyle(document.documentElement).overflowAnchor !== "none"
     if (anchors) return
-    const moved = list.querySelectorAll<HTMLElement>(":scope > li:not([data-spacer])")[
-      held.index - next.first * size
-    ]
+    const moved = cards()[placeOf(ranges(), held.index)]
     const shift = moved ? moved.getBoundingClientRect().top - held.top : 0
     if (Math.abs(shift) > 0.5) scrollBy(0, shift)
   }
@@ -409,23 +459,23 @@ export function LongCoverGrid<T>(props: {
   // More items change how many chunks there are.
   createEffect(on(() => props.each.length, soon, { defer: true }))
 
-  const spacer = (height: () => number) => (
-    <Show when={long() && height() > 0}>
-      <li
-        data-spacer
-        aria-hidden="true"
-        role="presentation"
-        class="col-span-full"
-        style={{ height: `${height()}px` }}
-      />
-    </Show>
-  )
-
   return (
     <ul ref={(element) => (list = element)} class={gridStyle}>
-      {spacer(() => shown()?.before ?? 0)}
-      <For each={drawn()}>{props.children}</For>
-      {spacer(() => shown()?.after ?? 0)}
+      <For each={entries()}>
+        {(entry) => {
+          const mark = spacerMarks.find((mark) => mark === entry)
+          if (!mark) return props.children(entry as T)
+          return (
+            <li
+              data-spacer
+              aria-hidden="true"
+              role="presentation"
+              class="col-span-full"
+              style={{ height: `${shown()?.spacers[mark.spacer] ?? 0}px` }}
+            />
+          )
+        }}
+      </For>
     </ul>
   )
 }

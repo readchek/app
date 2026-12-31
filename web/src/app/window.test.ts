@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { gridWindow } from "./window.ts"
+import { gridLayout, gridWindow } from "./window.ts"
 
 test("draws the chunks near the screen and stands in for the rest", () => {
   // Ten chunks of 100 with gaps of 10, a screen of 200 and no margin,
@@ -35,4 +35,50 @@ test("keeps the nearest chunk when the grid is off the screen", () => {
     after: 0,
   })
   expect(gridWindow(0, [], 100, 0, 0, 800, 0)).toEqual({ first: 0, last: 0, before: 0, after: 0 })
+})
+
+test("a layout without a kept chunk is the window and its two spacers", () => {
+  expect(gridLayout(10, [], 100, 10, -330, 200, 0)).toEqual({
+    runs: [[3, 4]],
+    spacers: [320, 540],
+  })
+  expect(gridLayout(0, [], 100, 10, 0, 200, 0)).toEqual({ runs: [[0, 0]], spacers: [0, 0] })
+})
+
+test("keeps a chunk that is away from the screen, with a spacer on each side", () => {
+  // The focused card is in chunk 0 and the screen shows chunks 3 and 4.
+  const above = gridLayout(10, [], 100, 10, -330, 200, 0, 0)
+  expect(above).toEqual({
+    runs: [
+      [0, 0],
+      [3, 4],
+    ],
+    spacers: [0, 210, 540],
+  })
+  const below = gridLayout(10, [], 100, 10, -330, 200, 0, 8)
+  expect(below).toEqual({
+    runs: [
+      [3, 4],
+      [8, 8],
+    ],
+    spacers: [320, 320, 100],
+  })
+  // Drawn chunks, spacers and the gaps between them add up to the whole grid either way.
+  const whole = 10 * 100 + 9 * 10
+  expect(100 + 10 + 210 + 10 + 210 + 10 + 540).toBe(whole)
+  expect(320 + 10 + 210 + 10 + 320 + 10 + 100 + 10 + 100).toBe(whole)
+})
+
+test("a kept chunk inside or beside the window adds no second run", () => {
+  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 4).runs).toEqual([[3, 4]])
+  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 2)).toEqual({
+    runs: [[2, 4]],
+    spacers: [210, 540],
+  })
+  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 5)).toEqual({
+    runs: [[3, 5]],
+    spacers: [320, 430],
+  })
+  // A chunk that isn't in the grid any more is ignored.
+  expect(gridLayout(10, [], 100, 10, -330, 200, 0, 12).runs).toEqual([[3, 4]])
 })

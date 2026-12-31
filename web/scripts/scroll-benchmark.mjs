@@ -1,6 +1,8 @@
-// Measures the library screen on a big library in Chromium: time to scroll to
-// the end, elements on the page, memory, frame pacing once everything is
-// loaded, and how long Back to the list takes.
+// Measures the library screen on a big library: time to scroll to the end,
+// elements on the page, memory, frame pacing once everything is loaded, and
+// how long Back to the list takes. BROWSER=firefox or BROWSER=webkit runs it
+// there instead of Chromium, without the memory and layout numbers, which
+// only Chromium reports.
 //
 // It needs Playwright, which isn't a dependency of this app, and a Chek
 // server that serves this app's `build:server` build (CHEK_WEB_DIR) with a
@@ -9,10 +11,11 @@
 //
 //   node scripts/scroll-benchmark.mjs http://127.0.0.1:8080 <session token> <library id> [report.json]
 import { writeFileSync } from "node:fs"
-import { chromium } from "playwright"
+import * as playwright from "playwright"
 
 const [base, token, library, out] = process.argv.slice(2)
-const browser = await chromium.launch({ args: ["--enable-precise-memory-info"] })
+const engine = process.env.BROWSER ?? "chromium"
+const browser = await playwright[engine].launch()
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
 await context.addInitScript(
   ([server, token]) => {
@@ -30,9 +33,10 @@ await context.addInitScript(
   [base, token],
 )
 const page = await context.newPage()
-const cdp = await context.newCDPSession(page)
-await cdp.send("Performance.enable")
+const cdp = engine === "chromium" ? await context.newCDPSession(page) : undefined
+await cdp?.send("Performance.enable")
 const metrics = async () => {
+  if (!cdp) return { elements: await page.evaluate(() => document.querySelectorAll("*").length) }
   await cdp.send("HeapProfiler.collectGarbage")
   const m = Object.fromEntries(
     (await cdp.send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]),
@@ -65,7 +69,7 @@ page.on("response", async (r) => {
   loaded += body.items.length
   if (!body.nextCursor) done = true
 })
-const result = {}
+const result = { browser: `${engine} ${browser.version()}` }
 let t = Date.now()
 await page.goto(url)
 await page.waitForSelector('a[href*="/series/"]')
