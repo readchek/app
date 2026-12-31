@@ -417,7 +417,8 @@ final class ServerStore {
 
 /// Whether `host` is this machine or a private network address, judged
 /// from the whole host rather than its prefix, so `localhost.example.com`
-/// doesn't count.
+/// doesn't count. It has to match what iOS allows plain HTTP to, which
+/// leaves out Tailscale's 100.64.0.0/10 and names ending in `.lan`.
 nonisolated func isLocalNetwork(_ host: String) -> Bool {
     let host = host.lowercased().trimmingCharacters(in: ["[", "]"])
     if host == "localhost" || host == "::1" || host.hasSuffix(".local") {
@@ -437,8 +438,6 @@ nonisolated func isLocalNetwork(_ host: String) -> Bool {
     case (127, _), (10, _), (192, 168): return true
     case (172, 16...31): return true
     case (169, 254): return true
-    // Shared address space, which Tailscale gives its devices.
-    case (100, 64...127): return true
     default: return false
     }
 }

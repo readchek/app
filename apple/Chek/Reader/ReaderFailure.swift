@@ -47,6 +47,23 @@ extension DisplayError {
         }
     }
 
+    /// Why a file couldn't be added to the library. One that isn't a
+    /// publication has no kind yet, so it's called a file.
+    init(importing error: any Error) {
+        switch error as? ReaderError {
+        case .unsupportedFormat, .formatNotIncluded, .notYetImplemented:
+            self.init(title: String(localized: "Chek doesn't support this kind of file."))
+        case .drmProtected:
+            self.init(title: String(localized: "It's copy-protected and can be opened only in the app it was bought from."))
+        case .malformed:
+            self.init(title: String(localized: "The file may be damaged."))
+        case .limitExceeded:
+            self.init(title: String(localized: "It's too large to open on this device."))
+        case .network, .cancelled, nil:
+            self.init(error)
+        }
+    }
+
     /// The server failure whose title is `title`, if it's one the app has
     /// words for. The engine passes failures on as text, so the title is
     /// all there is to tell them by.

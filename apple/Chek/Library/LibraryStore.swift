@@ -19,8 +19,10 @@ final class LibraryStore {
     var failures: [ImportFailure] = []
 
     /// Whether ``failures`` are being shown. Dismissing them clears them.
+    /// They wait for the last import, since an alert keeps the text it
+    /// opened with and would leave out the files that fail after it.
     var isShowingFailures: Bool {
-        get { !failures.isEmpty }
+        get { !failures.isEmpty && imports.isEmpty }
         set { if !newValue { failures = [] } }
     }
 
@@ -73,7 +75,7 @@ final class LibraryStore {
                     save()
                     lastAdded = Added(id: imported.id, kind: imported.kind)
                 } catch {
-                    failures.append(ImportFailure(fileName: job.fileName, error: DisplayError(error)))
+                    failures.append(ImportFailure(fileName: job.fileName, error: DisplayError(importing: error)))
                 }
             }
         }
@@ -102,7 +104,7 @@ final class LibraryStore {
                 )
             } catch {
                 // Said once, like a failed import, rather than vanishing.
-                failures.append(ImportFailure(fileName: entry.fileName, error: DisplayError(error)))
+                failures.append(ImportFailure(fileName: entry.fileName, error: DisplayError(importing: error)))
                 continue
             }
             let book = Book(imported, at: entry.lastReadAt ?? .now)

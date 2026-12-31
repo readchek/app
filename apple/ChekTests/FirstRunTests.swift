@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 @testable import Chek
 
@@ -12,7 +13,8 @@ struct FirstRunTests {
     @Test func homeServersGetHTTPFirstThenHTTPS() {
         #expect(addresses("192.168.1.20:8080") == ["http://192.168.1.20:8080", "https://192.168.1.20:8080"])
         #expect(addresses("nas:8080").first == "http://nas:8080")
-        #expect(addresses("100.101.1.2:8080").first == "http://100.101.1.2:8080")
+        // iOS refuses plain HTTP to Tailscale's addresses.
+        #expect(addresses("100.101.1.2:8080") == ["https://100.101.1.2:8080"])
         #expect(addresses("books.example.com") == ["https://books.example.com"])
         #expect(addresses("https://192.168.1.20") == ["https://192.168.1.20"])
     }
@@ -26,7 +28,7 @@ struct FirstRunTests {
         for host in ["localhost", "nas", "chek.local", "10.0.0.2", "172.31.255.1", "192.168.0.9", "169.254.1.1", "::1", "[fd12:3456::1]", "fe80::1"] {
             #expect(isLocalNetwork(host), "\(host)")
         }
-        for host in ["", "8.8.8.8", "172.32.0.1", "100.128.0.1", "10.0.0.2.example.com", "2001:db8::1", "fdic.gov", "1234"] {
+        for host in ["", "8.8.8.8", "172.32.0.1", "100.101.1.2", "10.0.0.2.example.com", "2001:db8::1", "fdic.gov", "1234"] {
             #expect(!isLocalNetwork(host), "\(host)")
         }
     }
@@ -48,6 +50,30 @@ struct FirstRunTests {
         #expect(LibraryStore.summary(of: two) == "Can't Read\nReads EPUB.\n\na.cbr\nb.cbr")
         let mixed = [two[0], ImportFailure(fileName: "x.epub", error: DisplayError(title: "Damaged"))]
         #expect(LibraryStore.summary(of: mixed) == "b.cbr\nCan't Read\nReads EPUB.\n\nx.epub\nDamaged")
+    }
+
+    /// An alert keeps the text it opened with, so it waits for every file.
+    @Test @MainActor func failuresAreShownOnceEveryImportIsDone() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let rar = Data("Rar!".utf8) + Data([0x1A, 7, 0]) + Data(count: 400)
+        let files = try ["a.cbr", "b.cbr", "Broken.epub"].map { name in
+            let url = folder.appending(path: name)
+            try (name == "Broken.epub" ? Data("PK\u{3}\u{4} nope".utf8) : rar).write(to: url)
+            return url
+        }
+        let container = try ModelContainer.chek(inMemory: true)
+        let library = LibraryStore(context: container.mainContext)
+        library.importBooks(from: files)
+        while !library.imports.isEmpty {
+            #expect(!library.isShowingFailures)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(library.isShowingFailures)
+        #expect(library.failures.count == 3)
+        #expect(library.failureSummary.contains("Chek doesn't support this kind of file.\n\na.cbr\nb.cbr"))
+        #expect(library.failureSummary.contains("Broken.epub\nThe file may be damaged."))
     }
 
     @Test func newBooksShowUnderTheRightFilters() {
