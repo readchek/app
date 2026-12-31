@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createSignal } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { AlertCircle, Spinner } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
@@ -35,10 +35,12 @@ export function ScanFailures(props: { library: Library; class?: string }) {
   const line = () => failureLine(props.library)
 
   // Asked for when the list opens, and again once another scan has finished.
-  const [first] = createResource(
-    () => (open() ? ([props.library.id, props.library.scan.finishedAt] as const) : undefined),
-    ([id]) => call(scanFailures(session, id)),
+  // A string, so asking after a scan's progress, which brings the same
+  // library as a new object, doesn't load the list afresh.
+  const wanted = createMemo(() =>
+    open() ? `${props.library.id} ${props.library.scan.finishedAt ?? ""}` : undefined,
   )
+  const [first] = createResource(wanted, () => call(scanFailures(session, props.library.id)))
   const [loaded, setLoaded] = createSignal<LoadedFailures>()
   const [more, setMore] = createSignal<{ busy: boolean; error?: string }>({ busy: false })
 

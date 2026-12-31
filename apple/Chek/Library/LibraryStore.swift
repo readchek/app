@@ -276,11 +276,9 @@ final class LibraryStore {
             book.location = place.location
             book.progress = progress
         }
-        if book.lastOpenedAt == nil {
-            let opened = entry.lastReadAt ?? .now
-            book.lastOpenedAt = opened
-            book.recentAt = max(book.recentAt, opened)
-        }
+        let opened = entry.lastReadAt ?? book.lastOpenedAt ?? .now
+        book.lastOpenedAt = max(book.lastOpenedAt ?? opened, opened)
+        book.recentAt = max(book.recentAt, opened)
     }
 
     func remove(_ book: Book) {
