@@ -5,6 +5,12 @@
 
 package page.chek.app.reader
 
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -138,6 +144,7 @@ fun ReaderBottomBar(
     inSeries: Boolean = true,
     /** Whether pages turn right to left, as in manga. */
     rightToLeft: Boolean = false,
+    navigator: () -> ReaderNavigator? = { null },
 ) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     // One page has nowhere to slide to.
@@ -155,7 +162,9 @@ fun ReaderBottomBar(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp)
+                    // Says where a turn landed. While the slider moves, it speaks for itself.
+                    .semantics { if (scrub == null) liveRegion = LiveRegionMode.Polite },
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -187,10 +196,12 @@ fun ReaderBottomBar(
                         if (hasSlider) {
                             ReaderSlider(
                                 value = value.coerceIn(0f, 1f),
+                                spoken = label(location, scrub, scrubChapter),
                                 // Page by page, a tick under the finger for each page passed.
                                 pages = if (location?.scrubsPages == true) count else null,
                                 chrome = chrome,
                                 enabled = location != null,
+                                navigator = navigator,
                                 onValueChange = {
                                     scrub = it
                                     onScrubbing(it.toDouble())
@@ -284,11 +295,14 @@ private fun NeighborButton(item: ReadingItem?, previous: Boolean, isChapters: Bo
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReaderSlider(
+internal fun ReaderSlider(
     value: Float,
+    /** Where it is in words, such as "4 of 20". */
+    spoken: String,
     pages: Int?,
     chrome: ReaderChrome,
     enabled: Boolean,
+    navigator: () -> ReaderNavigator?,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
@@ -342,7 +356,24 @@ private fun ReaderSlider(
                 modifier = Modifier.height(6.dp),
             )
         },
-        modifier = modifier.semantics { contentDescription = "Position" },
+        modifier = modifier.semantics {
+            contentDescription = "Position"
+            stateDescription = spoken
+            // A book's page is a web view, which can't offer these itself.
+            pageTurns(navigator)
+            if (enabled && pages != null && pages > 1) {
+                // A page at a time for TalkBack, whose own step is a twentieth of the slider.
+                val page = (value * (pages - 1)).roundToInt()
+                progressBarRangeInfo = ProgressBarRangeInfo(page.toFloat(), 0f..(pages - 1).toFloat(), steps = pages - 2)
+                setProgress { target ->
+                    val next = steppedPage(page, target, pages)
+                    if (next == page) return@setProgress false
+                    onValueChange(next.toFloat() / (pages - 1))
+                    onValueChangeFinished()
+                    true
+                }
+            }
+        },
     )
 }
 

@@ -666,7 +666,7 @@ private fun SeriesHeader(
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = if (expanded) Int.MAX_VALUE else 4,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.animateContentSize().clickable { expanded = !expanded },
+                modifier = Modifier.animateContentSize().clickable(onClickLabel = if (expanded) "show less" else "show more") { expanded = !expanded },
             )
         }
         series.tags?.takeIf { it.isNotEmpty() }?.let { tags ->

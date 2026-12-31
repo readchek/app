@@ -146,6 +146,7 @@ fun ServerRow(
         ListItem(
             modifier = Modifier.combinedClickable(
                 onClick = { router.push(Routes.Server(account.id)) },
+                onLongClickLabel = "More",
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     menu = true
@@ -171,7 +172,7 @@ fun ServerRow(
                 )
             },
             trailingContent = {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More for ${account.name}") }
             },
             colors = groupedListItemColors(),
         )

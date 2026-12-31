@@ -38,7 +38,7 @@ xcodebuild test -project apple/Chek.xcodeproj -scheme Chek \
 For `android/`, run this there:
 
 ```sh
-./gradlew :app:assembleDebug :app:assembleRelease
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
 For `web/`, run `bun run typecheck`, `bun run lint`, `bun run format:check`, `bun run test`, `bun run build` and then `bun run test:a11y` there; CI runs them too. The last one opens the build in Chrome (or the browser `CHROME_PATH` names) and checks every screen with axe and from the keyboard. Add new screens to the list in `web/a11y/checks.ts`.
