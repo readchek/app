@@ -163,9 +163,14 @@ private struct ThemePicker: View {
     var body: some View {
         HStack {
             ForEach(ReaderPreferences.Theme.allCases, id: \.self) { theme in
-                ThemeSwatch(theme: ReaderTheme(theme), isSelected: theme == selection)
-                    .onTapGesture { selection = theme }
-                    .accessibilityAddTraits(theme == selection ? [.isButton, .isSelected] : .isButton)
+                Button {
+                    selection = theme
+                } label: {
+                    ThemeSwatch(theme: ReaderTheme(theme), isSelected: theme == selection)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(ReaderTheme(theme).name))
+                .accessibilityAddTraits(theme == selection ? .isSelected : [])
                     .frame(maxWidth: .infinity)
             }
         }
@@ -193,6 +198,5 @@ private struct ThemeSwatch: View {
                 .foregroundStyle(isSelected ? .primary : .secondary)
         }
         .contentShape(.rect)
-        .accessibilityElement(children: .combine)
     }
 }

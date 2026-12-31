@@ -54,6 +54,7 @@ Before you push, build what you changed and run the tests. Tests cover logic tha
   - Don't use soft-deprecated APIs such as `NavigationView` or the old `onChange`.
 - **Web data loading.** In `web/`, import `createResource` from `src/lib/resource.ts`, never from `solid-js`. Solid's own resources suspend the router's transition, so a screen would stay hidden until every request on it answered. Show placeholders while a resource is undefined instead.
 - **Web accessibility.** In `web/`, every screen's content is in the `main` that `ScreenFocus` moves focus to. Leave focus outlines to the one rule in `styles.css`. When a button repeats down a list, finish its name with `sr-only` text rather than an `aria-label`, so what's seen stays in its name.
+- **Accessibility in the apps.** The reader's controls stay up while VoiceOver, TalkBack or Switch Control is on, since its middle tap can't be reached with them: on iOS through `ReaderSession.keepsControls`, on Android through `rememberKeepsControls()`. A slider through pages moves by a page and says the page. Anything drawn over a cell to take its taps also needs the cell's accessibility action.
 - **Localization.** User-facing strings go through `Localizable.xcstrings`.
 - **Style.** Four-space indentation, one type per file where practical, and comments that explain why rather than what.
 

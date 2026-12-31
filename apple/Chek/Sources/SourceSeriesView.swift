@@ -546,6 +546,7 @@ struct SourceSeriesHeader: View {
                 .onTapGesture {
                     withAnimation(.snappy) { isShowingFullSummary.toggle() }
                 }
+                .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(Text(isShowingFullSummary ? "Shows less of the summary" : "Shows the whole summary"))
             }

@@ -167,7 +167,7 @@ private struct LibraryContent: View {
                                 let item = PublicationItem(book)
                                 if selection != nil {
                                     PublicationCell(item: item)
-                                        .selectable(book.id, in: $selection)
+                                        .selectable(book.id, named: book.title, in: $selection)
                                 } else {
                                     PublicationCell(item: item)
                                         .contextMenu {
@@ -277,13 +277,14 @@ private struct SelectionActions: View {
 extension View {
     /// Makes a grid cell pick `id` in and out of `selection` when tapped,
     /// instead of opening, and shows whether it's picked.
-    fileprivate func selectable(_ id: UUID, in selection: Binding<Set<UUID>?>) -> some View {
-        modifier(SelectableCell(id: id, selection: selection))
+    fileprivate func selectable(_ id: UUID, named title: String, in selection: Binding<Set<UUID>?>) -> some View {
+        modifier(SelectableCell(id: id, title: title, selection: selection))
     }
 }
 
 private struct SelectableCell: ViewModifier {
     let id: UUID
+    let title: String
     @Binding var selection: Set<UUID>?
 
     private var isSelected: Bool { selection?.contains(id) ?? false }
@@ -303,17 +304,24 @@ private struct SelectableCell: ViewModifier {
             .overlay {
                 Color.clear
                     .contentShape(.rect)
-                    .onTapGesture {
-                        withAnimation(.snappy) {
-                            if isSelected {
-                                selection?.remove(id)
-                            } else {
-                                selection?.insert(id)
-                            }
-                        }
-                    }
+                    .onTapGesture(perform: toggle)
             }
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            // One element that selects. VoiceOver presses the cell's own
+            // button otherwise, under the overlay, and opens the book.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(title))
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(.default, toggle)
+    }
+
+    private func toggle() {
+        withAnimation(.snappy) {
+            if isSelected {
+                selection?.remove(id)
+            } else {
+                selection?.insert(id)
+            }
+        }
     }
 }
 

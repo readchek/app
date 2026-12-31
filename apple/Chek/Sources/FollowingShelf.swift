@@ -39,7 +39,8 @@ struct FollowedSeriesCell: View {
                                 .padding(.vertical, 3)
                                 .background(.tint, in: .capsule)
                                 .padding(6)
-                                .accessibilityLabel(Text("^[\(unseen) new chapter](inflect: true)"))
+                                // The caption under it says the same.
+                                .accessibilityHidden(true)
                         }
                     }
                 CoverCaption(
