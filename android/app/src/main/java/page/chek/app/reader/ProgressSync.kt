@@ -119,12 +119,16 @@ class NewPlaces(private val start: Locator?) {
 
     private fun isFinished(locator: Locator?) = (locator?.locations?.totalProgression ?: 0.0) >= 1.0
 
-    /** The reader is being taken to a place that's already kept, such as another device's. */
-    fun arriveAt(locator: Locator) {
+    /**
+     * The reader is being taken to a place that's already kept, such as
+     * another device's. [opensThere] says it's where the publication will
+     * open, rather than a jump in a view that's already there.
+     */
+    fun arriveAt(locator: Locator, opensThere: Boolean = false) {
         arrivingAt = locator
         finished = isFinished(locator)
-        // One that comes before the publication opens is where it opens.
-        keepsFirstPage = finished
+        // A finished one starts over when it's opened at, but not when it's jumped to.
+        keepsFirstPage = finished && opensThere
     }
 
     /** Whether [place], as the reader just reported it, is a new place to keep. */

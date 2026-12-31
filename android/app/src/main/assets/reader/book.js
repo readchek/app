@@ -67,6 +67,8 @@ export class BookView {
     positionCount;
     destroyed = false;
     lastLocation;
+    /** Calls to `goTo` waiting for the turns and jumps before them. */
+    arriving = 0;
     /** The end the reader has turned onto, shown over the page it came from. */
     edge = null;
     ends = {};
@@ -114,10 +116,24 @@ export class BookView {
     /**
      * Goes to a place saved earlier, by its text when it has some, else its
      * progression. It's a place already kept, so where it lands isn't
-     * reported as `turned`.
+     * reported as `turned`. A turn or jump still loading when this
+     * is called isn't reported at all, since the place replaces it.
      */
     goTo(locator) {
-        return this.enqueue(() => this.open(locator));
+        this.arriving += 1;
+        return this.enqueue(async () => {
+            this.arriving -= 1;
+            try {
+                await this.open(locator);
+            }
+            catch (error) {
+                // Whatever shows instead went unreported.
+                if (this.current) {
+                    await this.report(this.current);
+                }
+                throw error;
+            }
+        });
     }
     /** Goes to an href in the book, such as a table of contents entry's. */
     goToHref(href) {
@@ -621,7 +637,7 @@ export class BookView {
     async report(slot, turned = false) {
         const state = slot.state;
         const item = this.book.readingOrder[slot.resource];
-        if (!state || !item) {
+        if (!state || !item || this.arriving > 0) {
             return;
         }
         const text = await this.call(slot, "locate", []).catch(() => null);

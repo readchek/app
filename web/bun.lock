@@ -6,7 +6,7 @@
       "name": "chek-web",
       "dependencies": {
         "@kobalte/core": "0.13.14",
-        "@readchek/reader": "github:readchek/chek-reader#0996e13f827ae0882f14c8f89d99c6e55d53b224",
+        "@readchek/reader": "github:readchek/chek-reader#644cea49be6c2490fdf47d41df0c0bd073cc15f3",
         "@tanstack/solid-router": "1.170.43",
         "class-variance-authority": "0.7.1",
         "clsx": "2.1.1",
@@ -275,7 +275,7 @@
 
     "@poppinss/exception": ["@poppinss/exception@1.2.3", "", {}, "sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw=="],
 
-    "@readchek/reader": ["@readchek/reader@github:readchek/chek-reader#0996e13", { "peerDependencies": { "pdfjs-dist": "6.4.299" }, "optionalPeers": ["pdfjs-dist"] }, "readchek-chek-reader-0996e13", "sha512-MYyD2oCfB5kO9bTx5+ijojUXnQaLi3n8tzhHssGxSoQREDoRvXNEkfp1kCN7frFNDRpxoCCSa5slo6YpM+EHfQ=="],
+    "@readchek/reader": ["@readchek/reader@github:readchek/chek-reader#644cea4", { "peerDependencies": { "pdfjs-dist": "6.4.299" }, "optionalPeers": ["pdfjs-dist"] }, "readchek-chek-reader-644cea4", "sha512-9MXWBhl6eHAGb7FGCxAm7u8aHDf+XZhz2oErUUbhhLMDj4ZtmoojJaMNRbVUm8P80R5fQJReDOSwuc3h9JW4hQ=="],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.2.15", "", { "os": "android", "cpu": "arm" }, "sha512-aLcgK9gIJ3YRvrrtfSBbRa27F5WrpiTaPulnFpsHPxpUHgFlSgnU4854MHwoRGEBhfRJDWCS2WQ7lIjskE9Olw=="],
 

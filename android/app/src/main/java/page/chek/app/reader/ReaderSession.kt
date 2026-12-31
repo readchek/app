@@ -319,7 +319,7 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         localSave?.cancel()
         serverSave?.cancel()
         keptPlace = null
-        newPlaces.arriveAt(locator)
+        newPlaces.arriveAt(locator, opensThere = navigator == null)
         app.progress.save(
             item.ref.storageKey,
             SavedPosition(

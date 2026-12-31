@@ -198,9 +198,17 @@ class ProgressSyncTest {
     @Test
     fun `a book finished on another device starts over here`() {
         val places = NewPlaces(null)
-        places.arriveAt(finishedPlace)
+        places.arriveAt(finishedPlace, opensThere = true)
         assertTrue(places.isNew(bookPage(0, 0, 14)))
         assertTrue(places.isNew(bookPage(0, 1, 14, turned = true)))
+    }
+
+    @Test
+    fun `a finished place jumped to as the book opens stays finished`() {
+        val places = NewPlaces(null)
+        places.arriveAt(finishedPlace)
+        assertFalse(places.isNew(bookPage(0, 0, 14)))
+        assertFalse(places.isNew(bookPage(3, 6, 8, atEnd = true)))
     }
 
     @Test
