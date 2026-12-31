@@ -32,8 +32,12 @@ private struct SyncTriggers: ViewModifier {
                 }
             }
             .onChange(of: servers.signedOut) {
-                // A library just signed in to, or added, is checked too.
-                Task { await siteUpdates.checkAll() }
+                // A library just signed in to, or added, is checked too,
+                // and places read while its session was over go up.
+                Task {
+                    await sync.uploadPending()
+                    await siteUpdates.checkAll()
+                }
             }
             .task {
                 // Places saved while offline go up at launch.

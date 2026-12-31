@@ -1,0 +1,122 @@
+package page.chek.app
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import page.chek.app.data.api.ChekApi
+import page.chek.app.data.api.ChekError
+import page.chek.app.data.api.Locator
+import page.chek.app.data.api.ProgressUpdate
+import page.chek.app.reader.ConflictAnswer
+import page.chek.app.reader.OtherDevicePosition
+import page.chek.app.reader.PublicationRef
+import page.chek.app.reader.ReaderSession
+import page.chek.app.reader.SavedPosition
+import page.chek.app.reader.conflictAnswer
+import page.chek.app.reader.isWorthSendingAgain
+import page.chek.app.reader.sendPlace
+import page.chek.app.reader.sent
+import java.io.IOException
+
+/** Keeping a place in step with the server: what a refused save means, and what's sent later. */
+class ProgressSyncTest {
+    private fun page(number: Int) = ReaderSession.comicLocator(number - 1, 200)
+
+    /** A server keeping one place, checking the revision as Chek's does. */
+    private class Server(var current: ChekApi.Progress) {
+        val sent = mutableListOf<ProgressUpdate>()
+        var down = false
+
+        fun save(update: ProgressUpdate): ChekApi.Progress {
+            sent += update
+            if (down) throw ChekError.Offline(IOException("unreachable"))
+            if (update.expectedRevision != current.revision) throw ChekError.ProgressConflict(current)
+            current = ChekApi.Progress(current.revision + 1, update.locator, "Pixel")
+            return current
+        }
+    }
+
+    @Test fun aConflictWithAnotherDeviceAsks() {
+        val answer = conflictAnswer(ChekApi.Progress(4, page(90), "iPad"), page(12))
+        assertEquals(ConflictAnswer.Ask(OtherDevicePosition(page(90), "iPad", null, 4)), answer)
+    }
+
+    @Test fun aConflictWithTheSamePlaceOnlyCatchesUp() {
+        assertEquals(ConflictAnswer.CatchUp, conflictAnswer(ChekApi.Progress(4, page(12), "Pixel"), page(12)))
+    }
+
+    @Test fun aConflictWithNoPlaceSendsAgain() {
+        assertEquals(ConflictAnswer.SendAgain, conflictAnswer(ChekApi.Progress(0), page(12)))
+    }
+
+    @Test fun aConflictWithThisDevicesOwnUnansweredSaveSendsAgain() {
+        // Page 12 arrived but its answer was lost; the reader went on to page 30.
+        assertEquals(ConflictAnswer.SendAgain, conflictAnswer(ChekApi.Progress(4, page(12), "Pixel"), page(30), unanswered = page(12)))
+        // Another device saved since, so the place in the way is theirs.
+        assertTrue(conflictAnswer(ChekApi.Progress(5, page(90), "iPad"), page(30), unanswered = page(12)) is ConflictAnswer.Ask)
+    }
+
+    @Test fun aPlaceReadOfflineIsSentOnTheRevisionItWasReadOn() = runBlocking {
+        val server = Server(ChekApi.Progress(3, page(1), "Pixel"))
+        assertEquals(4L, sendPlace(page(12), 3) { server.save(it) })
+        assertEquals(page(12), server.current.locator)
+    }
+
+    @Test fun aSaveWhoseAnswerWasLostIsNotAConflict() = runBlocking {
+        // The first try arrived; this device never heard, and sends it again.
+        val server = Server(ChekApi.Progress(4, page(12), "Pixel"))
+        assertEquals(4L, sendPlace(page(12), 3) { server.save(it) })
+        assertEquals(1, server.sent.size)
+    }
+
+    @Test fun aPlaceAnotherDeviceReadPastWaitsForTheReader() = runBlocking {
+        val server = Server(ChekApi.Progress(5, page(90), "iPad"))
+        assertNull(sendPlace(page(12), 3) { server.save(it) })
+        // Nothing was replaced.
+        assertEquals(page(90), server.current.locator)
+    }
+
+    @Test fun aServerThatLostItsCopyTakesThePlaceAgain() = runBlocking {
+        val server = Server(ChekApi.Progress(0))
+        assertEquals(1L, sendPlace(page(12), 7) { server.save(it) })
+        assertEquals(listOf(7L, 0L), server.sent.map { it.expectedRevision })
+        assertEquals(page(12), server.current.locator)
+    }
+
+    @Test fun anUnreachableServerLeavesThePlaceWaiting() {
+        val server = Server(ChekApi.Progress(3, page(1))).apply { down = true }
+        assertThrows(ChekError.Offline::class.java) { runBlocking { sendPlace(page(12), 3) { server.save(it) } } }
+        assertEquals(page(1), server.current.locator)
+    }
+
+    @Test fun onlyFailuresThatCanPassAreSentAgainSoon() {
+        assertTrue(ChekError.Offline(IOException()).isWorthSendingAgain())
+        assertTrue(ChekError.Server(503, null).isWorthSendingAgain())
+        assertTrue(IOException().isWorthSendingAgain())
+        assertFalse(ChekError.Unauthorized.isWorthSendingAgain())
+        assertFalse(ChekError.NotFound.isWorthSendingAgain())
+        assertFalse(ChekError.Server(400, null).isWorthSendingAgain())
+    }
+
+    @Test fun aSentPlaceStopsWaitingUnlessTheReaderMovedOn() {
+        val waiting = SavedPosition(page(12), 0.055, revision = 3, unsent = true)
+        assertEquals(waiting.copy(revision = 4, unsent = false), waiting.sent(page(12), 4))
+        // A page turned during the save: still waiting, but on top of that save.
+        val movedOn = waiting.copy(locator = page(13))
+        assertEquals(movedOn.copy(revision = 4), movedOn.sent(page(12), 4))
+        // An answer that arrives late never takes the revision back.
+        assertEquals(5L, waiting.copy(revision = 5).sent(page(12), 4).revision)
+    }
+
+    @Test fun onlyServerPublicationsAreSent() {
+        assertEquals(PublicationRef.Server("abc", 12), PublicationRef.Server.fromStorageKey("server/abc/12"))
+        assertEquals("server/abc/12", PublicationRef.Server("abc", 12).storageKey)
+        assertNull(PublicationRef.Server.fromStorageKey("local/abc"))
+        assertNull(PublicationRef.Server.fromStorageKey("source/abc/site/12"))
+        assertNull(PublicationRef.Server.fromStorageKey("server/abc/not-a-number"))
+    }
+}

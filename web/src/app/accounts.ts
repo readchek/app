@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js"
 import { type Session, signOut } from "../api.ts"
+import { forgetUnsent, sendUnsent } from "./reader/unsent.ts"
 import { forget } from "./snapshot.ts"
 
 /** A Chek server the reader is signed in to. `expired` once the server stops taking its token. */
@@ -58,6 +59,12 @@ export async function removeAccount(server: string) {
   const current = account(server)
   save(accounts().filter((a) => a.server !== server))
   forget(host(server))
+  if (current) {
+    // Places still waiting to be sent go now, while the session can send
+    // them; after this nothing here could.
+    if (!current.expired) await sendUnsent(current, { settledFor: 0 }).catch(() => {})
+    forgetUnsent(current)
+  }
   // The account is gone from this browser either way; a failed sign-out
   // only leaves the session to expire on the server.
   if (current && !current.expired) await signOut(current).catch(() => {})

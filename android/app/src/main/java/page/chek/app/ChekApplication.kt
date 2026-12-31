@@ -2,8 +2,12 @@ package page.chek.app
 
 import android.app.Application
 import coil3.SingletonImageLoader
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import page.chek.app.library.library
 import page.chek.app.reader.progress
+import page.chek.app.reader.sendUnsentPlaces
 import kotlin.concurrent.thread
 
 class ChekApplication : Application(), SingletonImageLoader.Factory {
@@ -21,6 +25,10 @@ class ChekApplication : Application(), SingletonImageLoader.Factory {
             container.progress
             container.library
         }
+        // Places read while a server couldn't be reached go up now.
+        val container = container
+        @OptIn(DelicateCoroutinesApi::class)
+        GlobalScope.launch { runCatching { container.sendUnsentPlaces() } }
     }
 
     override fun newImageLoader(context: android.content.Context) = container.images
