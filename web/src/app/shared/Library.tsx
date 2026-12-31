@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
+import { Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useParams } from "@tanstack/solid-router"
 import { AlertCircle, Search as SearchIcon } from "../../components/icons.tsx"
@@ -9,7 +9,7 @@ import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { coverPath, librarySeries, search } from "../client.ts"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
-import { CoverGrid, GridItem, GridPlaceholder } from "../Shelf.tsx"
+import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
 import { publicationTitle, seriesTitle, titleFromFileName } from "../titles.ts"
 import { readableLibraries, routeAccount } from "./data.ts"
 
@@ -58,7 +58,7 @@ export function Library() {
 
   return (
     <Screen
-      title={name() || "Library"}
+      title={name() || (library.loading ? "" : "Library")}
       back={<Breadcrumbs trail={[{ label: "Shared", to: { to: "/shared" } }]} />}
     >
       <Show
@@ -97,37 +97,38 @@ export function Library() {
                     </p>
                   </Match>
                   <Match when={true}>
-                    <CoverGrid>
-                      <For each={series.items()}>
-                        {(item) => {
-                          const title = item.title.includes(" ")
-                            ? item.title
-                            : titleFromFileName(item.title)
-                          return (
-                            <GridItem
-                              to={{ server: accountKey(current()), series: item.id }}
-                              cover={
-                                <Cover
-                                  account={current()}
-                                  path={
-                                    item.coverPublicationId === null
-                                      ? undefined
-                                      : coverPath({ id: item.coverPublicationId })
-                                  }
-                                  title={title}
-                                />
-                              }
-                              title={title}
-                              detail={
-                                item.publicationCount === 1
-                                  ? "1 book"
-                                  : `${item.publicationCount} books`
-                              }
-                            />
-                          )
-                        }}
-                      </For>
-                    </CoverGrid>
+                    <LongCoverGrid
+                      each={series.items()}
+                      name={`library:${accountKey(current())}:${libraryId()}`}
+                    >
+                      {(item) => {
+                        const title = item.title.includes(" ")
+                          ? item.title
+                          : titleFromFileName(item.title)
+                        return (
+                          <GridItem
+                            to={{ server: accountKey(current()), series: item.id }}
+                            cover={
+                              <Cover
+                                account={current()}
+                                path={
+                                  item.coverPublicationId === null
+                                    ? undefined
+                                    : coverPath({ id: item.coverPublicationId })
+                                }
+                                title={title}
+                              />
+                            }
+                            title={title}
+                            detail={
+                              item.publicationCount === 1
+                                ? "1 book"
+                                : `${item.publicationCount} books`
+                            }
+                          />
+                        )
+                      }}
+                    </LongCoverGrid>
                     <div ref={series.sentinel} class="h-px" />
                   </Match>
                 </Switch>
@@ -141,29 +142,30 @@ export function Library() {
                   <GridPlaceholder count={6} />
                 </Match>
                 <Match when={found.items().length === 0}>
-                  <p class="text-[15px] text-muted-foreground">
+                  <p role="status" class="text-[15px] text-muted-foreground">
                     Nothing in {name()} matches “{query()}”.
                   </p>
                 </Match>
                 <Match when={true}>
-                  <CoverGrid>
-                    <For each={found.items()}>
-                      {(publication) => (
-                        <GridItem
-                          to={{ server: accountKey(current()), read: publication.id }}
-                          cover={
-                            <Cover
-                              account={current()}
-                              path={publication.hasCover ? coverPath(publication) : undefined}
-                              title={publicationTitle(publication)}
-                            />
-                          }
-                          title={publicationTitle(publication)}
-                          detail={seriesTitle(publication)}
-                        />
-                      )}
-                    </For>
-                  </CoverGrid>
+                  <p class="sr-only" role="status">
+                    {found.state() === "loading" ? "" : matchCount(found.items().length)}
+                  </p>
+                  <LongCoverGrid each={found.items()}>
+                    {(publication) => (
+                      <GridItem
+                        to={{ server: accountKey(current()), read: publication.id }}
+                        cover={
+                          <Cover
+                            account={current()}
+                            path={publication.hasCover ? coverPath(publication) : undefined}
+                            title={publicationTitle(publication)}
+                          />
+                        }
+                        title={publicationTitle(publication)}
+                        detail={seriesTitle(publication)}
+                      />
+                    )}
+                  </LongCoverGrid>
                   <div ref={found.sentinel} class="h-px" />
                 </Match>
               </Switch>

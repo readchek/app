@@ -24,7 +24,7 @@ function Entry(props: { label: string; title: string; neighbor?: Neighbor; go?: 
     <Show when={props.go} fallback={<p>{text}</p>}>
       <button
         type="button"
-        class="-m-2 block justify-self-start rounded-md p-2 text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        class="-m-2 block justify-self-start rounded-md p-2 text-left hover:underline"
         onClick={() => props.go?.()}
       >
         {text}

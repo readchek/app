@@ -85,10 +85,35 @@ export function Verify(props: {
     void refresh()
   }
 
-  const click = (event: MouseEvent & { currentTarget: HTMLImageElement }) => {
+  // Where Enter clicks, for someone without a mouse. The arrow keys move it.
+  const [pointer, setPointer] = createSignal({ x: frameWidth / 2, y: frameHeight / 2 })
+
+  const move = (event: KeyboardEvent) => {
+    const step = event.shiftKey ? 8 : 40
+    const by = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    }[event.key]
+    if (!by) return
+    event.preventDefault()
+    setPointer(({ x, y }) => ({
+      x: Math.min(Math.max(x + by[0]!, 0), frameWidth - 1),
+      y: Math.min(Math.max(y + by[1]!, 0), frameHeight - 1),
+    }))
+  }
+
+  const click = (event: MouseEvent & { currentTarget: HTMLButtonElement }) => {
+    // Enter and Space press the button too, with no clicks counted.
+    const keyboard = event.detail === 0
     const box = event.currentTarget.getBoundingClientRect()
-    const x = Math.round(((event.clientX - box.left) / box.width) * frameWidth)
-    const y = Math.round(((event.clientY - box.top) / box.height) * frameHeight)
+    const x = keyboard
+      ? pointer().x
+      : Math.round(((event.clientX - box.left) / box.width) * frameWidth)
+    const y = keyboard
+      ? pointer().y
+      : Math.round(((event.clientY - box.top) / box.height) * frameHeight)
     void clickBrowser(
       props.account,
       props.extensionId,
@@ -177,15 +202,34 @@ export function Verify(props: {
               }
             >
               {(src) => (
-                <img
-                  src={src()}
-                  alt="The site in your server's browser. Click it as you would the site."
-                  class="block aspect-[4/3] w-full cursor-pointer"
+                <button
+                  type="button"
+                  class="group relative block aspect-[4/3] w-full cursor-pointer -outline-offset-2"
+                  aria-describedby="verify-keys"
                   onClick={click}
-                />
+                  onKeyDown={move}
+                >
+                  <img
+                    src={src()}
+                    alt="The site in your server's browser. Click it as you would the site."
+                    class="block size-full"
+                  />
+                  <span
+                    aria-hidden="true"
+                    class="pointer-events-none absolute hidden size-5 -translate-1/2 rounded-full border-2 border-white bg-ring/40 ring-2 ring-ring group-focus-visible:block"
+                    style={{
+                      left: `${(pointer().x / frameWidth) * 100}%`,
+                      top: `${(pointer().y / frameHeight) * 100}%`,
+                    }}
+                  />
+                </button>
               )}
             </Show>
           </div>
+          <p id="verify-keys" class="text-sm text-muted-foreground">
+            With a keyboard, the arrow keys move the pointer, Shift moves it in small steps, and
+            Enter clicks.
+          </p>
         </Show>
 
         <DialogFooter>

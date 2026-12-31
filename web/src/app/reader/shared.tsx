@@ -1,4 +1,4 @@
-import { type JSX, Show, createEffect, createSignal, onCleanup } from "solid-js"
+import { type JSX, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { useNavigate, useRouter } from "@tanstack/solid-router"
 import { ChevronLeft, ChevronRight } from "../../components/icons.tsx"
 import { Button } from "../../components/ui/button.tsx"
@@ -10,8 +10,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog.tsx"
+import { announce, focusReturns } from "../../lib/announce.ts"
 import { cn } from "../../lib/cn.ts"
 import type { Progress } from "../client.ts"
+import { singleKeys } from "../keys.ts"
 import type { createKeeper } from "./keeper.ts"
 import { useTitle } from "../title.ts"
 
@@ -48,10 +50,14 @@ export type Neighbors = {
 // to it: reading into a chapter starts at one of its ends, and comes
 // without the controls, since nobody asked for them.
 let arriving: "start" | "end" | undefined
+// The path of a reader that another is opening from. Chapters can share a path, so
+// their change isn't a new screen for ScreenFocus to speak.
+let switchingFrom: string | undefined
 
 /** Notes that the next chapter to open was read into, forward from the last page or back from the first. */
 export function arriveBy(from: "start" | "end" | undefined) {
   arriving = from
+  switchingFrom = location.pathname
 }
 
 /** How the chapter opening now was reached, once. */
@@ -149,8 +155,9 @@ export function useCloseReader(): () => void {
 export type ReaderKeys = { close(): void; larger?(): void; smaller?(): void }
 
 /**
- * Escape closes the reader, and + and − make the page bigger or smaller. Returns
- * the handler for keys the book's page passes on, since its frame keeps
+ * Escape closes the reader, and + and − make the page bigger or smaller,
+ * unless single-key shortcuts are off. Returns the handler for keys the
+ * book's page passes on, since its frame keeps
  * them from this document.
  */
 export function createReaderKeys(keys: ReaderKeys): (key: string) => boolean {
@@ -158,11 +165,13 @@ export function createReaderKeys(keys: ReaderKeys): (key: string) => boolean {
     const action =
       key === "Escape"
         ? keys.close
-        : key === "+" || key === "="
-          ? keys.larger
-          : key === "-" || key === "_"
-            ? keys.smaller
-            : undefined
+        : !singleKeys()
+          ? undefined
+          : key === "+" || key === "="
+            ? keys.larger
+            : key === "-" || key === "_"
+              ? keys.smaller
+              : undefined
     action?.()
     return action !== undefined
   }
@@ -220,8 +229,8 @@ export function createControls(options: { hidden?: boolean } = {}) {
     show()
   }
   mouse.addEventListener("change", followDevice)
-  // Tab reaches the controls even while they're hidden, and they stay up
-  // while the keyboard moves the slider. Other keys read on.
+  // Tab brings the controls up, and they stay while the keyboard moves the
+  // slider. Other keys read on.
   const keydown = (event: KeyboardEvent) => {
     if (event.key === "Tab" || document.activeElement?.closest("[role=slider]")) show()
   }
@@ -297,13 +306,31 @@ export function createControls(options: { hidden?: boolean } = {}) {
         },
         true,
       )
+      // The keyboard on a control keeps them all up, for as long as it
+      // takes to find the one that's wanted. A click leaves focus behind
+      // too, but the mouse has moved on, so that doesn't count.
+      element.addEventListener("focusin", (event) => {
+        const returning = focusReturns()
+        if (returning && event.target instanceof HTMLElement) {
+          // Back from a dialog. A choice made there has put the controls
+          // away, and someone using a mouse isn't on the button at all.
+          if (!shown()) event.target.blur()
+          if (!shown() || returning === "pointer") return
+        }
+        if (event.target instanceof Element && event.target.matches(":focus-visible")) {
+          hold(`${name} focus`, true)
+        }
+      })
+      element.addEventListener("focusout", () => hold(`${name} focus`, false))
     },
   }
 }
 
 /**
  * Ties something over the page to the controls: it stays up while used,
- * and lets go of focus once hidden. Returns the ref for its element.
+ * and lets go of focus once hidden. Hidden, it's only see-through: the
+ * keyboard and screen readers still reach it, and reaching it shows it.
+ * Returns the ref for its element.
  */
 function useControl(controls: Controls, name: string): (element: HTMLElement) => void {
   let element: HTMLElement | undefined
@@ -330,6 +357,10 @@ export function TopBar(props: {
   const close = useCloseReader()
   const ref = useControl(props.controls, "top")
   useTitle(() => props.title)
+  onMount(() => {
+    if (switchingFrom === location.pathname) announce(props.title)
+    switchingFrom = undefined
+  })
   return (
     <header
       ref={ref}
@@ -338,7 +369,6 @@ export function TopBar(props: {
         !props.controls.shown() && "pointer-events-none -translate-y-2 opacity-0",
         props.class,
       )}
-      inert={!props.controls.shown()}
     >
       <Button
         variant="ghost"
@@ -351,7 +381,7 @@ export function TopBar(props: {
         <ChevronLeft />
       </Button>
       <div class="min-w-0 flex-1 text-center">
-        <p class="truncate text-[15px] font-semibold">{props.title}</p>
+        <h1 class="truncate font-sans text-[15px] font-semibold">{props.title}</h1>
         <Show when={props.subtitle}>
           <p class="truncate text-[13px] text-muted-foreground">{props.subtitle}</p>
         </Show>
@@ -372,7 +402,6 @@ export function BottomBar(props: { controls: Controls; children: JSX.Element; cl
         !props.controls.shown() && "pointer-events-none translate-y-2 opacity-0",
         props.class,
       )}
-      inert={!props.controls.shown()}
     >
       <div class="mx-auto grid max-w-3xl gap-2.5">{props.children}</div>
     </footer>
@@ -381,7 +410,9 @@ export function BottomBar(props: { controls: Controls; children: JSX.Element; cl
 
 /**
  * Page turn buttons at either side of the page, for a mouse. They show and
- * hide with the controls; touch screens turn pages with taps and swipes.
+ * hide with the controls. Touch screens turn pages with taps and swipes, so
+ * there they show only to the keyboard and to screen readers, whose own
+ * gestures take the place of both.
  */
 export function PageButtons(props: {
   controls: Controls
@@ -401,10 +432,10 @@ export function PageButtons(props: {
         class={cn(
           "absolute top-1/2 z-10 size-10 -translate-y-1/2 px-0 transition-opacity duration-200 [&_svg]:size-5",
           left ? "left-2" : "right-2",
-          !props.controls.shown() && "pointer-events-none opacity-0",
+          (!props.controls.shown() || !props.controls.hovering()) &&
+            "pointer-events-none opacity-0 focus-visible:opacity-100",
         )}
         aria-label={forward() ? "Next page" : "Previous page"}
-        inert={!props.controls.shown()}
         onClick={() => (forward() ? props.next() : props.previous())}
       >
         {left ? <ChevronLeft /> : <ChevronRight />}
@@ -412,10 +443,66 @@ export function PageButtons(props: {
     )
   }
   return (
-    <Show when={props.controls.hovering()}>
+    <>
       {side(true)}
       {side(false)}
-    </Show>
+    </>
+  )
+}
+
+/**
+ * The keys of the slider through the pages, as the ref for its element.
+ * Each press turns a page. The slider's own steps are positions, and one of
+ * those can stay on the same spread or the same screen of text, which left
+ * the slider where it was however often it was pressed. It also held its
+ * change back until focus left.
+ */
+export function sliderKeys(options: {
+  /** Whether the slider runs right to left. */
+  rtl: () => boolean
+  turn: (forward: boolean) => unknown
+  goToEnd: (last: boolean) => unknown
+}): (element: HTMLElement) => void {
+  let turning = false
+  const press = async (action: () => unknown) => {
+    // A held key waits for each page, so it can't run past the last one.
+    if (turning) return
+    turning = true
+    try {
+      await action()
+    } finally {
+      turning = false
+    }
+  }
+  const keydown = (event: KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    const actions: Record<string, () => unknown> = {
+      ArrowRight: () => options.turn(!options.rtl()),
+      ArrowLeft: () => options.turn(options.rtl()),
+      ArrowUp: () => options.turn(true),
+      ArrowDown: () => options.turn(false),
+      PageUp: () => options.turn(true),
+      PageDown: () => options.turn(false),
+      Home: () => options.goToEnd(false),
+      End: () => options.goToEnd(true),
+    }
+    const action = actions[event.key]
+    if (!action) return
+    event.preventDefault()
+    event.stopPropagation()
+    void press(action)
+  }
+  // Refs can be called twice for one element, and the same listener is
+  // only ever added once.
+  return (element) => element.addEventListener("keydown", keydown, true)
+}
+
+/** Speaks where each page turn lands, which the label in the bottom bar shows. */
+export function PageStatus(props: { children: JSX.Element }) {
+  return (
+    <p class="sr-only" role="status">
+      {props.children}
+    </p>
   )
 }
 

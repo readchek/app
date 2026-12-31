@@ -19,9 +19,11 @@ import {
   seriesPublications,
 } from "../client.ts"
 import { loadFile } from "../files.ts"
+import { useTitle } from "../title.ts"
 import { publicationTitle, seriesTitle } from "../titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
 import { loadImage } from "../images.ts"
+import { mainId } from "../ScreenFocus.tsx"
 import { type ComicBook, ComicReader, type SeriesEntry, serverPages } from "./ComicReader.tsx"
 import { type Opening, opening, serverPositions } from "./unsent.ts"
 import { type Neighbor, type Neighbors, createReaderKeys, useCloseReader } from "./shared.tsx"
@@ -71,13 +73,18 @@ export function Reader() {
     })
 
   return (
-    <div class="fixed inset-0 bg-background text-foreground">
+    <main
+      id={mainId}
+      tabindex={-1}
+      class="fixed inset-0 bg-background text-foreground outline-none"
+    >
       <Switch>
         <Match when={!account() || account()?.expired}>
-          <Message text="Sign in to this book's server to read it." />
+          <Message title="Sign in to read" text="Sign in to this book's server to read it." />
         </Match>
         <Match when={opened.error}>
           <Message
+            title="Book didn't open"
             text={
               opened.error instanceof Error ? opened.error.message : "This book couldn't be opened."
             }
@@ -99,7 +106,7 @@ export function Reader() {
                 {(pdf) => <ComicReader book={publicationPdf(book, pdf, openNext)} />}
               </Match>
               <Match when={true}>
-                <Message text={laterFormat} />
+                <Message title="Book didn't open" text={laterFormat} />
               </Match>
             </Switch>
           )}
@@ -114,7 +121,7 @@ export function Reader() {
           </p>
         </Match>
       </Switch>
-    </div>
+    </main>
   )
 }
 
@@ -272,7 +279,8 @@ export async function openBook(
 }
 
 /** Says why the reader can't open something, with the way back. */
-export function Message(props: { text: string }) {
+export function Message(props: { title: string; text: string }) {
+  useTitle(() => props.title)
   createReaderKeys({ close: useCloseReader() })
   return (
     <div class="mx-auto flex h-full max-w-md flex-col items-start justify-center gap-6 px-6">

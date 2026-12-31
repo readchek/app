@@ -1,4 +1,5 @@
 import type { JSX } from "solid-js"
+import { mainId } from "../app/ScreenFocus.tsx"
 import { useTitle } from "../app/title.ts"
 import { Wordmark } from "./Wordmark.tsx"
 
@@ -13,7 +14,7 @@ export function Page(props: { title: string; lead?: JSX.Element; children: JSX.E
           <Wordmark />
         </a>
       </header>
-      <main class="flex-1 pt-10 pb-16 sm:pt-14">
+      <main id={mainId} tabindex={-1} class="flex-1 outline-none pt-10 pb-16 sm:pt-14">
         <h1 class="text-[40px] leading-none tracking-[-0.045em] sm:text-5xl">{props.title}</h1>
         {props.lead && (
           <p class="mt-3 text-[17px] leading-snug text-muted-foreground">{props.lead}</p>

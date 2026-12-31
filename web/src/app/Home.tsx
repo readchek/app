@@ -327,7 +327,7 @@ function SiteShelves(props: { account: Account }) {
                   params={{ server: accountKey(props.account), extensionId: shelf.site.id }}
                   class={buttonVariants({ variant: "link", size: "inline" })}
                 >
-                  See all
+                  See all<span class="sr-only"> of {shelf.site.name}</span>
                 </Link>
               }
             >

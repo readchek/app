@@ -361,20 +361,23 @@ fun LibraryScreen() {
 }
 
 /** The books matching the options, in their order. */
-private fun arrange(books: List<Book>, positions: Map<String, SavedPosition>, options: LibraryOptions): List<Book> {
-    val filtered = books.filter { book ->
-        val status = ReadingStatus.of(positions[book.ref.storageKey])
-        when (options.filter) {
-            LibraryFilter.All -> true
-            LibraryFilter.Finished -> status == ReadingStatus.Finished
-            // Books here means anything read as text: EPUB, PDF and plain text.
-            LibraryFilter.Books -> book.kind != page.chek.app.data.api.PublicationKind.Comic
-            LibraryFilter.Comics -> book.kind == page.chek.app.data.api.PublicationKind.Comic
-        }
+internal fun arrange(books: List<Book>, positions: Map<String, SavedPosition>, options: LibraryOptions): List<Book> {
+    // A book's place is looked up by a key built from its id, so it's only
+    // looked up where it's needed, and once per book rather than once per
+    // comparison: this runs on the main thread over the whole library.
+    val filtered = when (options.filter) {
+        LibraryFilter.All -> books
+        LibraryFilter.Finished -> books.filter { ReadingStatus.of(positions[it.ref.storageKey]) == ReadingStatus.Finished }
+        // Books here means anything read as text: EPUB, PDF and plain text.
+        LibraryFilter.Books -> books.filter { it.kind != page.chek.app.data.api.PublicationKind.Comic }
+        LibraryFilter.Comics -> books.filter { it.kind == page.chek.app.data.api.PublicationKind.Comic }
     }
     val byTitle = compareBy<Book, String>(NaturalOrder) { it.title }
     return when (options.sort) {
-        LibrarySort.Recent -> filtered.sortedByDescending { positions[it.ref.storageKey]?.updatedAt ?: it.addedAt }
+        LibrarySort.Recent -> filtered
+            .map { (positions[it.ref.storageKey]?.updatedAt ?: it.addedAt) to it }
+            .sortedByDescending { it.first }
+            .map { it.second }
         LibrarySort.Title -> filtered.sortedWith(byTitle)
         LibrarySort.Author -> filtered.sortedWith(compareBy<Book, String>(NaturalOrder) { it.authors.ifEmpty { "\uFFFF" } }.then(byTitle))
         LibrarySort.Added -> filtered.sortedByDescending { it.addedAt }

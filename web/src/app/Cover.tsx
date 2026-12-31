@@ -3,20 +3,37 @@ import { cn } from "../lib/cn.ts"
 import type { Account } from "./accounts.ts"
 import { loadImage } from "./images.ts"
 
+// Covers shown lately, as object URLs by token and path. A long grid draws
+// only the rows near the screen, so scrolling back builds a cover again;
+// from here it shows at once instead of fading in a second time.
+const recent = new Map<string, string>()
+const recentLimit = 600
+
+function remember(key: string, url: string) {
+  recent.set(key, url)
+  for (const [old, oldURL] of recent) {
+    if (recent.size <= recentLimit) break
+    recent.delete(old)
+    // An image already on the page keeps showing after its URL is revoked.
+    URL.revokeObjectURL(oldURL)
+  }
+}
+
 /** A cover filling a 2:3 frame, so shelves and grids line up, with a quiet
     stand-in while it loads or when there isn't one. It loads only once
     it's near the screen. After the iOS app's CoverView. */
 export function Cover(props: { account: Account; path?: string; title: string; class?: string }) {
   let frame: HTMLDivElement | undefined
-  const [src, setSrc] = createSignal<string>()
+  const key = props.path && `${props.account.token}\n${props.path}`
+  const kept = key ? recent.get(key) : undefined
+  const [src, setSrc] = createSignal(kept)
   const [phase, setPhase] = createSignal<"waiting" | "loaded" | "missing">(
     props.path ? "waiting" : "missing",
   )
 
   onMount(() => {
     const path = props.path
-    if (!path || !frame) return
-    let url: string | undefined
+    if (!path || !frame || !key || kept) return
     let live = true
     const observer = new IntersectionObserver(
       (entries) => {
@@ -25,7 +42,8 @@ export function Cover(props: { account: Account; path?: string; title: string; c
         loadImage(props.account, path).then(
           (blob) => {
             if (!live) return
-            url = URL.createObjectURL(blob)
+            const url = URL.createObjectURL(blob)
+            remember(key, url)
             setSrc(url)
           },
           () => live && setPhase("missing"),
@@ -37,7 +55,6 @@ export function Cover(props: { account: Account; path?: string; title: string; c
     onCleanup(() => {
       live = false
       observer.disconnect()
-      if (url) URL.revokeObjectURL(url)
     })
   })
 
@@ -65,7 +82,9 @@ export function Cover(props: { account: Account; path?: string; title: string; c
           alt=""
           decoding="async"
           class={cn(
-            "size-full object-cover transition-opacity duration-200",
+            "size-full object-cover",
+            // A cover shown before appears at once; a new one fades in.
+            !kept && "transition-opacity duration-200",
             phase() === "loaded" ? "opacity-100" : "opacity-0",
           )}
           onLoad={() => setPhase("loaded")}

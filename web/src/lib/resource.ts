@@ -8,9 +8,9 @@ import {
 /**
  * Solid's createResource, except reading it never suspends: it's
  * undefined until the first answer, then the latest one, kept while a
- * new one loads. Reading the resource itself after a failed load throws
- * the error, as Solid's does, so check `.error` first. `latest` never
- * throws: after a failed load it's the last answer that loaded, or
+ * new one loads. After a failed load it's undefined again, where Solid's
+ * throws and takes the whole screen down with it: show `.error` where the
+ * answer would have been. `latest` is then the last answer that loaded, or
  * undefined if none did, so a screen can keep showing what it had.
  *
  * The router opens each screen in a transition under a Suspense boundary,
@@ -34,10 +34,7 @@ export const createResource = ((...args: Parameters<typeof createSolidResource>)
   const [resource, actions] = createSolidResource(...args)
   const read = () => {
     const state = resource.state
-    if (state === "ready" || state === "refreshing") return resource.latest
-    // Reading an errored resource throws its error without suspending.
-    if (state === "errored") return resource()
-    return undefined
+    return state === "ready" || state === "refreshing" ? resource.latest : undefined
   }
   const latest = () => (resource.state === "errored" ? stored?.[0]() : read())
   Object.defineProperties(read, {

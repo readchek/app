@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import page.chek.app.AppContainer
+import page.chek.app.data.StoreFiles
 import page.chek.app.data.api.ChekJson
 import page.chek.app.data.api.Locator
 import page.chek.app.reader.ProgressStore
@@ -97,22 +98,25 @@ class LibraryStore(private val app: AppContainer) {
         val ids = books.map { it.id }.toSet()
         scope.launch {
             writeLock.withLock { save(_books.value.filterNot { it.id in ids }) }
-            for (id in ids) progress.remove("local/$id")
-            withContext(Dispatchers.IO) { ids.forEach { File(root, it).deleteRecursively() } }
+            progress.removeAll(ids.map { "local/$it" })
+            withContext(Dispatchers.IO) {
+                // The library stops listing a book before its file goes, so a crash between the two never lists a book that's gone.
+                StoreFiles.flush()
+                ids.forEach { File(root, it).deleteRecursively() }
+            }
         }
     }
 
     fun markFinished(books: Collection<Book>) {
-        for (book in books) {
+        progress.saveAll(books.associate { book ->
             val key = book.ref.storageKey
-            val existing = progress.position(key)
-            progress.save(key, SavedPosition(locator = existing?.locator ?: Locator(href = ""), progression = 1.0, title = book.title))
-        }
+            key to SavedPosition(locator = progress.position(key)?.locator ?: Locator(href = ""), progression = 1.0, title = book.title)
+        })
     }
 
     /** Clears the book's place, so it reads as new. */
     fun markUnread(books: Collection<Book>) {
-        for (book in books) progress.remove(book.ref.storageKey)
+        progress.removeAll(books.map { it.ref.storageKey })
     }
 
     fun readingItem(book: Book) = book.readingItem(root, progress.position(book.ref.storageKey))
@@ -130,15 +134,13 @@ class LibraryStore(private val app: AppContainer) {
         ChekJson.decodeFromString<StoredLibrary>(file.readText()).books
     }.getOrDefault(emptyList())
 
-    private suspend fun save(books: List<Book>) {
+    private fun save(books: List<Book>) {
         _books.value = books
-        val text = ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = books))
-        withContext(Dispatchers.IO) {
-            // Written beside and renamed, so a crash mid-write never loses the library.
-            val temp = File(file.parentFile, "library.json.tmp")
-            temp.writeText(text)
-            temp.renameTo(file)
-        }
+        // Turning the whole library into text grows with the library, so it
+        // happens on the store thread, never the main one, and books added
+        // in a burst share a write. StoreFiles writes beside and renames, so
+        // a crash mid-write never loses the library.
+        StoreFiles.writeLater(file) { ChekJson.encodeToString(StoredLibrary.serializer(), StoredLibrary(books = _books.value)) }
     }
 }
 

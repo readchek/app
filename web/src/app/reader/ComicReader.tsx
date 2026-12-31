@@ -56,6 +56,7 @@ import {
   type Neighbor,
   type Neighbors,
   PageButtons,
+  PageStatus,
   type Positions,
   TopBar,
   arriveBy,
@@ -63,6 +64,7 @@ import {
   createKeeper,
   createReaderKeys,
   settleWheel,
+  sliderKeys,
   takeArrival,
   useCloseReader,
 } from "./shared.tsx"
@@ -253,6 +255,19 @@ export function ComicReader(props: { book: ComicBook }) {
   )
   const hasContents = () => (book.toc?.length ?? 0) > 0 || book.series !== undefined
 
+  const slider = sliderKeys({
+    rtl,
+    turn: (forward) => {
+      const place = location()
+      // Past the ends is another chapter, which isn't on the slider.
+      if (forward ? place?.atEnd : place?.edge === "before") return
+      // A strip can be partway down its first page.
+      if (!forward && place?.page === 0 && !place.edge) return view?.goTo(0)
+      return forward ? view?.next() : view?.previous()
+    },
+    goToEnd: (last) => view?.goTo(last ? count() - 1 : 0),
+  })
+
   return (
     <div
       ref={(node) => arrival && settleWheel(node)}
@@ -263,7 +278,13 @@ export function ComicReader(props: { book: ComicBook }) {
         if (event.pointerType === "mouse" && (event.movementX || event.movementY)) controls.moved()
       }}
     >
-      <div ref={(node) => (element = node)} class="absolute inset-0" aria-label="Pages" />
+      <div
+        ref={(node) => (element = node)}
+        class="absolute inset-0"
+        role="group"
+        aria-label="Pages"
+      />
+      <PageStatus>{scrub() === undefined && pageLabel()}</PageStatus>
 
       <Show when={neighbors && ends.after}>
         <Portal mount={ends.after} ref={(node) => (node.style.height = "100%")}>
@@ -385,11 +406,11 @@ export function ComicReader(props: { book: ComicBook }) {
       <BottomBar controls={controls}>
         <Slider
           class="flex-row"
+          ref={slider}
           value={[shownPage()]}
           minValue={0}
           maxValue={Math.max(count() - 1, 1)}
           inverted={rtl()}
-          getValueLabel={(params) => `Page ${params.values[0]! + 1} of ${count()}`}
           onChange={(values) => setScrub(values[0]!)}
           onChangeEnd={(values) => view?.goTo(values[0]!)}
           disabled={count() < 2}
@@ -397,13 +418,11 @@ export function ComicReader(props: { book: ComicBook }) {
           <SliderLabel class="sr-only">Page</SliderLabel>
           <SliderTrack>
             <SliderFill />
-            <SliderThumb />
+            <SliderThumb aria-valuetext={`Page ${shownPage() + 1} of ${count()}`} />
           </SliderTrack>
         </Slider>
         <ChapterButtons neighbors={neighbors} rtl={rtl()} go={(neighbor) => go(neighbor)}>
-          <p class="text-center text-[13px] text-muted-foreground tabular-nums" aria-live="polite">
-            {pageLabel()}
-          </p>
+          <p class="text-center text-[13px] text-muted-foreground tabular-nums">{pageLabel()}</p>
         </ChapterButtons>
       </BottomBar>
 
@@ -414,7 +433,8 @@ export function ComicReader(props: { book: ComicBook }) {
           controls.hold("contents", open)
         }}
         title={book.toc ? undefined : "Chapters"}
-        loading={!book.toc && seriesList() === undefined}
+        loading={!book.toc && !seriesList.error && seriesList() === undefined}
+        error={book.toc ? undefined : seriesList.error}
         items={book.toc ?? seriesItems()}
         current={
           book.toc ? undefined : seriesItems().find((_, index) => seriesList()?.[index]?.current)
