@@ -12,6 +12,9 @@ import page.chek.app.data.api.ChekError
 import page.chek.app.data.api.Locator
 import page.chek.app.data.api.ProgressUpdate
 import page.chek.app.reader.ConflictAnswer
+import page.chek.app.reader.NewPlaces
+import page.chek.app.reader.ReaderLocation
+import page.chek.app.reader.ShownPage
 import page.chek.app.reader.OtherDevicePosition
 import page.chek.app.reader.PublicationRef
 import page.chek.app.reader.ReaderSession
@@ -118,5 +121,96 @@ class ProgressSyncTest {
         assertNull(PublicationRef.Server.fromStorageKey("local/abc"))
         assertNull(PublicationRef.Server.fromStorageKey("source/abc/site/12"))
         assertNull(PublicationRef.Server.fromStorageKey("server/abc/not-a-number"))
+    }
+
+    private fun bookPage(resource: Int, page: Int, pageCount: Int, atEnd: Boolean = false) = ReaderLocation(
+        locator = Locator(href = "chapter-$resource.xhtml", type = "application/xhtml+xml", locations = Locator.Locations(progression = page.toDouble() / pageCount)),
+        progression = 0.5,
+        position = 1,
+        count = 100,
+        atEnd = atEnd,
+        shown = ShownPage(resource, page, pageCount),
+    )
+
+    private fun comicPages(first: Int, last: Int = first, count: Int = 200) = ReaderLocation(
+        locator = ReaderSession.comicLocator(last - 1, count),
+        progression = last.toDouble() / count,
+        position = last,
+        count = count,
+        atEnd = last == count,
+        firstPosition = first,
+    )
+
+    private val inChapterTwo = Locator(href = "chapter-2.xhtml", type = "application/xhtml+xml", locations = Locator.Locations(progression = 0.6, totalProgression = 0.3))
+
+    @Test
+    fun `the page a book opens on is not a new place`() {
+        val places = NewPlaces(inChapterTwo)
+        assertFalse(places.isNew(bookPage(2, 7, 12)))
+        // Turning the phone and a larger text size lay the same place out again.
+        assertFalse(places.isNew(bookPage(2, 3, 6)))
+        assertFalse(places.isNew(bookPage(2, 11, 21)))
+        assertTrue(places.isNew(bookPage(2, 12, 21)))
+        assertTrue(places.isNew(bookPage(3, 0, 9)))
+    }
+
+    @Test
+    fun `a book with no place, or a finished one, keeps its first page`() {
+        assertTrue(NewPlaces(null).isNew(bookPage(0, 0, 1)))
+        val finished = inChapterTwo.copy(locations = inChapterTwo.locations.copy(totalProgression = 1.0))
+        assertTrue(NewPlaces(finished).isNew(bookPage(0, 0, 1)))
+    }
+
+    @Test
+    fun `the last page finishes a book however it was reached`() {
+        val places = NewPlaces(inChapterTwo)
+        assertTrue(places.isNew(bookPage(2, 11, 12, atEnd = true)))
+        assertFalse(places.isNew(bookPage(2, 5, 6, atEnd = true)))
+    }
+
+    @Test
+    fun `going to another device's place keeps nothing until a page is turned`() {
+        val places = NewPlaces(inChapterTwo)
+        assertFalse(places.isNew(bookPage(2, 7, 12)))
+        places.arriveAt(inChapterTwo.copy(href = "chapter-5.xhtml"))
+        assertFalse(places.isNew(bookPage(5, 4, 12)))
+        assertTrue(places.isNew(bookPage(5, 5, 12)))
+    }
+
+    @Test
+    fun `a jump taken before the book opened waits for its own page`() {
+        val places = NewPlaces(null)
+        places.arriveAt(inChapterTwo)
+        // The view had already opened at the start; the jump lands next.
+        assertFalse(places.isNew(bookPage(0, 0, 1)))
+        assertFalse(places.isNew(bookPage(2, 7, 12)))
+        assertTrue(places.isNew(bookPage(2, 8, 12)))
+    }
+
+    @Test
+    fun `a spread that holds the kept page is not a new place`() {
+        val places = NewPlaces(page(18))
+        assertFalse(places.isNew(comicPages(18, 19)))
+        assertFalse(places.isNew(comicPages(18)))
+        assertTrue(places.isNew(comicPages(20, 21)))
+        assertFalse(places.isNew(comicPages(21)))
+        assertTrue(places.isNew(comicPages(19)))
+    }
+
+    @Test
+    fun `a comic with no place keeps its first page, and its last page finishes it`() {
+        assertTrue(NewPlaces(null).isNew(comicPages(1)))
+        val places = NewPlaces(page(199))
+        assertTrue(places.isNew(comicPages(199, 200)))
+        assertFalse(places.isNew(comicPages(200)))
+    }
+
+    @Test
+    fun `going to another device's page keeps nothing until a page is turned`() {
+        val places = NewPlaces(page(5))
+        assertFalse(places.isNew(comicPages(5)))
+        places.arriveAt(page(40))
+        assertFalse(places.isNew(comicPages(40, 41)))
+        assertTrue(places.isNew(comicPages(42, 43)))
     }
 }

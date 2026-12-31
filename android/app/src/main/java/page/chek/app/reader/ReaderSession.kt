@@ -64,6 +64,8 @@ data class ReaderLocation(
     val scrubsPages: Boolean = true,
     /** The first page showing, where [position] is the last: they differ on a spread, and past the end it's the page after the last. */
     val firstPosition: Int = position,
+    /** For a book, the page as its reader counts it, which changes with the screen and the text size. */
+    val shown: ShownPage? = null,
 )
 
 data class TocEntry(val title: String, val href: String, val depth: Int)
@@ -126,6 +128,11 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
     private var unanswered: Locator? = null
 
     private var loading: Job? = null
+    // A view opens at the place only when it's one to pick up from: a
+    // finished book starts over, and a chapter read into backwards opens at its end.
+    private val newPlaces = NewPlaces(start.takeUnless { item.startsAtEnd })
+    /** The last place the reader turned to, which is the one kept. */
+    private var keptPlace: ReaderLocation? = null
 
     fun load() {
         phase = ReaderPhase.Loading
@@ -275,6 +282,7 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
                 revision = remoteRevision
                 // Both: a view can be set up but not yet open, and a view that opens later reads start.
                 start = remoteLocator
+                arriveAt(remoteLocator)
                 navigator?.goTo(remoteLocator)
                 return
             }
@@ -297,18 +305,46 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         val prompt = otherDevice ?: return
         otherDevice = null
         revision = maxOf(revision, prompt.revision)
+        arriveAt(prompt.locator)
         navigator?.goTo(prompt.locator)
+    }
+
+    /**
+     * Takes a place the server holds as this device's own, before going
+     * to it. The page it lands on isn't sent back: on this screen it
+     * starts somewhere else than the place does, and saving that would
+     * move the place for the device that left it.
+     */
+    private fun arriveAt(locator: Locator) {
+        localSave?.cancel()
+        serverSave?.cancel()
+        keptPlace = null
+        newPlaces.arriveAt(locator)
+        app.progress.save(
+            item.ref.storageKey,
+            SavedPosition(
+                locator,
+                locator.locations.totalProgression ?: locator.locations.progression ?: 0.0,
+                revision = revision,
+                title = item.title,
+                chapter = item.chapter,
+            ),
+        )
     }
 
     fun keepThisDevice() {
         val prompt = otherDevice ?: return
         otherDevice = null
         revision = maxOf(revision, prompt.revision)
-        location?.let { saveToServer(it.locator, immediately = true) }
+        // The place as it was kept, which the page showing only holds.
+        val mine = keptPlace?.locator ?: app.progress.position(item.ref.storageKey)?.locator ?: location?.locator
+        mine?.let { saveToServer(it, immediately = true) }
     }
 
     fun onLocation(place: ReaderLocation) {
         location = place
+        if (!newPlaces.isNew(place)) return
+        keptPlace = place
         localSave?.cancel()
         localSave = scope.launch {
             delay(400)
@@ -381,10 +417,12 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
 
     /** Sends the last place before closing, without waiting for the debounce. */
     fun flush() {
-        val place = location ?: return
+        localSave?.cancel()
         // A place the server already has isn't marked to be sent again.
         val kept = app.progress.position(item.ref.storageKey)
-        if (kept == null || kept.locator != place.locator) app.progress.save(item.ref.storageKey, savedPosition(place))
+        keptPlace?.let { place ->
+            if (kept == null || kept.locator != place.locator) app.progress.save(item.ref.storageKey, savedPosition(place))
+        }
         if (item.ref !is PublicationRef.Server) return
         // The reader is choosing between two places; this one stays here.
         if (otherDevice != null) return

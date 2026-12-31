@@ -39,6 +39,7 @@ import {
   isDocked,
 } from "./Comments.tsx"
 import { ContentsDialog } from "./Contents.tsx"
+import { stillShows } from "./places.ts"
 import { ChapterEndPage, ChapterStartPage } from "./ChapterEnd.tsx"
 import { type ReadingMode, type SourceDirection, layoutFor, modeNames } from "./modes.ts"
 import {
@@ -140,6 +141,9 @@ export function ComicReader(props: { book: ComicBook }) {
   const comments = book.comments && createComments(book.comments)
   const [leaving, setLeaving] = createSignal<"before" | "after">()
   const keeper = createKeeper(book.positions)
+  // The page the kept place is on, and whether that place says the book is finished.
+  let keptPage: number | undefined
+  let finished = (book.start?.locations?.totalProgression ?? 0) >= 1
   const [seriesList] = createResource(
     () => (contents() && book.series ? book.series : undefined),
     (list) => list(),
@@ -176,6 +180,7 @@ export function ComicReader(props: { book: ComicBook }) {
       arrival === "end" ? ("end" as const) : arrival === "start" || finishedBefore ? 0 : book.start
     let lastPage: number | undefined
     let prepared = false
+    if (start === book.start) keptPage = pageOf(book.start)
     view = new ComicView(
       element,
       book.pages,
@@ -206,6 +211,13 @@ export function ComicReader(props: { book: ComicBook }) {
                 locations: { ...place.locator.locations, totalProgression: 1 },
               }
             : place.locator
+          // A spread that holds the kept page is no newer place than it:
+          // keeping the spread's first page would move the place back for
+          // a device that shows one page at a time.
+          const ends = place.atEnd && !finished
+          if (stillShows(place.pages, keptPage) && !ends) return
+          keptPage = place.page
+          finished = place.atEnd
           keeper.keep(locator)
         },
         tap: () => controls.tap(),
@@ -214,7 +226,11 @@ export function ComicReader(props: { book: ComicBook }) {
           if (neighbor) go(neighbor, toward === "after" ? "start" : "end")
         },
       },
-      { spreads: comicSettings().spreads, flow: layout().flow, direction: layout().direction },
+      {
+        spreads: comicSettings().spreads,
+        flow: layout().flow,
+        direction: layout().direction,
+      },
       start,
       ends,
     )
@@ -464,7 +480,10 @@ export function ComicReader(props: { book: ComicBook }) {
         }}
         onTake={(other) => {
           const index = pageOf(other.locator)
-          if (index !== undefined) view?.goTo(index)
+          if (index === undefined) return
+          keptPage = index
+          finished = (other.locator?.locations?.totalProgression ?? 0) >= 1
+          view?.goTo(index)
         }}
       />
     </div>
