@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,13 +26,10 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +45,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.runtime.rememberUpdatedState
 import page.chek.app.ui.components.LoadingState
 import page.chek.app.ui.components.ShapedIcon
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -64,7 +59,6 @@ import page.chek.app.shared.DownloadState
 import page.chek.app.shared.DownloadStore
 import page.chek.app.shared.downloads
 import androidx.compose.foundation.layout.Box
-import page.chek.app.ui.components.CoverShape
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import page.chek.app.shared.ShelfHeader
@@ -81,7 +75,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -100,9 +93,6 @@ import page.chek.app.nav.AppRouter
 import page.chek.app.nav.AppTab
 import page.chek.app.nav.LocalRouter
 import page.chek.app.nav.Routes
-import page.chek.app.reader.PublicationRef
-import page.chek.app.reader.ReadingContent
-import page.chek.app.reader.ReadingItem
 import page.chek.app.reader.ReadingStatus
 import page.chek.app.reader.SavedPosition
 import page.chek.app.reader.progress
