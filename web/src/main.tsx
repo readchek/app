@@ -13,6 +13,7 @@ import { buttonVariants } from "./components/ui/button.tsx"
 import { ContentSettings } from "./routes/ContentSettings.tsx"
 import { AppShell } from "./app/AppShell.tsx"
 import { Home } from "./app/Home.tsx"
+import { ScreenError } from "./app/ScreenError.tsx"
 import { ScreenFocus } from "./app/ScreenFocus.tsx"
 import { AccountSettings } from "./app/settings/AccountSettings.tsx"
 import { Settings as AppSettings } from "./app/settings/Settings.tsx"
@@ -22,6 +23,7 @@ import { Book } from "./app/shared/Book.tsx"
 import { Library } from "./app/shared/Library.tsx"
 import { Series } from "./app/shared/Series.tsx"
 import { Shared } from "./app/shared/Shared.tsx"
+import { Following } from "./app/sites/Following.tsx"
 import { ManageSites } from "./app/sites/ManageSites.tsx"
 import { Site } from "./app/sites/Site.tsx"
 import { SiteSeries } from "./app/sites/SiteSeries.tsx"
@@ -41,6 +43,12 @@ const NewUser = lazyRouteComponent(() => import("./admin/UserForm.tsx"), "NewUse
 const EditUser = lazyRouteComponent(() => import("./admin/UserForm.tsx"), "EditUser")
 const Extensions = lazyRouteComponent(() => import("./admin/Extensions.tsx"), "Extensions")
 const Settings = lazyRouteComponent(() => import("./admin/Settings.tsx"), "Settings")
+
+/** One value of an address's query, left out when it's missing or empty. */
+const textOf = <K extends string>(search: Record<string, unknown>, key: K) => {
+  const value = search[key]
+  return (typeof value === "string" && value ? { [key]: value } : {}) as Partial<Record<K, string>>
+}
 
 const root = createRootRoute({
   component: () => (
@@ -84,6 +92,12 @@ const book = createRoute({
   component: Book,
 })
 
+const following = createRoute({
+  getParentRoute: () => app,
+  path: "/following",
+  component: Following,
+})
+
 const sites = createRoute({ getParentRoute: () => app, path: "/sites", component: Sites })
 
 // `server` is the account's key, as everywhere; `$extensionId` the
@@ -98,8 +112,7 @@ const manageSites = createRoute({
 const site = createRoute({
   getParentRoute: () => app,
   path: "/sites/$server/$extensionId",
-  validateSearch: (search: Record<string, unknown>): { q?: string } =>
-    typeof search.q === "string" && search.q ? { q: search.q } : {},
+  validateSearch: (search: Record<string, unknown>): { q?: string } => textOf(search, "q"),
   component: Site,
 })
 
@@ -115,8 +128,7 @@ const siteSeries = createRoute({
 const searchRoute = createRoute({
   getParentRoute: () => app,
   path: "/search",
-  validateSearch: (search: Record<string, unknown>): { q?: string } =>
-    typeof search.q === "string" && search.q ? { q: search.q } : {},
+  validateSearch: (search: Record<string, unknown>): { q?: string } => textOf(search, "q"),
   component: Search,
 })
 
@@ -137,10 +149,8 @@ const accountSettings = createRoute({
 const signInRoute = createRoute({
   getParentRoute: () => app,
   path: "/sign-in",
-  validateSearch: (search: Record<string, unknown>): { server?: string } => {
-    const server = search.server
-    return typeof server === "string" && server ? { server } : {}
-  },
+  validateSearch: (search: Record<string, unknown>): { server?: string } =>
+    textOf(search, "server"),
   component: AddServer,
 })
 
@@ -162,7 +172,7 @@ const chapter = createRoute({
   ): { series: string; chapter: string; title?: string } => ({
     series: String(search.series ?? ""),
     chapter: String(search.chapter ?? ""),
-    ...(typeof search.title === "string" && search.title ? { title: search.title } : {}),
+    ...textOf(search, "title"),
   }),
   component: SiteReader,
 })
@@ -172,10 +182,8 @@ export const contentSettings = createRoute({
   path: "/settings/content",
   // `server` is the Chek server the app opened this page for. The app puts
   // its one-time sign-in code in the fragment, which browsers never send.
-  validateSearch: (search: Record<string, unknown>): { server?: string } => {
-    const server = search.server
-    return typeof server === "string" && server ? { server } : {}
-  },
+  validateSearch: (search: Record<string, unknown>): { server?: string } =>
+    textOf(search, "server"),
   component: ContentSettings,
 })
 
@@ -185,10 +193,8 @@ const admin = createRoute({
   getParentRoute: () => root,
   path: "/admin",
   // `server` is the Chek server to manage, filled in for the visitor.
-  validateSearch: (search: Record<string, unknown>): { server?: string } => {
-    const server = search.server
-    return typeof server === "string" && server ? { server } : {}
-  },
+  validateSearch: (search: Record<string, unknown>): { server?: string } =>
+    textOf(search, "server"),
   component: AdminShell,
 })
 
@@ -196,7 +202,8 @@ const adminHome = createRoute({
   getParentRoute: () => admin,
   path: "/",
   beforeLoad: () => {
-    throw redirect({ to: "/admin/libraries", replace: true })
+    // The hash can hold a new server's setup token.
+    throw redirect({ to: "/admin/libraries", replace: true, hash: true })
   },
 })
 
@@ -251,11 +258,13 @@ const router = createRouter({
   // A link's code starts loading when it's hovered or touched, so a reader
   // loaded on first use is usually ready by the click.
   defaultPreload: "intent",
+  defaultErrorComponent: ScreenError,
   // Back returns to where the page was scrolled, as it does on any website.
   scrollRestoration: true,
   routeTree: root.addChildren([
     app.addChildren([
       home,
+      following,
       shared,
       library,
       series,

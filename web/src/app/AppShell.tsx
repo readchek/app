@@ -1,27 +1,16 @@
 import { For, type JSX, Show, createEffect, onCleanup } from "solid-js"
 import { Link, type NavigateOptions, Outlet, useRouter } from "@tanstack/solid-router"
 import { Wordmark } from "../components/Wordmark.tsx"
-import { BookOpen, Building, ChevronLeft, ChevronRight, Gear, Globe } from "../components/icons.tsx"
+import { ChevronLeft, ChevronRight } from "../components/icons.tsx"
 import { Button } from "../components/ui/button.tsx"
 import { cn } from "../lib/cn.ts"
 import { accounts } from "./accounts.ts"
+import { places } from "./places.ts"
 import { sendUnsent } from "./reader/unsent.ts"
 import { SearchButton, SearchPalette } from "./SearchPalette.tsx"
 import { SkipLink, mainId } from "./ScreenFocus.tsx"
 import { Welcome } from "./SignIn.tsx"
 import { useTitle } from "./title.ts"
-
-// The app's places, as the iOS app's tabs. On a wide window they're a
-// sidebar, as on iPad; in a narrower window, such as half a laptop's
-// screen, the sidebar keeps only its icons, as a website's rail does; on a
-// phone they're a bar along the bottom. Search isn't one: it opens over
-// every screen, from the top of either.
-const places = [
-  { to: "/", label: "Reading Now", icon: BookOpen },
-  { to: "/shared", label: "Shared", icon: Building },
-  { to: "/sites", label: "Sites", icon: Globe },
-  { to: "/settings", label: "Settings", icon: Gear },
-] as const
 
 /** The frame of every reading screen, or the welcome when no server is signed in yet. */
 export function AppShell() {

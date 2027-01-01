@@ -1,3 +1,4 @@
+import { type Accessor, createMemo } from "solid-js"
 import { type Account, accountByKey } from "../accounts.ts"
 import { type Library, libraries } from "../client.ts"
 
@@ -8,18 +9,10 @@ export async function readableLibraries(account: Account): Promise<Library[]> {
   return all.filter((library) => account.user.libraryIds.includes(library.id))
 }
 
-/** Why a screen's address has no account to use: it was never added, or its session ended. */
-export function accountProblem(key: string): Error {
-  return new Error(
-    accountByKey(key)?.expired
-      ? "You were signed out of this server. Sign in again in Settings."
-      : "You're not signed in to this server. Add it in Settings.",
-  )
-}
-
-/** The account a screen's address names, or an error to show when it's missing or signed out. */
-export function routeAccount(key: string): Account {
-  const account = accountByKey(key)
-  if (!account || account.expired) throw accountProblem(key)
-  return account
+/** The account a screen's address names, when it's signed in. `SignedOut` is for when it isn't. */
+export function createRouteAccount(key: () => string): Accessor<Account | undefined> {
+  return createMemo(() => {
+    const account = accountByKey(key())
+    return account?.expired ? undefined : account
+  })
 }

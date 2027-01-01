@@ -1,4 +1,4 @@
-import type { Component, ValidComponent } from "solid-js"
+import type { Component, JSX, ValidComponent } from "solid-js"
 import { splitProps } from "solid-js"
 
 import * as DropdownMenuPrimitive from "@kobalte/core/dropdown-menu"
@@ -58,4 +58,24 @@ const DropdownMenuItem = <T extends ValidComponent = "div">(
   )
 }
 
-export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem }
+const DropdownMenuGroup = DropdownMenuPrimitive.Group
+
+const DropdownMenuLabel: Component<{ children: JSX.Element }> = (props) => (
+  <DropdownMenuPrimitive.GroupLabel class="px-2.5 pt-1.5 pb-1 text-[13px] text-muted-foreground">
+    {props.children}
+  </DropdownMenuPrimitive.GroupLabel>
+)
+
+const DropdownMenuSeparator: Component = () => (
+  <DropdownMenuPrimitive.Separator class="-mx-1 my-1 h-px border-0 bg-border" />
+)
+
+export {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+}

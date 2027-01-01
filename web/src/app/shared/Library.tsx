@@ -1,46 +1,31 @@
-import { Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
+import { Match, Show, Switch, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useParams } from "@tanstack/solid-router"
-import { AlertCircle, Search as SearchIcon } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
-import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
+import { Failure } from "../../components/Notice.tsx"
 import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { coverPath, librarySeries, search } from "../client.ts"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
-import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
+import { GridItem, GridPlaceholder, ListEnd, LongCoverGrid, matchCount } from "../Shelf.tsx"
+import { SearchField } from "../SearchField.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { publicationTitle, seriesTitle, titleFromFileName } from "../titles.ts"
-import { readableLibraries, accountProblem, routeAccount } from "./data.ts"
+import { readableLibraries, createRouteAccount } from "./data.ts"
 
 const pageSize = 60
 
 /** A library's series in a grid, with a search of the library above them. */
 export function Library() {
   const params = useParams({ from: "/app/shared/$server/libraries/$libraryId" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createRouteAccount(() => params().server)
   const libraryId = () => Number(params().libraryId)
   const [library] = createResource(
     () => account(),
     async (current) => (await readableLibraries(current)).find((l) => l.id === libraryId()),
   )
 
-  const [typed, setTyped] = createSignal("")
   const [query, setQuery] = createSignal("")
-  let timer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => clearTimeout(timer))
-  // Searching follows typing, a moment after it pauses.
-  const type = (value: string) => {
-    setTyped(value)
-    clearTimeout(timer)
-    timer = setTimeout(() => setQuery(value.trim()), 250)
-  }
 
   const series = createPagedList(
     () => (account() && !query() ? { account: account()!, id: libraryId() } : undefined),
@@ -61,32 +46,16 @@ export function Library() {
       title={name() || (library.loading ? "" : "Library")}
       back={<Breadcrumbs trail={[{ label: "Shared", to: { to: "/shared" } }]} />}
     >
-      <Show
-        when={account()}
-        fallback={
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{accountProblem(params().server).message}</p>
-          </Alert>
-        }
-      >
+      <Show when={account()} fallback={<SignedOut server={params().server} />}>
         {(current) => (
           <>
-            <TextField
-              value={typed()}
-              onChange={type}
-              class="relative mb-8 block max-w-md [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:left-3.5 [&>svg]:size-[18px] [&>svg]:-translate-y-1/2 [&>svg]:text-muted-foreground"
-            >
-              <SearchIcon />
-              <TextFieldLabel class="sr-only">Search {name()}</TextFieldLabel>
-              <TextFieldInput type="search" class="ps-10" placeholder={`Search ${name()}`} />
-            </TextField>
+            <SearchField name={name()} delay={250} onSearch={setQuery} />
             <Show
               when={query()}
               fallback={
                 <Switch>
-                  <Match when={series.state() === "failed"}>
-                    <Failure error={series.error()} />
+                  <Match when={series.state() === "failed" && series.items().length === 0}>
+                    <Failure error={series.error()} retry={series.retry} />
                   </Match>
                   <Match when={series.items().length === 0 && series.state() === "loading"}>
                     <GridPlaceholder />
@@ -129,14 +98,14 @@ export function Library() {
                         )
                       }}
                     </LongCoverGrid>
-                    <div ref={series.sentinel} class="h-px" />
+                    <ListEnd list={series} />
                   </Match>
                 </Switch>
               }
             >
               <Switch>
-                <Match when={found.state() === "failed"}>
-                  <Failure error={found.error()} />
+                <Match when={found.state() === "failed" && found.items().length === 0}>
+                  <Failure error={found.error()} retry={found.retry} />
                 </Match>
                 <Match when={found.items().length === 0 && found.state() === "loading"}>
                   <GridPlaceholder count={6} />
@@ -166,7 +135,7 @@ export function Library() {
                       />
                     )}
                   </LongCoverGrid>
-                  <div ref={found.sentinel} class="h-px" />
+                  <ListEnd list={found} />
                 </Match>
               </Switch>
             </Show>
@@ -174,16 +143,5 @@ export function Library() {
         )}
       </Show>
     </Screen>
-  )
-}
-
-export function Failure(props: { error: unknown }) {
-  return (
-    <Alert variant="destructive">
-      <AlertCircle />
-      <p>
-        {props.error instanceof Error ? props.error.message : "Something went wrong. Try again."}
-      </p>
-    </Alert>
   )
 }

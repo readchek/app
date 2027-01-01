@@ -100,15 +100,12 @@ export async function request<T>(
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error
-    throw new ApiError(
-      "Couldn't reach your Chek server. Check the address, and that the server is up to date.",
-      0,
-    )
+    throw unreachable(server)
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { code?: string; message?: string }
     throw new ApiError(
-      body.message ? sentence(body.message) : `The server answered ${response.status}.`,
+      body.message ? sentence(body.message) : unexplained(server, response.status),
       response.status,
       body.code,
       body,
@@ -120,8 +117,26 @@ export async function request<T>(
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+/** What to say when `server` gave no answer at all, which is often this device's own connection. */
+export function unreachable(server?: string): ApiError {
+  const name = server ? new URL(server).host : "your Chek server"
+  return new ApiError(
+    navigator.onLine === false
+      ? "You're offline. Check your connection and try again."
+      : `Couldn't reach ${name}. Check the address and your connection, and that the server is running.`,
+    0,
+  )
+}
+
+/** What to say about an error answer without words, which isn't from Chek but from something in front of it. */
+function unexplained(server: string, status: number): string {
+  return [502, 503, 504].includes(status)
+    ? `${new URL(server).host} isn't available right now. Try again in a minute. (Error ${status})`
+    : `The server answered ${status}.`
+}
+
 // The server's messages are lowercase phrases, written to be embedded.
-function sentence(text: string): string {
+export function sentence(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".")
 }
 

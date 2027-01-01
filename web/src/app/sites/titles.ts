@@ -29,3 +29,11 @@ export function statusLabel(status: keyof typeof statusLabels | null): string | 
 export function siteHost(site: string): string {
   return site.replace(/^\*\./, "")
 }
+
+/** The day a chapter came out, when the site says. */
+export function publishedOn(release: Pick<RemoteRelease, "published">): string | undefined {
+  const date = release.published ? new Date(release.published) : undefined
+  return date && !Number.isNaN(date.getTime())
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date)
+    : undefined
+}

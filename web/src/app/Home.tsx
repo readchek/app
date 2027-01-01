@@ -1,8 +1,7 @@
-import { For, Match, Show, Switch, createMemo, untrack } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, untrack } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
-import { AlertCircle } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
+import { Failure } from "../components/Notice.tsx"
 import { buttonVariants } from "../components/ui/button.tsx"
 import { type Account, accountKey, accounts, host } from "./accounts.ts"
 import {
@@ -16,6 +15,7 @@ import {
 import { Cover } from "./Cover.tsx"
 import { Screen } from "./AppShell.tsx"
 import { type Destination, Shelf, ShelfItem, ShelfPlaceholder } from "./Shelf.tsx"
+import { SignedOutServers } from "./SignedOut.tsx"
 import { remember, remembered } from "./snapshot.ts"
 import {
   type InstalledExtension,
@@ -23,6 +23,8 @@ import {
   installedExtensions,
   searchSite,
 } from "./sites/api.ts"
+import { followCard } from "./sites/Following.tsx"
+import { checkFollows, follows } from "./sites/follows.ts"
 import { continuingSiteSeries } from "./sites/positions.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "./titles.ts"
 
@@ -36,28 +38,12 @@ function kept(account: Account, what: string): string {
 /** Reading Now: what you're reading on every server first, then what's new on each, then what each site shows. */
 export function Home() {
   const signedIn = () => accounts().filter((a) => !a.expired)
-  const expired = () => accounts().filter((a) => a.expired)
 
   return (
     <Screen title="Reading Now">
-      <For each={expired()}>
-        {(account) => (
-          <Alert variant="destructive" class="mb-8">
-            <AlertCircle />
-            <p>
-              You were signed out of {host(account.server)}.{" "}
-              <Link
-                to="/sign-in"
-                search={{ server: account.server }}
-                class={buttonVariants({ variant: "link", size: "inline" })}
-              >
-                Sign in again
-              </Link>
-            </p>
-          </Alert>
-        )}
-      </For>
+      <SignedOutServers />
       <ContinueReading accounts={signedIn()} />
+      <FollowingShelf accounts={signedIn()} />
       <For each={signedIn()}>
         {(account) => <RecentlyAdded account={account} showHost={accounts().length > 1} />}
       </For>
@@ -176,11 +162,36 @@ function ContinueReading(props: { accounts: Account[] }) {
   )
 }
 
+/** The site series you follow, those with new chapters first. Opening Reading Now looks for more. */
+function FollowingShelf(props: { accounts: Account[] }) {
+  createEffect(() => {
+    const accounts = props.accounts
+    untrack(() => void checkFollows(accounts))
+  })
+  const followed = createMemo(() => follows(props.accounts))
+  return (
+    <Show when={followed().length > 0}>
+      <Shelf
+        title="Following"
+        action={
+          <Link to="/following" class={buttonVariants({ variant: "link", size: "inline" })}>
+            See all<span class="sr-only"> you follow</span>
+          </Link>
+        }
+      >
+        <For each={followed().slice(0, shelfSize)}>
+          {(item) => <ShelfItem {...followCard(item)} />}
+        </For>
+      </Shelf>
+    </Show>
+  )
+}
+
 function RecentlyAdded(props: { account: Account; showHost: boolean }) {
   const before = untrack(() =>
     remembered<Page<PublicationSummary>>(kept(props.account, "recently-added")),
   )
-  const [added] = createResource(
+  const [added, { refetch }] = createResource(
     () => props.account,
     async (account) => {
       const page = await recentlyAdded(account, { limit: shelfSize })
@@ -195,14 +206,11 @@ function RecentlyAdded(props: { account: Account; showHost: boolean }) {
       <Match when={added.error && !before}>
         <section class="mb-10">
           <h2 class="mb-3 text-[22px] leading-tight tracking-[-0.03em]">Recently Added</h2>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>
-              {added.error instanceof Error
-                ? added.error.message
-                : "Couldn't load this server's books."}
-            </p>
-          </Alert>
+          <Failure
+            error={added.error}
+            otherwise="Couldn't load this server's books."
+            retry={() => void refetch()}
+          />
         </section>
       </Match>
       <Match when={(added.error ? undefined : added.latest) ?? before}>

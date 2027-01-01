@@ -1,7 +1,7 @@
 import { For, Match, Show, Switch, createEffect, createSignal, on } from "solid-js"
 import { createResource } from "../lib/resource.ts"
-import { AlertCircle, ArrowUp, ChevronRight, Folder } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
+import { Failure } from "../components/Notice.tsx"
+import { ArrowUp, ChevronRight, Folder } from "../components/icons.tsx"
 import { Button } from "../components/ui/button.tsx"
 import {
   Dialog,
@@ -15,7 +15,7 @@ import { refocus } from "../lib/announce.ts"
 import { Skeleton } from "../components/ui/skeleton.tsx"
 import { adminSession } from "./AdminShell.tsx"
 import { folders } from "./api.ts"
-import { call, message } from "./util.ts"
+import { call } from "./util.ts"
 
 const row =
   "flex w-full items-center gap-3 py-3 text-start transition-colors hover:text-link [&>svg]:size-[18px] [&>svg]:shrink-0"
@@ -30,7 +30,7 @@ export function FolderPicker(props: {
   const session = adminSession()
   const [path, setPath] = createSignal<string | undefined>()
   // Opens where the path field points; if that isn't a folder, at the top.
-  const [listing] = createResource(
+  const [listing, { refetch }] = createResource(
     () => (props.open ? (path() ?? (props.start || "/")) : undefined),
     async (wanted) => {
       try {
@@ -78,10 +78,7 @@ export function FolderPicker(props: {
           </p>
           <Switch>
             <Match when={listing.error}>
-              <Alert variant="destructive">
-                <AlertCircle />
-                <p>{message(listing.error)}</p>
-              </Alert>
+              <Failure error={listing.error} retry={() => void refetch()} />
             </Match>
             <Match when={listing.latest}>
               {(current) => (

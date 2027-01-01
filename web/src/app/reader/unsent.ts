@@ -56,6 +56,11 @@ export function unsentPlace(account: Account, id: number): Unsent | undefined {
   return read(keyOf(account, id))
 }
 
+/** Drops the place waiting to be sent for a publication, since its reader has just said otherwise. */
+export function dropUnsent(account: Account, id: number) {
+  write(keyOf(account, id), undefined)
+}
+
 /** Where a publication opens, and what its first save builds on. */
 export type Opening = {
   start: Locator | null

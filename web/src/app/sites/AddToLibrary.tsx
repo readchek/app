@@ -1,8 +1,8 @@
 import { Match, Show, Switch, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
-import { AlertCircle, Bookmark, Spinner } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
+import { Failure } from "../../components/Notice.tsx"
+import { Books, Spinner } from "../../components/icons.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import {
   Dialog,
@@ -32,11 +32,15 @@ import { type RemoteSeries, addExtensionLibrary, followSeries } from "./api.ts"
 import { siteInfo } from "./data.ts"
 
 /**
- * Following a series, for a server's admin: the series goes into a library
+ * Keeping a series on the server, for its admin: the series goes into a library
  * that runs on the site's extension, where the server keeps its chapters
  * up to date and keeps everyone's place in them, on every device.
  */
-export function Follow(props: { account: Account; extensionId: string; series: RemoteSeries }) {
+export function AddToLibrary(props: {
+  account: Account
+  extensionId: string
+  series: RemoteSeries
+}) {
   const [open, setOpen] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<string>()
@@ -72,7 +76,7 @@ export function Follow(props: { account: Account; extensionId: string; series: R
     setOpen(true)
   }
 
-  const follow = async () => {
+  const add = async () => {
     setBusy(true)
     setError(undefined)
     try {
@@ -89,7 +93,7 @@ export function Follow(props: { account: Account; extensionId: string; series: R
       setOpen(false)
       await refetch()
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The series couldn't be followed.")
+      setError(failure instanceof Error ? failure.message : "The series couldn't be added.")
     } finally {
       setBusy(false)
     }
@@ -104,8 +108,8 @@ export function Follow(props: { account: Account; extensionId: string; series: R
             params={{ server: accountKey(props.account), seriesId: String(following().seriesId) }}
             class={buttonVariants({ variant: "outline", class: "w-full sm:w-auto" })}
           >
-            <Bookmark />
-            <span class="truncate">Following in {following().library.name}</span>
+            <Books />
+            <span class="truncate">In {following().library.name}</span>
           </Link>
         )}
       </Match>
@@ -113,13 +117,13 @@ export function Follow(props: { account: Account; extensionId: string; series: R
         {(loaded) => (
           <>
             <Button variant="outline" class="w-full sm:w-auto" onClick={() => void start()}>
-              <Bookmark />
-              Follow
+              <Books />
+              Add to library
             </Button>
             <Dialog open={open()} onOpenChange={(next) => !busy() && setOpen(next)}>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Follow {props.series.title}</DialogTitle>
+                  <DialogTitle>Add {props.series.title} to a library</DialogTitle>
                   <DialogDescription>
                     Your server adds the series to a library and keeps its chapters up to date.
                     Everyone you give the library to can read it, and their place in each chapter is
@@ -127,10 +131,7 @@ export function Follow(props: { account: Account; extensionId: string; series: R
                   </DialogDescription>
                 </DialogHeader>
                 <Show when={error()}>
-                  <Alert variant="destructive">
-                    <AlertCircle />
-                    <p>{error()}</p>
-                  </Alert>
+                  <Failure error={error()} />
                 </Show>
                 <Switch>
                   <Match when={loaded().libraries.length > 1}>
@@ -179,11 +180,11 @@ export function Follow(props: { account: Account; extensionId: string; series: R
                   <Button variant="outline" disabled={busy()} onClick={() => setOpen(false)}>
                     Cancel
                   </Button>
-                  <Button disabled={busy()} onClick={() => void follow()}>
+                  <Button disabled={busy()} onClick={() => void add()}>
                     <Show when={busy()}>
                       <Spinner class="size-4" />
                     </Show>
-                    {busy() ? "Following…" : "Follow"}
+                    {busy() ? "Adding…" : "Add"}
                   </Button>
                 </DialogFooter>
               </DialogContent>

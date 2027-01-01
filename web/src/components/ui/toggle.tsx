@@ -1,17 +1,9 @@
-import type { ValidComponent } from "solid-js"
-import { splitProps } from "solid-js"
-
-import type { PolymorphicProps } from "@kobalte/core/polymorphic"
-import * as ToggleButtonPrimitive from "@kobalte/core/toggle-button"
 import { cva } from "class-variance-authority"
-import type { VariantProps } from "class-variance-authority"
 
-import { cn } from "../../lib/cn.ts"
-
-// solid-ui's toggle. The segmented variant is Chek's: a pressed segment
+// solid-ui's toggle, for the group's items. The segmented variant is Chek's: a pressed segment
 // lifts out of the muted track its group draws.
 
-const toggleVariants = cva(
+export const toggleVariants = cva(
   "inline-flex items-center justify-center rounded-lg text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
@@ -35,22 +27,3 @@ const toggleVariants = cva(
     },
   },
 )
-
-type ToggleButtonRootProps<T extends ValidComponent = "button"> =
-  ToggleButtonPrimitive.ToggleButtonRootProps<T> &
-    VariantProps<typeof toggleVariants> & { class?: string | undefined }
-
-const Toggle = <T extends ValidComponent = "button">(
-  props: PolymorphicProps<T, ToggleButtonRootProps<T>>,
-) => {
-  const [local, others] = splitProps(props as ToggleButtonRootProps, ["class", "variant", "size"])
-  return (
-    <ToggleButtonPrimitive.Root
-      class={cn(toggleVariants({ variant: local.variant, size: local.size }), local.class)}
-      {...others}
-    />
-  )
-}
-
-export type { ToggleButtonRootProps as ToggleProps }
-export { toggleVariants, Toggle }

@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "../components/ui/select.tsx"
 import { Choice } from "../components/Choice.tsx"
+import { Failure } from "../components/Notice.tsx"
 import { type Account, accountKey, accounts, host } from "./accounts.ts"
 import { Screen } from "./AppShell.tsx"
 import { type PublicationSummary, comicFormats, coverPath, search } from "./client.ts"
@@ -25,10 +26,11 @@ import {
   ShelfItem,
   ShelfPlaceholder,
   matchCount,
+  ListEnd,
 } from "./Shelf.tsx"
-import { Failure } from "./shared/Library.tsx"
 import { clearRecentSearches, keepRecentSearch, recentSearches } from "./searches.ts"
 import { openSearch } from "./SearchPalette.tsx"
+import { SignedOutServers } from "./SignedOut.tsx"
 import { readableLibraries } from "./shared/data.ts"
 import { type InstalledExtension, installedExtensions, searchSite } from "./sites/api.ts"
 import { publicationTitle, seriesTitle } from "./titles.ts"
@@ -101,6 +103,7 @@ export function Search() {
         </Button>
       }
     >
+      <SignedOutServers />
       <div class="flex flex-wrap items-end gap-3">
         <Select<Place>
           class="min-w-44"
@@ -230,8 +233,8 @@ function Results(props: {
         </h2>
       </Show>
       <Switch>
-        <Match when={found.state() === "failed"}>
-          <Failure error={found.error()} />
+        <Match when={found.state() === "failed" && shown().length === 0}>
+          <Failure error={found.error()} retry={found.retry} />
         </Match>
         <Match when={shown().length === 0 && found.state() === "loading"}>
           <GridPlaceholder count={6} />
@@ -261,7 +264,7 @@ function Results(props: {
               />
             )}
           </LongCoverGrid>
-          <div ref={found.sentinel} class="h-px" />
+          <ListEnd list={found} />
         </Match>
       </Switch>
     </section>

@@ -1,8 +1,7 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js"
+import { BusyButton } from "../components/BusyButton.tsx"
+import { Failure } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
-import { AlertCircle, Spinner } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
-import { Button } from "../components/ui/button.tsx"
 import {
   Dialog,
   DialogContent,
@@ -10,10 +9,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog.tsx"
-import { Skeleton } from "../components/ui/skeleton.tsx"
 import { cn } from "../lib/cn.ts"
+import { message } from "../lib/message.ts"
 import { adminSession } from "./AdminShell.tsx"
 import { type Library, scanFailures } from "./api.ts"
+import { LoadingRows } from "./parts.tsx"
 import {
   type LoadedFailures,
   failureLine,
@@ -21,7 +21,7 @@ import {
   splitPath,
   withPage,
 } from "./scanFailures.ts"
-import { call, message } from "./util.ts"
+import { call } from "./util.ts"
 
 /**
  * A quiet line under a library whose last scan left files out, such as
@@ -40,7 +40,9 @@ export function ScanFailures(props: { library: Library; class?: string }) {
   const wanted = createMemo(() =>
     open() ? `${props.library.id} ${props.library.scan.finishedAt ?? ""}` : undefined,
   )
-  const [first] = createResource(wanted, () => call(scanFailures(session, props.library.id)))
+  const [first, { refetch }] = createResource(wanted, () =>
+    call(scanFailures(session, props.library.id)),
+  )
   const [loaded, setLoaded] = createSignal<LoadedFailures>()
   const [more, setMore] = createSignal<{ busy: boolean; error?: string }>({ busy: false })
 
@@ -91,10 +93,7 @@ export function ScanFailures(props: { library: Library; class?: string }) {
               </DialogHeader>
               <Switch>
                 <Match when={first.error}>
-                  <Alert variant="destructive">
-                    <AlertCircle />
-                    <p>{message(first.error)}</p>
-                  </Alert>
+                  <Failure error={first.error} retry={() => void refetch()} />
                 </Match>
                 <Match when={loaded()?.items.length === 0}>
                   <p class="text-[15px] text-muted-foreground">
@@ -122,45 +121,23 @@ export function ScanFailures(props: { library: Library; class?: string }) {
                           }}
                         </For>
                       </ul>
-                      <Show when={more().error}>
-                        {(error) => (
-                          <Alert variant="destructive">
-                            <AlertCircle />
-                            <p>{error()}</p>
-                          </Alert>
-                        )}
-                      </Show>
+                      <Show when={more().error}>{(error) => <Failure error={error()} />}</Show>
                       <Show when={list().nextCursor}>
-                        <Button
+                        <BusyButton
                           variant="outline"
                           size="sm"
                           class="justify-self-start"
-                          disabled={more().busy}
                           onClick={() => void showMore()}
+                          busy={more().busy}
                         >
-                          <Show when={more().busy}>
-                            <Spinner />
-                          </Show>
                           Show more
-                        </Button>
+                        </BusyButton>
                       </Show>
                     </div>
                   )}
                 </Match>
                 <Match when={true}>
-                  <div aria-busy="true" class="divide-y border-y">
-                    <p class="sr-only" role="status">
-                      Loading…
-                    </p>
-                    <For each={[0, 1, 2]}>
-                      {() => (
-                        <div class="grid gap-2 py-3">
-                          <Skeleton class="h-4 w-40" />
-                          <Skeleton class="h-4 w-64" />
-                        </div>
-                      )}
-                    </For>
-                  </div>
+                  <LoadingRows widths={["w-40", "w-64"]} class="py-3" />
                 </Match>
               </Switch>
             </DialogContent>

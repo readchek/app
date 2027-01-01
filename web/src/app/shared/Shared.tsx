@@ -1,13 +1,14 @@
 import { For, Match, Show, Switch } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
-import { AlertCircle, Books, ChevronRight } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
+import { Failure } from "../../components/Notice.tsx"
+import { Books, ChevronRight } from "../../components/icons.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { type Account, accountKey, accounts, host } from "../accounts.ts"
 import { Screen, row } from "../AppShell.tsx"
 import { cn } from "../../lib/cn.ts"
+import { SignedOutServers } from "../SignedOut.tsx"
 import { readableLibraries } from "./data.ts"
 
 /** Shared: the libraries on every server you're signed in to. */
@@ -15,6 +16,7 @@ export function Shared() {
   const signedIn = () => accounts().filter((a) => !a.expired)
   return (
     <Screen title="Shared" lead="The libraries your Chek servers share with you." narrow>
+      <SignedOutServers />
       <For each={signedIn()}>
         {(account) => <ServerLibraries account={account} showHost={signedIn().length > 1} />}
       </For>
@@ -23,7 +25,7 @@ export function Shared() {
 }
 
 function ServerLibraries(props: { account: Account; showHost: boolean }) {
-  const [list] = createResource(() => props.account, readableLibraries)
+  const [list, { refetch }] = createResource(() => props.account, readableLibraries)
 
   return (
     <section class="mb-10">
@@ -34,12 +36,12 @@ function ServerLibraries(props: { account: Account; showHost: boolean }) {
       </Show>
       <Switch>
         <Match when={list.error}>
-          <Alert variant="destructive" class="mt-3">
-            <AlertCircle />
-            <p>
-              {list.error instanceof Error ? list.error.message : "Couldn't load its libraries."}
-            </p>
-          </Alert>
+          <Failure
+            class="mt-3"
+            error={list.error}
+            otherwise="Couldn't load its libraries."
+            retry={() => void refetch()}
+          />
         </Match>
         <Match when={list()}>
           {(libraries) => (

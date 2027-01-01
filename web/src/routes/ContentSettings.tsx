@@ -1,5 +1,10 @@
 import { For, Match, Show, Switch, createSignal, onMount } from "solid-js"
+import { message } from "../lib/message.ts"
+import { NameAndPassword, ServerAddress } from "../components/SignInFields.tsx"
+import { BusyButton } from "../components/BusyButton.tsx"
+import { Failure, StatusNotice } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
+import { createTask } from "../lib/task.ts"
 import { useSearch } from "@tanstack/solid-router"
 import {
   ApiError,
@@ -17,12 +22,11 @@ import {
 } from "../api.ts"
 import { forget, remember, session } from "../session.ts"
 import { Page } from "../components/Page.tsx"
-import { AlertCircle, CheckCircle, Lock, Spinner } from "../components/icons.tsx"
+import { Lock, Spinner } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
 import { Badge } from "../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
 import { Checkbox, CheckboxLabel } from "../components/ui/checkbox.tsx"
-import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
 import {
   RadioGroup,
   RadioGroupItem,
@@ -64,10 +68,6 @@ function levelOf(chosen: readonly Rating[]): Level | undefined {
     (level) =>
       level.ratings.length === chosen.length && level.ratings.every((r) => chosen.includes(r)),
   )?.id
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Something went wrong. Try again."
 }
 
 /** Whether an address from a link, however it's written, is `server`. */
@@ -177,10 +177,7 @@ export function ContentSettings() {
           {(current) => (
             <div class="grid gap-8">
               <Show when={notice()}>
-                <Alert variant="destructive">
-                  <AlertCircle />
-                  <p>{notice()}</p>
-                </Alert>
+                <Failure error={notice()} />
               </Show>
               <p class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[15px] text-muted-foreground">
                 <span>
@@ -212,25 +209,15 @@ export function ContentSettings() {
 }
 
 function SignIn(props: { server?: string; notice: string }) {
-  const [error, setError] = createSignal(props.notice)
-  const [busy, setBusy] = createSignal(false)
+  const { busy, status, setStatus, run } = createTask()
+  if (props.notice) setStatus({ text: props.notice, ok: false })
 
-  const run = async (signingIn: () => Promise<Session>) => {
-    setBusy(true)
-    setError("")
-    try {
-      remember(await signingIn())
-    } catch (failure) {
-      setError(message(failure))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const enter = (signingIn: () => Promise<Session>) => run(async () => remember(await signingIn()))
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget as HTMLFormElement)
-    void run(() =>
+    void enter(() =>
       signIn(
         serverAddress(String(form.get("server"))),
         String(form.get("name")).trim(),
@@ -246,36 +233,12 @@ function SignIn(props: { server?: string; notice: string }) {
         Safari.
       </p>
       <form class="grid gap-4" onSubmit={submit}>
-        <TextField name="server" defaultValue={props.server ?? ""} required>
-          <TextFieldLabel>Server address</TextFieldLabel>
-          <TextFieldInput
-            placeholder="chek.example.com"
-            autocomplete="url"
-            inputmode="url"
-            autocapitalize="off"
-            spellcheck={false}
-          />
-        </TextField>
-        <TextField name="name" required>
-          <TextFieldLabel>Name</TextFieldLabel>
-          <TextFieldInput autocomplete="username" autocapitalize="off" />
-        </TextField>
-        <TextField name="password" required>
-          <TextFieldLabel>Password</TextFieldLabel>
-          <TextFieldInput type="password" autocomplete="current-password" />
-        </TextField>
-        <Show when={error()}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{error()}</p>
-          </Alert>
-        </Show>
-        <Button type="submit" class="mt-2 w-full sm:w-auto sm:justify-self-start" disabled={busy()}>
-          <Show when={busy()}>
-            <Spinner />
-          </Show>
+        <ServerAddress value={props.server ?? ""} />
+        <NameAndPassword />
+        <StatusNotice status={status()} />
+        <BusyButton type="submit" class="mt-2 w-full sm:w-auto sm:justify-self-start" busy={busy()}>
           Sign in
-        </Button>
+        </BusyButton>
         <p class="text-sm text-muted-foreground">
           If you sign in to Chek with another service, open this page from the Chek app instead.
         </p>
@@ -297,7 +260,7 @@ function SignIn(props: { server?: string; notice: string }) {
             variant="link"
             size="inline"
             disabled={busy()}
-            onClick={() => void run(signInToDemo)}
+            onClick={() => void enter(signInToDemo)}
           >
             Try the demo
           </Button>
@@ -328,40 +291,30 @@ export function ContentRatingsForm(props: {
   })
   const [choice, setChoice] = createSignal<Level>()
   const [adult, setAdult] = createSignal(false)
-  const [status, setStatus] = createSignal<{ text: string; saved: boolean }>()
-  const [busy, setBusy] = createSignal(false)
+  const { busy, status, setStatus, run } = createTask()
 
   const current = () => choice() ?? levelOf(saved() ?? [])
   const demo = () => props.session.user.demo === true
   const changed = () => choice() !== undefined && choice() !== levelOf(saved() ?? [])
   const canSave = () => changed() && !busy() && (choice() !== "mature" || adult())
 
-  const save = async (event: SubmitEvent) => {
+  const save = (event: SubmitEvent) => {
     event.preventDefault()
     const level = levels.find((l) => l.id === choice())
     if (!level) return
-    setBusy(true)
-    setStatus(undefined)
-    try {
+    void run(async () => {
       mutate(await setContentRatings(props.session, [...level.ratings]))
       setChoice(undefined)
       setAdult(false)
-      setStatus({ text: props.savedText, saved: true })
-    } catch (error) {
-      setStatus({ text: message(error), saved: false })
-    } finally {
-      setBusy(false)
-    }
+      setStatus({ text: props.savedText, ok: true })
+    })
   }
 
   return (
     <div>
       <Switch>
         <Match when={saved.error}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{message(saved.error)}</p>
-          </Alert>
+          <Failure error={saved.error} />
         </Match>
         <Match when={saved()}>
           {(chosen) => (
@@ -413,25 +366,16 @@ export function ContentRatingsForm(props: {
                   </Alert>
                 }
               >
-                <Button
+                <BusyButton
                   type="submit"
                   class="w-full sm:w-auto sm:justify-self-start sm:px-8"
                   disabled={!canSave()}
+                  busy={busy()}
                 >
-                  <Show when={busy()}>
-                    <Spinner />
-                  </Show>
                   Save
-                </Button>
+                </BusyButton>
               </Show>
-              <Show when={status()}>
-                {(shown) => (
-                  <Alert variant={shown().saved ? "success" : "destructive"} role="status">
-                    {shown().saved ? <CheckCircle /> : <AlertCircle />}
-                    <p>{shown().text}</p>
-                  </Alert>
-                )}
-              </Show>
+              <StatusNotice status={status()} role="status" />
             </form>
           )}
         </Match>

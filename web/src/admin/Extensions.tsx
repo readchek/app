@@ -1,17 +1,12 @@
 import { For, Match, Show, Switch, createSignal, onMount } from "solid-js"
+import { BusyButton } from "../components/BusyButton.tsx"
+import { Failure, StatusNotice } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
+import { createTask } from "../lib/task.ts"
 import { ApiError } from "../api.ts"
-import { AlertCircle, CheckCircle, Lock, Spinner } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
+import { Lock } from "../components/icons.tsx"
 import { Button } from "../components/ui/button.tsx"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog.tsx"
+import { Dialog, DialogContent } from "../components/ui/dialog.tsx"
 import {
   TextField,
   TextFieldDescription,
@@ -25,7 +20,6 @@ import {
   RadioGroupItemLabel,
   RadioGroupLabel,
 } from "../components/ui/radio-group.tsx"
-import { Skeleton } from "../components/ui/skeleton.tsx"
 import {
   Switch as Toggle,
   SwitchControl as ToggleControl,
@@ -34,10 +28,10 @@ import {
   SwitchThumb as ToggleThumb,
 } from "../components/ui/switch.tsx"
 import { Heading, adminSession } from "./AdminShell.tsx"
-import { Section } from "./LibraryDetail.tsx"
 import {
   type Credentials,
   type Repository,
+  type Settings as ServerSettings,
   addRepository,
   deleteRepository,
   refreshRepository,
@@ -45,7 +39,8 @@ import {
   settings,
   updateSettings,
 } from "./api.ts"
-import { ago, call, count, message } from "./util.ts"
+import { Section, LoadingRows, ConfirmRemoval } from "./parts.tsx"
+import { ago, call, count } from "./util.ts"
 
 type CredentialKind = "none" | "bearer" | "basic" | "header"
 
@@ -60,29 +55,12 @@ export function Extensions() {
   const session = adminSession()
   const [list, { mutate, refetch }] = createResource(() => call(repositories(session)))
   const [policy, { mutate: setPolicy }] = createResource(() => call(settings(session)))
-  const [policyError, setPolicyError] = createSignal("")
   const [removing, setRemoving] = createSignal<Repository>()
 
-  const [commentsError, setCommentsError] = createSignal("")
-
-  const toggle = async (allowAnyRepository: boolean) => {
-    setPolicyError("")
-    try {
-      setPolicy(await call(updateSettings(session, { allowAnyRepository })))
-      // Whether people's own repositories are usable follows the switch.
-      void refetch()
-    } catch (failure) {
-      setPolicyError(message(failure))
-    }
-  }
-
-  const toggleComments = async (extensionComments: boolean) => {
-    setCommentsError("")
-    try {
-      setPolicy(await call(updateSettings(session, { extensionComments })))
-    } catch (failure) {
-      setCommentsError(message(failure))
-    }
+  const change = async (changes: Partial<ServerSettings>) => {
+    setPolicy(await call(updateSettings(session, changes)))
+    // Whether people's own repositories are usable follows the switch.
+    if (changes.allowAnyRepository !== undefined) void refetch()
   }
 
   const shared = () => list()?.filter((r) => r.allowListed) ?? []
@@ -96,10 +74,7 @@ export function Extensions() {
       <div class="grid gap-10">
         <Switch>
           <Match when={list.error}>
-            <Alert variant="destructive">
-              <AlertCircle />
-              <p>{message(list.error)}</p>
-            </Alert>
+            <Failure error={list.error} retry={() => void refetch()} />
           </Match>
           <Match when={list()}>
             <Show
@@ -126,86 +101,32 @@ export function Extensions() {
             </Show>
           </Match>
           <Match when={true}>
-            <div aria-busy="true" class="divide-y border-y">
-              <p class="sr-only" role="status">
-                Loading…
-              </p>
-              <For each={[0, 1]}>
-                {() => (
-                  <div class="grid gap-2 py-4">
-                    <Skeleton class="h-4 w-40" />
-                    <Skeleton class="h-4 w-64" />
-                  </div>
-                )}
-              </For>
-            </div>
+            <LoadingRows rows={2} widths={["w-40", "w-64"]} />
           </Match>
         </Switch>
 
         <AddRepository onAdded={(added) => mutate((items) => [...(items ?? []), added])} />
 
         <Section title="People's own repositories">
-          <Show when={policy.error}>
-            <Alert variant="destructive">
-              <AlertCircle />
-              <p>{message(policy.error)}</p>
-            </Alert>
-          </Show>
-          <div class={policy.error ? "hidden" : "border-y"}>
-            <Toggle
-              class="flex items-start justify-between gap-4 py-4 data-[disabled]:cursor-default [&:not([data-disabled])]:cursor-pointer"
-              checked={policy()?.allowAnyRepository ?? false}
-              disabled={!policy()}
-              onChange={(on) => void toggle(on)}
-            >
-              <span class="grid min-w-0 gap-0.5">
-                <ToggleLabel>Let people add any repository</ToggleLabel>
-                <ToggleDescription>
-                  Readers can add repositories only they see. Turning this off keeps them, but
-                  nothing from them is installed or run.
-                </ToggleDescription>
-              </span>
-              <ToggleControl class="mt-0.5">
-                <ToggleThumb />
-              </ToggleControl>
-            </Toggle>
-          </div>
-          <Show when={policyError()}>
-            <Alert variant="destructive">
-              <AlertCircle />
-              <p>{policyError()}</p>
-            </Alert>
+          <Show when={!policy.error} fallback={<Failure error={policy.error} />}>
+            <PolicyToggle
+              label="Let people add any repository"
+              detail="Readers can add repositories only they see. Turning this off keeps them, but nothing from them is installed or run."
+              checked={policy()?.allowAnyRepository}
+              onChange={(allowAnyRepository) => change({ allowAnyRepository })}
+            />
           </Show>
         </Section>
 
         {/* Servers before readers' comments don't have the setting. */}
         <Show when={policy()?.extensionComments !== undefined}>
           <Section title="Readers' comments">
-            <div class="border-y">
-              <Toggle
-                class="flex cursor-pointer items-start justify-between gap-4 py-4"
-                checked={policy()?.extensionComments ?? false}
-                onChange={(on) => void toggleComments(on)}
-              >
-                <span class="grid min-w-0 gap-0.5">
-                  <ToggleLabel>Show comments from sites</ToggleLabel>
-                  <ToggleDescription>
-                    Extensions from the repositories above can show the comments a site has under
-                    each chapter, read-only. Extensions from people's own repositories never do.
-                    Readers can still turn comments off for themselves.
-                  </ToggleDescription>
-                </span>
-                <ToggleControl class="mt-0.5">
-                  <ToggleThumb />
-                </ToggleControl>
-              </Toggle>
-            </div>
-            <Show when={commentsError()}>
-              <Alert variant="destructive">
-                <AlertCircle />
-                <p>{commentsError()}</p>
-              </Alert>
-            </Show>
+            <PolicyToggle
+              label="Show comments from sites"
+              detail="Extensions from the repositories above can show the comments a site has under each chapter, read-only. Extensions from people's own repositories never do. Readers can still turn comments off for themselves."
+              checked={policy()?.extensionComments}
+              onChange={(extensionComments) => change({ extensionComments })}
+            />
           </Section>
         </Show>
       </div>
@@ -230,6 +151,37 @@ export function Extensions() {
   )
 }
 
+/** One of the server's settings as a switch, off and still until its value is known. */
+function PolicyToggle(props: {
+  label: string
+  detail: string
+  checked: boolean | undefined
+  onChange: (on: boolean) => Promise<void>
+}) {
+  const { status, run } = createTask()
+  return (
+    <>
+      <div class="border-y">
+        <Toggle
+          class="flex items-start justify-between gap-4 py-4 data-[disabled]:cursor-default [&:not([data-disabled])]:cursor-pointer"
+          checked={props.checked ?? false}
+          disabled={props.checked === undefined}
+          onChange={(on) => void run(() => props.onChange(on))}
+        >
+          <span class="grid min-w-0 gap-0.5">
+            <ToggleLabel>{props.label}</ToggleLabel>
+            <ToggleDescription>{props.detail}</ToggleDescription>
+          </span>
+          <ToggleControl class="mt-0.5">
+            <ToggleThumb />
+          </ToggleControl>
+        </Toggle>
+      </div>
+      <StatusNotice status={status()} />
+    </>
+  )
+}
+
 // A row is made again when its repository is replaced by a fresh answer, so
 // what was checked on sight is remembered outside it and checked once.
 const checkedOnSight = new Set<number>()
@@ -240,20 +192,10 @@ function RepositoryRow(props: {
   onRemove: () => void
 }) {
   const session = adminSession()
-  const [busy, setBusy] = createSignal(false)
-  const [error, setError] = createSignal("")
+  const { busy, status, run } = createTask()
 
-  const refresh = async () => {
-    setBusy(true)
-    setError("")
-    try {
-      props.onRefreshed(await call(refreshRepository(session, props.repository.id)))
-    } catch (failure) {
-      setError(message(failure))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const refresh = () =>
+    run(async () => props.onRefreshed(await call(refreshRepository(session, props.repository.id))))
 
   // A repository that was never read, such as the one a new server starts
   // with on servers before 0.6.1, would say "0 extensions" until someone
@@ -297,25 +239,21 @@ function RepositoryRow(props: {
           </span>
         </div>
         <div class="flex gap-2">
-          <Button variant="outline" size="sm" disabled={busy()} onClick={() => void refresh()}>
-            <Show when={busy()}>
-              <Spinner />
-            </Show>
+          <BusyButton variant="outline" size="sm" onClick={() => void refresh()} busy={busy()}>
             Check now<span class="sr-only">, {props.repository.name ?? host()}</span>
-          </Button>
+          </BusyButton>
           <Button variant="ghost" size="sm" class="text-destructive" onClick={props.onRemove}>
             Remove<span class="sr-only"> {props.repository.name ?? host()}</span>
           </Button>
         </div>
       </div>
-      <Show when={error() || props.repository.fetchError}>
-        <Alert variant="destructive">
-          <AlertCircle />
-          <p>
-            {error() ||
-              `The last check failed, so Chek keeps the extensions it found before: ${props.repository.fetchError}`}
-          </p>
-        </Alert>
+      <Show when={status() || props.repository.fetchError}>
+        <Failure
+          error={
+            status()?.text ||
+            `The last check failed, so Chek keeps the extensions it found before: ${props.repository.fetchError}`
+          }
+        />
       </Show>
     </li>
   )
@@ -324,8 +262,7 @@ function RepositoryRow(props: {
 function AddRepository(props: { onAdded: (added: Repository) => void }) {
   const session = adminSession()
   const [kind, setKind] = createSignal<CredentialKind>("none")
-  const [status, setStatus] = createSignal<{ text: string; ok: boolean }>()
-  const [busy, setBusy] = createSignal(false)
+  const { busy, status, setStatus, run } = createTask()
 
   const credentials = (form: FormData): Credentials | undefined => {
     const field = (key: string) => String(form.get(key) ?? "").trim()
@@ -341,16 +278,19 @@ function AddRepository(props: { onAdded: (added: Repository) => void }) {
     }
   }
 
-  const submit = async (event: SubmitEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const element = event.currentTarget as HTMLFormElement
     const form = new FormData(element)
-    setBusy(true)
-    setStatus(undefined)
-    try {
+    void run(async () => {
       const added = await call(
         addRepository(session, String(form.get("url")).trim(), credentials(form)),
-      )
+      ).catch((failure) => {
+        // A private repository says what it needs, so the form asks for it.
+        const needed = failure instanceof ApiError && failure.code ? asked[failure.code] : undefined
+        if (needed && kind() === "none") setKind(needed)
+        throw failure
+      })
       props.onAdded(added)
       element.reset()
       setKind("none")
@@ -358,14 +298,7 @@ function AddRepository(props: { onAdded: (added: Repository) => void }) {
         text: `Added ${added.name ?? "the repository"}, with ${count(added.extensionCount, "extension", "extensions")}.`,
         ok: true,
       })
-    } catch (failure) {
-      // A private repository says what it needs, so the form asks for it.
-      const needed = failure instanceof ApiError && failure.code ? asked[failure.code] : undefined
-      if (needed && kind() === "none") setKind(needed)
-      setStatus({ text: message(failure), ok: false })
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -439,24 +372,14 @@ function AddRepository(props: { onAdded: (added: Repository) => void }) {
             Sent only to the repository's own address, and never shown again.
           </p>
         </Show>
-        <Show when={status()}>
-          {(shown) => (
-            <Alert variant={shown().ok ? "success" : "destructive"} role="status">
-              {shown().ok ? <CheckCircle /> : <AlertCircle />}
-              <p>{shown().text}</p>
-            </Alert>
-          )}
-        </Show>
-        <Button
+        <StatusNotice status={status()} role="status" />
+        <BusyButton
           type="submit"
           class="mt-2 w-full sm:w-auto sm:justify-self-start sm:px-8"
-          disabled={busy()}
+          busy={busy()}
         >
-          <Show when={busy()}>
-            <Spinner />
-          </Show>
           Add repository
-        </Button>
+        </BusyButton>
       </form>
     </Section>
   )
@@ -468,48 +391,24 @@ function RemoveRepository(props: {
   onCancel: () => void
 }) {
   const session = adminSession()
-  const [busy, setBusy] = createSignal(false)
-  const [error, setError] = createSignal("")
+  const { busy, status, run } = createTask()
 
-  const remove = async () => {
-    setBusy(true)
-    setError("")
-    try {
+  const remove = () =>
+    run(async () => {
       await call(deleteRepository(session, props.repository.id))
       props.onRemoved()
-    } catch (failure) {
-      setError(message(failure))
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
 
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>Remove {props.repository.name ?? "this repository"}?</DialogTitle>
-        <DialogDescription>
-          Everyone's extensions from it are uninstalled, and libraries that follow series through
-          them stop syncing until they're installed again.
-        </DialogDescription>
-      </DialogHeader>
-      <Show when={error()}>
-        <Alert variant="destructive">
-          <AlertCircle />
-          <p>{error()}</p>
-        </Alert>
-      </Show>
-      <DialogFooter>
-        <Button variant="outline" onClick={props.onCancel}>
-          Cancel
-        </Button>
-        <Button variant="destructive" disabled={busy()} onClick={() => void remove()}>
-          <Show when={busy()}>
-            <Spinner />
-          </Show>
-          Remove repository
-        </Button>
-      </DialogFooter>
-    </>
+    <ConfirmRemoval
+      title={`Remove ${props.repository.name ?? "this repository"}?`}
+      detail="Everyone's extensions from it are uninstalled, and libraries that follow series through them stop syncing until they're installed again."
+      action="Remove repository"
+      busy={busy()}
+      disabled={busy()}
+      status={status()}
+      onConfirm={() => void remove()}
+      onCancel={props.onCancel}
+    />
   )
 }

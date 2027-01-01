@@ -73,3 +73,25 @@ test("says no scan left any file out, for the libraries it has", async () => {
   expect(await known.json()).toEqual({ items: [] })
   expect((await ask(2)).status).toBe(404)
 })
+
+test("finds what's either side of a book by its id, as the server does", async () => {
+  const books = {
+    ...backend,
+    catalog: {
+      seriesPublications: { 1: [7, 5, 9] },
+      publications: { 5: { id: 5 }, 7: { id: 7 }, 9: { id: 9 } },
+    } as unknown as Catalog,
+  }
+  const ids = async (query: string) => {
+    const response = await answer(
+      new Request(`https://demo.test/api/v1/series/1/publications${query}`),
+      books,
+    )
+    const page = (await response.json()) as { items: { id: number }[]; nextCursor?: string }
+    return [page.items.map((item) => item.id), page.nextCursor]
+  }
+  expect(await ids("?limit=2")).toEqual([[7, 5], "5"])
+  expect(await ids("?limit=2&cursor=5")).toEqual([[9], undefined])
+  expect(await ids("?limit=1&cursor=5&order=desc")).toEqual([[7], undefined])
+  expect(await ids("?limit=1&cursor=7&order=desc")).toEqual([[], undefined])
+})

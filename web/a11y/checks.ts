@@ -3,10 +3,22 @@
 // build with `bun run test:a11y`. What needs a person and a screen reader is
 // on the checklist instead.
 
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { afterAll, beforeAll, test as bunTest, expect } from "bun:test"
 import type { Browser, Page, Route } from "playwright-core"
 import { type Options, launch, open } from "./browser.ts"
 import { reading } from "./server.ts"
+
+// CI splits the checks over several machines: SHARD=2/3 runs every third one,
+// from the second. Together the shards run each check exactly once.
+const [shard, shards] = (process.env.SHARD ?? "1/1").split("/").map(Number) as [number, number]
+if (!(Number.isInteger(shard) && Number.isInteger(shards) && shard >= 1 && shard <= shards))
+  throw new Error(`SHARD must be like 2/3, not ${process.env.SHARD}`)
+let listed = 0
+const test = {
+  concurrent(name: string, check: () => Promise<void>) {
+    if (listed++ % shards === shard - 1) bunTest.concurrent(name, check)
+  },
+}
 
 const site = "/sites/chek.test/page.chek.peppercarrot"
 const chapter =
@@ -14,6 +26,7 @@ const chapter =
 
 const screens: Record<string, string> = {
   "/": "home",
+  "/following": "following",
   "/shared": "shared libraries",
   "/shared/chek.test/libraries/1": "library",
   "/shared/chek.test/series/1": "series",
@@ -37,6 +50,7 @@ const screens: Record<string, string> = {
   "/admin/libraries": "admin libraries",
   "/admin/libraries/new": "admin new library",
   "/admin/libraries/2": "admin library",
+  "/admin/libraries/3": "admin Komga library",
   "/admin/users": "admin people",
   "/admin/users/new": "admin new person",
   "/admin/users/2": "admin person",
@@ -145,6 +159,12 @@ const overlays: [name: string, path: string, press: (page: Page) => Promise<void
     (page) => page.getByRole("button", { name: /couldn't be read/ }).press("Enter"),
   ],
   [
+    "what to mark a series as",
+    "/shared/chek.test/series/1",
+    (page) =>
+      page.getByRole("button", { name: "More for Night Ferry", exact: true }).press("Enter"),
+  ],
+  [
     "remove repository",
     "/admin/extensions",
     (page) => page.getByRole("button", { name: /^Remove/ }).press("Enter"),
@@ -155,10 +175,14 @@ for (const [name, path, press] of overlays) {
     test.concurrent(`open and close by keyboard: ${name}${dark ? ", dark" : ""}`, () =>
       on(path, { dark }, async (page) => {
         await press(page)
-        const panel = page.locator("[role=dialog], [role=alertdialog]").last()
+        const panel = page.locator("[role=dialog], [role=alertdialog], [role=menu]").last()
         await panel.waitFor()
         await page.waitForTimeout(300)
-        expect(await violations(page)).toEqual([])
+        // A menu sits outside the landmarks, as a dialog does, which axe only
+        // allows a dialog. Its button, which opens it, is in one.
+        const menu = (await panel.getAttribute("role")) === "menu"
+        const found = await violations(page)
+        expect(found.filter((one) => !(menu && one.startsWith("region: body >")))).toEqual([])
         expect(await panel.evaluate((node) => node.contains(document.activeElement))).toBe(true)
         await page.keyboard.press("Escape")
         await panel.waitFor({ state: "detached" })
@@ -452,13 +476,67 @@ for (const [path, name] of Object.entries(screens)) {
         const fail = (route: Route) => route.fulfill({ status: 500, json: {} })
         await page.route(url, fail)
         await page.reload({ waitUntil: "networkidle" })
-        // What the router puts in place of a screen that threw.
-        if (await page.getByText("Show Error").count()) broken.push(url)
+        // What's put in place of a screen that threw.
+        if (await page.getByRole("heading", { name: "Couldn't open this" }).count())
+          broken.push(url)
         await page.unroute(url, fail)
       }
       expect(broken).toEqual([])
     }))
 }
+
+test.concurrent("a reader whose code can't be fetched says so, and opens once it can be", () =>
+  on("/shared/chek.test/books/1", {}, async (page) => {
+    await page.route(/assets\/Reader-.*\.js/, (route) => route.abort())
+    // Kept across the reload that the router tries first.
+    await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { value: false }))
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: /^(Read|Continue)/ })
+      .first()
+      .click()
+    await page.getByText("You're offline.").waitFor()
+    expect(await violations(page)).toEqual([])
+    await page.unroute(/assets\/Reader-.*\.js/)
+    await page.evaluate(() => dispatchEvent(new Event("online")))
+    await page.getByRole("slider", { name: "Page" }).waitFor()
+  }))
+
+for (const path of ["/", "/shared", "/sites", "/search?q=night"]) {
+  test.concurrent(`a sign-in that ended is said, with the way back in: ${path}`, () =>
+    on(path, {}, async (page) => {
+      await page.route("https://chek.test/api/**", (route) =>
+        route.request().method() === "OPTIONS"
+          ? route.fallback()
+          : route.fulfill({
+              status: 401,
+              headers: { "access-control-allow-origin": "*" },
+              json: {},
+            }),
+      )
+      await page.reload()
+      await page.getByText("You were signed out of chek.test.").waitFor()
+      await page.getByRole("link", { name: "Sign in again" }).click()
+      await page.getByLabel(/Password/).waitFor()
+    }))
+}
+
+test.concurrent("an admin whose sign-in ended is asked for it again, for the same server", () =>
+  on("/admin/libraries", {}, async (page) => {
+    await page.route(/api\/v1\/libraries/, (route) =>
+      route.request().method() === "OPTIONS"
+        ? route.fallback()
+        : route.fulfill({
+            status: 401,
+            headers: { "access-control-allow-origin": "*" },
+            json: {},
+          }),
+    )
+    await page.reload()
+    await page.getByText("You were signed out.").waitFor()
+    await page.getByLabel(/Password/).waitFor()
+    expect(await violations(page)).toEqual([])
+  }))
 
 test.concurrent("a screen named like the last one is announced at once", () =>
   on("/shared/chek.test/series/2", {}, async (page) => {

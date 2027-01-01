@@ -37,7 +37,7 @@ type Site = {
   chapters: Record<
     string,
     {
-      items: { id: string }[]
+      items: { id: string; releases?: { id: string }[] }[]
       chapterCount: number | null
       preferredGroup: string | null
     }
@@ -240,13 +240,20 @@ export async function answer(request: Request, backend: Backend): Promise<Respon
       return series ? json(series) : missing()
     }
     if (parts[0] === "series" && parts[2] === "publications") {
-      const ids = catalog.seriesPublications[parts[1]!]
-      return ids
-        ? paged(
-            ids.map((id) => publications[id]),
-            url,
-          )
-        : missing()
+      const listed = catalog.seriesPublications[parts[1]!]
+      if (!listed) return missing()
+      const ids = url.searchParams.get("order") === "desc" ? [...listed].reverse() : listed
+      // The last publication of a page is the cursor for the next, so any
+      // of them finds what's beside it.
+      const cursor = url.searchParams.get("cursor")
+      const at = ids.findIndex((id) => String(id) === cursor)
+      const limit = Number(url.searchParams.get("limit") ?? 50) || 50
+      const items = cursor !== null && at < 0 ? [] : ids.slice(at + 1, at + 1 + limit)
+      const last = items[items.length - 1]
+      return json({
+        items: items.map((id) => publications[id]),
+        ...(last !== undefined && last !== ids[ids.length - 1] ? { nextCursor: String(last) } : {}),
+      })
     }
     if (parts[0] === "publications") {
       const id = parts[1]!
@@ -292,6 +299,32 @@ export async function answer(request: Request, backend: Backend): Promise<Respon
     }
     backend.positions.save(id, saved)
     return json(saved)
+  }
+
+  // Marking a book, or a whole series, as finished or unread.
+  const finishing = method === "PUT" && parts[2] === "finished"
+  if (finishing || (method === "DELETE" && parts[2] === "progress")) {
+    const id = parts[1]!
+    const book = parts[0] === "publications"
+    const ids = book ? publications[id] && [id] : catalog.seriesPublications[id]?.map(String)
+    if (!ids) return missing()
+    for (const one of ids) {
+      const { revision, locator } = progressOf(backend, one)
+      const finished = (locator?.locations?.totalProgression ?? 0) >= 1
+      if (finishing ? finished : !locator) continue
+      backend.positions.save(one, {
+        revision: revision + 1,
+        locator: finishing
+          ? {
+              ...(locator ?? { href: "end", type: "text/plain" }),
+              locations: { ...locator?.locations, totalProgression: 1 },
+            }
+          : null,
+        device: "Chek on the web",
+        updatedAt: new Date().toISOString(),
+      })
+    }
+    return book ? json(progressOf(backend, id)) : new Response(null, { status: 204 })
   }
 
   if (parts[0] === "me" && parts[1] === "extensions" && parts[2]) {
@@ -353,7 +386,10 @@ async function site(
       if (params.get("order") === "desc") items = [...items].reverse()
       const after = params.get("after")
       if (after) {
-        const at = items.findIndex((item) => item.id === after)
+        const at = items.findIndex(
+          (item) =>
+            item.id === after || item.releases?.some((release) => release.id === after) === true,
+        )
         // As the server does, rather than starting the list over.
         if (at < 0) return error(404, "not_found", "the source has no such chapter")
         items = items.slice(at + 1)

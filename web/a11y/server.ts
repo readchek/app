@@ -239,6 +239,15 @@ const adminLibraries = [
     scan: { status: "failed", error: "The folder /books isn't there.", finishedAt: now },
     createdAt: now,
   },
+  {
+    id: 3,
+    name: "Harbor Komga",
+    kind: "source",
+    path: null,
+    source: { type: "komga", url: "https://komga.example", libraryIds: [], progressUserId: 1 },
+    scan: idle,
+    createdAt: now,
+  },
 ]
 
 const reader = { ...user, id: 2, name: "Sam", role: "reader", libraryIds: [1] }
@@ -248,6 +257,7 @@ const extra: Record<string, unknown> = {
   "/libraries": { items: adminLibraries },
   "/libraries/1": adminLibraries[0],
   "/libraries/2": adminLibraries[1],
+  "/libraries/3": adminLibraries[2],
   "/libraries/1/scan/failures": {
     items: [
       { path: "Saga/Saga 003.cbz", reason: "the archive is damaged or cut short" },

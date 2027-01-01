@@ -20,9 +20,19 @@ const types: Record<string, string> = {
 }
 
 /** A browser that's already on the machine: CI's Chrome, or the one CHROME_PATH names. */
-export function launch(): Promise<Browser> {
+export async function launch(): Promise<Browser> {
   const executablePath = process.env.CHROME_PATH
-  return chromium.launch(executablePath ? { executablePath } : { channel: "chrome" })
+  const which = executablePath ? { executablePath } : { channel: "chrome" }
+  try {
+    return await chromium.launch({ ...which, timeout: 10_000 })
+  } catch (error) {
+    // Chrome sometimes hangs as it starts on a new CI machine. Starting it
+    // again hides nothing about the app, since no check has run yet.
+    console.log(
+      `::warning::The browser didn't start, so it's started again: ${String(error).split("\n")[0]}`,
+    )
+    return chromium.launch({ ...which, timeout: 15_000 })
+  }
 }
 
 export type Options = {

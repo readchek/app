@@ -1,11 +1,14 @@
 import { For, type JSX, Match, Show, Switch, createSignal } from "solid-js"
+import { NameAndPassword } from "../components/SignInFields.tsx"
+import { BusyButton } from "../components/BusyButton.tsx"
+import { Failure, StatusNotice } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
 import { Link, Outlet, useNavigate, useSearch } from "@tanstack/solid-router"
 import { ApiError, type Session, bundled, serverAddress, signIn } from "../api.ts"
 import { addAccount } from "../app/accounts.ts"
-import { forget, remember, session } from "../session.ts"
+import { endedOn, forget, remember, session } from "../session.ts"
 import { Wordmark } from "../components/Wordmark.tsx"
-import { AlertCircle, Lock, Spinner } from "../components/icons.tsx"
+import { Lock, Spinner } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
 import { Badge } from "../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
@@ -18,8 +21,9 @@ import {
 import { SkipLink, mainId } from "../app/ScreenFocus.tsx"
 import { useTitle } from "../app/title.ts"
 import { cn } from "../lib/cn.ts"
+import { message } from "../lib/message.ts"
+import { createTask } from "../lib/task.ts"
 import { type ServerInfo, serverInfo, setUp } from "./api.ts"
-import { message } from "./util.ts"
 
 const sections = [
   { to: "/admin/libraries", label: "Libraries" },
@@ -173,7 +177,7 @@ export function AdminShell() {
 function Welcome() {
   const search = useSearch({ strict: false }) as () => { server?: string }
   const here = bundled ? location.origin : undefined
-  const [server, setServer] = createSignal<string | undefined>(here)
+  const [server, setServer] = createSignal<string | undefined>(here ?? endedOn())
   const [info, { refetch }] = createResource(server, serverInfo)
   const [error, setError] = createSignal("")
 
@@ -238,10 +242,7 @@ function Welcome() {
             />
           </TextField>
           <Show when={error() || (server() && info.error)}>
-            <Alert variant="destructive">
-              <AlertCircle />
-              <p>{error() || failure()}</p>
-            </Alert>
+            <Failure error={error() || failure()} />
           </Show>
           <Button type="submit" class="mt-2 w-full sm:w-auto sm:justify-self-start sm:px-8">
             Continue
@@ -258,24 +259,17 @@ function Welcome() {
 }
 
 function SignIn(props: { server: string; info: ServerInfo; onChange?: () => void }) {
-  const [error, setError] = createSignal("")
-  const [busy, setBusy] = createSignal(false)
+  const { busy, status, run } = createTask()
 
-  const submit = async (event: SubmitEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget as HTMLFormElement)
-    setBusy(true)
-    setError("")
-    try {
+    void run(async () => {
       remember(
         await signIn(props.server, String(form.get("name")).trim(), String(form.get("password"))),
       )
       rememberServer(props.server)
-    } catch (failure) {
-      setError(message(failure))
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -295,30 +289,18 @@ function SignIn(props: { server: string; info: ServerInfo; onChange?: () => void
         </Show>
       </p>
       <form class="grid gap-4" onSubmit={submit}>
-        <TextField name="name" required>
-          <TextFieldLabel>Name</TextFieldLabel>
-          <TextFieldInput autocomplete="username" autocapitalize="off" />
-        </TextField>
-        <TextField name="password" required>
-          <TextFieldLabel>Password</TextFieldLabel>
-          <TextFieldInput type="password" autocomplete="current-password" />
-        </TextField>
-        <Show when={error()}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{error()}</p>
-          </Alert>
+        <Show when={endedOn() === props.server && !status()}>
+          <Failure error="You were signed out. Sign in again to carry on." />
         </Show>
-        <Button
+        <NameAndPassword />
+        <StatusNotice status={status()} />
+        <BusyButton
           type="submit"
           class="mt-2 w-full sm:w-auto sm:justify-self-start sm:px-8"
-          disabled={busy()}
+          busy={busy()}
         >
-          <Show when={busy()}>
-            <Spinner />
-          </Show>
           Sign in
-        </Button>
+        </BusyButton>
         <p class="text-sm text-muted-foreground">
           If you sign in to Chek with another service, set a password in the Chek app first.
         </p>
@@ -330,43 +312,32 @@ function SignIn(props: { server: string; info: ServerInfo; onChange?: () => void
 /** The first step of setting up a server: claiming it as its first admin. */
 function SetUp(props: { server: string }) {
   const navigate = useNavigate()
-  const [error, setError] = createSignal("")
-  const [busy, setBusy] = createSignal(false)
+  const { busy, status, setStatus, run } = createTask()
+  // The link a new server logs brings its token along.
+  const token = new URLSearchParams(location.hash.slice(1)).get("setup") ?? ""
 
-  const submit = async (event: SubmitEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget as HTMLFormElement)
+    const name = String(form.get("name")).trim()
     const password = String(form.get("password"))
     if (password !== String(form.get("confirm"))) {
-      setError("The passwords don't match.")
+      setStatus({ text: "The passwords don't match.", ok: false })
       return
     }
-    setBusy(true)
-    setError("")
-    try {
-      const created = await setUp(
-        props.server,
-        String(form.get("token")).trim(),
-        String(form.get("name")).trim(),
-        password,
-      )
-      remember(created)
+    void run(async () => {
+      remember(await setUp(props.server, String(form.get("token")).trim(), name, password))
       rememberServer(props.server)
       // Whoever sets a server up reads on it next, so the reading app is
       // signed in too, with a session of its own: signing out of the admin
       // panel then leaves the reading app as it was. If this fails, the
-      const name = String(form.get("name")).trim()
       // reading app only asks for the name and password, so setup doesn't
       // wait on it for long.
       const reading = signIn(props.server, name, password).then(addAccount)
       await Promise.race([reading, new Promise((done) => setTimeout(done, 5000))]).catch(() => {})
       reading.catch(() => {})
       void navigate({ to: "/admin/libraries/new", search: { welcome: true } })
-    } catch (failure) {
-      setError(message(failure))
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -377,7 +348,7 @@ function SetUp(props: { server: string }) {
         lead={<>Claim {new URL(props.server).host} by making its first admin account.</>}
       />
       <form class="grid gap-4" onSubmit={submit}>
-        <TextField name="token" required>
+        <TextField name="token" defaultValue={token} required>
           <TextFieldLabel>Setup token</TextFieldLabel>
           <TextFieldInput
             autocomplete="off"
@@ -405,22 +376,14 @@ function SetUp(props: { server: string }) {
           <TextFieldLabel>Password again</TextFieldLabel>
           <TextFieldInput type="password" autocomplete="new-password" />
         </TextField>
-        <Show when={error()}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{error()}</p>
-          </Alert>
-        </Show>
-        <Button
+        <StatusNotice status={status()} />
+        <BusyButton
           type="submit"
           class="mt-2 w-full sm:w-auto sm:justify-self-start sm:px-8"
-          disabled={busy()}
+          busy={busy()}
         >
-          <Show when={busy()}>
-            <Spinner />
-          </Show>
           Create admin account
-        </Button>
+        </BusyButton>
       </form>
       <Alert role="note" class="mt-8 border-t pt-6">
         <Lock />

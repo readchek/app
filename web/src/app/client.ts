@@ -4,6 +4,7 @@
 
 import { ApiError, request } from "../api.ts"
 import { type Account, expire } from "./accounts.ts"
+import { notePlace } from "./known.ts"
 
 export type Format =
   | "epub"
@@ -28,6 +29,8 @@ export type PublicationSummary = {
   pageCount: number | null
   available: boolean
   hasCover: boolean
+  /** Your place in it, on a series' list. Servers that don't say leave it out. */
+  progress?: Progress | null
 }
 
 /** A Readium Locator, as the server stores it. */
@@ -107,12 +110,18 @@ export function libraries(account: Account, signal?: AbortSignal): Promise<Page<
   return get(account, "/api/v1/libraries", signal)
 }
 
-export function continueReading(
+export async function continueReading(
   account: Account,
   options: { cursor?: string; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<Page<Continued>> {
-  return get(account, `/api/v1/me/continue-reading${query(options)}`, signal)
+  const page = await get<Page<Continued>>(
+    account,
+    `/api/v1/me/continue-reading${query(options)}`,
+    signal,
+  )
+  for (const item of page.items) notePlace(account, item.publication.id, item.progress)
+  return page
 }
 
 export function recentlyAdded(
@@ -148,17 +157,30 @@ export function pagePath(publicationId: number, index: number): string {
   return `/api/v1/publications/${publicationId}/pages/${index}`
 }
 
-export function seriesPublications(
+/** A series' publications in reading order. A publication's id is the cursor for what's past it. */
+export async function seriesPublications(
   account: Account,
   seriesId: number,
-  options: { cursor?: string; limit?: number } = {},
+  options: { cursor?: string; limit?: number; order?: "asc" | "desc" } = {},
   signal?: AbortSignal,
 ): Promise<Page<PublicationSummary>> {
-  return get(account, `/api/v1/series/${seriesId}/publications${query(options)}`, signal)
+  const page = await get<Page<PublicationSummary>>(
+    account,
+    `/api/v1/series/${seriesId}/publications${query(options)}`,
+    signal,
+  )
+  for (const item of page.items) if (item.progress) notePlace(account, item.id, item.progress)
+  return page
 }
 
-export function progress(account: Account, id: number, signal?: AbortSignal): Promise<Progress> {
-  return get(account, `/api/v1/publications/${id}/progress`, signal)
+export async function progress(
+  account: Account,
+  id: number,
+  signal?: AbortSignal,
+): Promise<Progress> {
+  const place = await get<Progress>(account, `/api/v1/publications/${id}/progress`, signal)
+  notePlace(account, id, place)
+  return place
 }
 
 /** Another device saved a position since this one last read it. */
@@ -177,11 +199,13 @@ export async function saveProgress(
   options: { keepalive?: boolean } = {},
 ): Promise<Progress> {
   try {
-    return await call<Progress>(account, `/api/v1/publications/${id}/progress`, {
+    const place = await call<Progress>(account, `/api/v1/publications/${id}/progress`, {
       method: "PUT",
       body: { expectedRevision, locator },
       keepalive: options.keepalive,
     })
+    notePlace(account, id, place)
+    return place
   } catch (error) {
     if (error instanceof ApiError && error.code === "progress_conflict" && error.body) {
       throw new ProgressConflict((error.body as { current: Progress }).current)
@@ -217,4 +241,24 @@ export function search(
   signal?: AbortSignal,
 ): Promise<Page<PublicationSummary>> {
   return get(account, `/api/v1/search${query(options)}`, signal)
+}
+
+/** Marks a publication as finished where it was left. Servers up to 0.7.0 can't. */
+export async function finishPublication(account: Account, id: number): Promise<void> {
+  const path = `/api/v1/publications/${id}/finished`
+  notePlace(account, id, await call<Progress>(account, path, { method: "PUT" }))
+}
+
+/** Clears the place in a publication, as if it was never opened. Servers up to 0.7.0 can't. */
+export async function forgetProgress(account: Account, id: number): Promise<void> {
+  const path = `/api/v1/publications/${id}/progress`
+  notePlace(account, id, await call<Progress>(account, path, { method: "DELETE" }))
+}
+
+export function finishSeries(account: Account, id: number): Promise<void> {
+  return call(account, `/api/v1/series/${id}/finished`, { method: "PUT" })
+}
+
+export function forgetSeriesProgress(account: Account, id: number): Promise<void> {
+  return call(account, `/api/v1/series/${id}/progress`, { method: "DELETE" })
 }

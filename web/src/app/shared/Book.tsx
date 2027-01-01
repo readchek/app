@@ -1,15 +1,21 @@
-import { For, Match, Show, Switch, createMemo } from "solid-js"
+import { For, Match, Show, Switch } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
+import { createTask } from "../../lib/task.ts"
 import { Link, useParams } from "@tanstack/solid-router"
+import { Failure, StatusNotice } from "../../components/Notice.tsx"
+import { Spinner } from "../../components/icons.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
-import { accountByKey, accountKey } from "../accounts.ts"
+import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen } from "../AppShell.tsx"
-import { coverPath, progress, publication } from "../client.ts"
+import { type PublicationDetail, coverPath, progress, publication } from "../client.ts"
 import { Cover } from "../Cover.tsx"
+import { saveFile } from "../files.ts"
+import { SignedOut } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "../titles.ts"
-import { accountProblem } from "./data.ts"
-import { Failure } from "./Library.tsx"
+import { createRouteAccount } from "./data.ts"
+import { MarkMenu } from "./MarkMenu.tsx"
+import { type Mark, isFinished, markBook } from "./marks.ts"
 import { Detail, DetailPlaceholder, bookDetail } from "./Series.tsx"
 
 const roles: Record<string, string> = {
@@ -28,17 +34,31 @@ const roles: Record<string, string> = {
 /** About a book: its cover, who made it, its description and details, and the button to read it. */
 export function Book() {
   const params = useParams({ from: "/app/shared/$server/books/$publicationId" })
-  const account = createMemo(() => {
-    const found = accountByKey(params().server)
-    return found && !found.expired ? found : undefined
-  })
-  const [book] = createResource(
+  const account = createRouteAccount(() => params().server)
+  const [book, { refetch }] = createResource(
     () => account() && { account: account()!, id: Number(params().publicationId) },
     async ({ account, id }) => {
       const [detail, saved] = await Promise.all([publication(account, id), progress(account, id)])
       return { detail, saved }
     },
   )
+
+  const marking = createTask()
+  const mark = (as: Mark) =>
+    marking.run(async () => {
+      await markBook(account()!, Number(params().publicationId), as)
+      await refetch()
+    })
+
+  const saving = createTask()
+  // A comic whose pages come from a site or another server has no file, and
+  // the demo has only what its books need to open.
+  const canSave = (detail: PublicationDetail) =>
+    detail.available && detail.format !== "remote" && !account()?.user.demo
+  const save = (detail: PublicationDetail) =>
+    saving.run(() =>
+      saveFile(account()!, `/api/v1/publications/${detail.id}/file`, downloadName(detail)),
+    )
 
   useTitle(() => {
     if (!account() || book.error) return "Book didn't open"
@@ -68,12 +88,12 @@ export function Book() {
     <Screen title="" back={<Breadcrumbs trail={trail()} />} detail>
       <Switch>
         <Match when={!account()}>
-          <Failure error={accountProblem(params().server)} />
+          <SignedOut server={params().server} />
         </Match>
         <Match when={book.error}>
-          <Failure error={book.error} />
+          <Failure error={book.error} retry={() => void refetch()} />
         </Match>
-        <Match when={book()}>
+        <Match when={book.latest}>
           {(loaded) => {
             const detail = () => loaded().detail
             const authors = () =>
@@ -113,18 +133,44 @@ export function Book() {
                   </>
                 }
                 actions={
-                  <Link
-                    to="/read/$server/$publicationId"
-                    params={{
-                      server: accountKey(account()!),
-                      publicationId: String(detail().id),
-                    }}
-                    class={buttonVariants({ class: "w-full sm:w-auto sm:px-8" })}
-                  >
-                    {status() && status() !== "Finished" ? `Continue · ${status()}` : "Read"}
-                  </Link>
+                  <div class="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+                    <Link
+                      to="/read/$server/$publicationId"
+                      params={{
+                        server: accountKey(account()!),
+                        publicationId: String(detail().id),
+                      }}
+                      class={buttonVariants({ class: "w-full sm:w-auto sm:px-8" })}
+                    >
+                      {status() && status() !== "Finished" ? `Continue · ${status()}` : "Read"}
+                    </Link>
+                    <MarkMenu
+                      title={publicationTitle(detail())}
+                      canFinish={!isFinished(loaded().saved)}
+                      canUnread={Boolean(loaded().saved.locator)}
+                      disabled={marking.busy() || saving.busy()}
+                      onMark={(as) => void mark(as)}
+                      onDownload={canSave(detail()) ? () => void save(detail()) : undefined}
+                    />
+                  </div>
                 }
               >
+                <Show when={marking.status()}>
+                  <div class="mb-4">
+                    <StatusNotice status={marking.status()} />
+                  </div>
+                </Show>
+                <Show when={saving.busy()}>
+                  <p role="status" class="mb-4 flex items-center gap-2.5 text-[15px]">
+                    <Spinner class="size-[18px] text-link" />
+                    Downloading…
+                  </p>
+                </Show>
+                <Show when={saving.status()}>
+                  <div class="mb-4">
+                    <StatusNotice status={saving.status()} />
+                  </div>
+                </Show>
                 <Show when={detail().description}>
                   {(description) => (
                     <div class="mb-10 grid gap-3 text-[17px] leading-relaxed lg:text-[15px]">
@@ -151,6 +197,16 @@ export function Book() {
       </Switch>
     </Screen>
   )
+}
+
+/** What a book's file is called once it's saved: its title, or its series and number, with what it is. */
+function downloadName(detail: PublicationDetail): string {
+  const title = publicationTitle(detail)
+  const series = seriesTitle(detail)
+  const name = series && !title.includes(series) ? `${series} - ${title}` : title
+  // What Windows, the strictest, doesn't allow in a name.
+  const safe = name.replace(/[<>:"/\\|?*\p{Cc}]+/gu, " ").trim()
+  return `${safe.slice(0, 150) || detail.id}.${detail.format === "markdown" ? "md" : detail.format}`
 }
 
 /** Everyone credited other than the authors, one row per role, in the order the file first names each. */

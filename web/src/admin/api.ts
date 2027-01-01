@@ -1,7 +1,7 @@
 // The parts of the Chek server API the admin panel uses, beside the sign-in
 // calls in ../api.ts. Shapes follow the server's openapi.yaml.
 
-import { ApiError, type Role, type Session, type User, request } from "../api.ts"
+import { ApiError, type Role, type Session, type User, request, sentence } from "../api.ts"
 
 export type ServerInfo = { version: string; setupRequired: boolean }
 
@@ -67,19 +67,21 @@ export type Settings = {
   extensionComments?: boolean
 }
 
+/** A Komga server and its account: an API key, or a name and password. */
+export type KomgaSource = {
+  url: string
+  apiKey?: string
+  username?: string
+  password?: string
+  writeProgress: boolean
+}
+
+export type KavitaSource = { url: string; apiKey: string; writeProgress: boolean }
+
 export type NewLibrary =
   | { name: string; path: string }
-  | {
-      name: string
-      komga: {
-        url: string
-        apiKey?: string
-        username?: string
-        password?: string
-        writeProgress: boolean
-      }
-    }
-  | { name: string; kavita: { url: string; apiKey: string; writeProgress: boolean } }
+  | { name: string; komga: KomgaSource }
+  | { name: string; kavita: KavitaSource }
 
 const auth = (session: Session) => ({ token: session.token })
 
@@ -157,12 +159,74 @@ export function addLibrary(session: Session, library: NewLibrary): Promise<Libra
   })
 }
 
-export function renameLibrary(session: Session, id: number, name: string): Promise<Library> {
+/** Changes what's sent and leaves the rest. Servers up to 0.7.0 take only the name. */
+export function updateLibrary(
+  session: Session,
+  id: number,
+  changes: { name?: string; path?: string; komga?: KomgaSource; kavita?: KavitaSource },
+): Promise<Library> {
   return request<Library>(session.server, `/api/v1/libraries/${id}`, {
     ...auth(session),
     method: "PATCH",
-    body: { name },
+    body: changes,
   })
+}
+
+/** What became of an upload: read, already there, or waiting for a scan to end. */
+export type Uploaded = "added" | "there" | "queued"
+
+/**
+ * Sends a file to a folder library. `fetch` can't say how much of a body has
+ * gone, which a large comic needs, so this is the one call made without it.
+ */
+export function uploadFile(
+  session: Session,
+  id: number,
+  path: string,
+  file: File,
+  progress: (sent: number) => void,
+  signal: AbortSignal,
+): Promise<Uploaded> {
+  return new Promise((resolve, reject) => {
+    const sending = new XMLHttpRequest()
+    const at = path.split("/").map(encodeURIComponent).join("/")
+    sending.open("PUT", `${session.server}/api/v1/libraries/${id}/files/${at}`)
+    sending.setRequestHeader("Authorization", `Bearer ${session.token}`)
+    sending.setRequestHeader("Content-Type", "application/octet-stream")
+    sending.upload.onprogress = (event) => progress(event.loaded / (event.total || 1))
+    sending.onload = () => {
+      switch (sending.status) {
+        case 200:
+          return resolve("there")
+        case 201:
+          return resolve("added")
+        case 202:
+          return resolve("queued")
+      }
+      reject(uploadError(sending.status, sending.responseText))
+    }
+    sending.onerror = () => reject(new ApiError("The connection to your Chek server dropped.", 0))
+    sending.onabort = () => reject(new DOMException("Stopped", "AbortError"))
+    signal.addEventListener("abort", () => sending.abort())
+    sending.send(file)
+  })
+}
+
+/** An upload's refusal, which may come from a proxy in front of the server. */
+function uploadError(status: number, answer: string): ApiError {
+  let body: { code?: string; message?: string } = {}
+  try {
+    body = JSON.parse(answer) as typeof body
+  } catch {
+    // A proxy's page, or nothing.
+  }
+  if (body.message) return new ApiError(sentence(body.message), status, body.code, body)
+  return new ApiError(
+    status === 413
+      ? "The file is larger than a proxy in front of your Chek server lets through."
+      : `The server answered ${status}.`,
+    status,
+  )
 }
 
 export function deleteLibrary(session: Session, id: number): Promise<void> {
@@ -177,7 +241,7 @@ export function scanLibrary(session: Session, id: number): Promise<void> {
 }
 
 /** How many files a library's scans can ask for at a time. */
-export const SCAN_FAILURE_PAGE = 50
+const SCAN_FAILURE_PAGE = 50
 
 /**
  * One page of the files a library's last scan couldn't read. A server from

@@ -30,10 +30,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import page.chek.app.data.api.ChekError
 
-/** A screen that isn't built yet. */
-@Composable
-fun Placeholder(title: String) = EmptyState(title = title, message = null)
-
 /**
  * The quiet empty or error state every screen uses: an icon, a title, a
  * line of help and at most one action. Never a card.

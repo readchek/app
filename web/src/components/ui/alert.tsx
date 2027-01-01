@@ -1,4 +1,4 @@
-import type { Component, ComponentProps, ValidComponent } from "solid-js"
+import type { ValidComponent } from "solid-js"
 import { splitProps } from "solid-js"
 
 import * as AlertPrimitive from "@kobalte/core/alert"
@@ -39,14 +39,4 @@ const Alert = <T extends ValidComponent = "div">(props: PolymorphicProps<T, Aler
   )
 }
 
-const AlertTitle: Component<ComponentProps<"h5">> = (props) => {
-  const [local, others] = splitProps(props, ["class"])
-  return <h5 class={cn("font-semibold text-foreground", local.class)} {...others} />
-}
-
-const AlertDescription: Component<ComponentProps<"div">> = (props) => {
-  const [local, others] = splitProps(props, ["class"])
-  return <div class={cn("grid gap-1", local.class)} {...others} />
-}
-
-export { Alert, AlertTitle, AlertDescription }
+export { Alert }
