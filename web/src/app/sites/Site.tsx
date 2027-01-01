@@ -1,4 +1,4 @@
-import { Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
+import { Match, Show, Switch, createSignal, onCleanup } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useNavigate, useParams, useSearch } from "@tanstack/solid-router"
 import { Failure } from "../../components/Notice.tsx"
@@ -9,7 +9,7 @@ import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
-import { accountProblem, routeAccount } from "../shared/data.ts"
+import { accountProblem, createRouteAccount } from "../shared/data.ts"
 import { siteInfo, siteSeriesPage } from "./data.ts"
 import { SiteFailure } from "./SiteFailure.tsx"
 
@@ -18,13 +18,7 @@ export function Site() {
   const navigate = useNavigate()
   const params = useParams({ from: "/app/sites/$server/$extensionId" })
   const search = useSearch({ from: "/app/sites/$server/$extensionId" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createRouteAccount(() => params().server)
   const [info, { refetch }] = createResource(
     () => account() && { account: account()!, id: params().extensionId },
     ({ account, id }) => siteInfo(account, id),
