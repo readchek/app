@@ -124,7 +124,7 @@
   /* Where the keyboard is, drawn the same on everything. An outline, not a
      ring, since Windows' high contrast themes leave out shadows. */
   :focus-visible {
-    outline: 0px solid var(--ring);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
   /* Safari masks passwords with ● (U+25CF), which DM Sans doesn't have, and
