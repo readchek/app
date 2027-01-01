@@ -153,5 +153,30 @@ jobs:
       - run: bun run format:check
       - run: bun run test
       - run: bun run build
-      # Opens the build in the runner's own Chrome, against a made-up server.
+
+  # Opens the build in the runner's own Chrome, against a made-up server.
+  # These checks took two of the web job's two and a half minutes, so they're
+  # dealt out over three machines. Each builds the app itself, which takes
+  # seconds, rather than waiting for the job above to hand its build over.
+  web-browser:
+    name: Web app in a browser (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      # Every failure shows at once, not just the first machine's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: web/package.json
+      - uses: ./.github/actions/bun-install
+      - run: bun run build
       - run: bun run test:a11y
+        env:
+          SHARD: ${{ matrix.shard }}/3
