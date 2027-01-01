@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, untrack } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, untrack } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
 import { Failure } from "../components/Notice.tsx"
@@ -25,6 +25,8 @@ import {
   installedExtensions,
   searchSite,
 } from "./sites/api.ts"
+import { followCard } from "./sites/Following.tsx"
+import { checkFollows, follows } from "./sites/follows.ts"
 import { continuingSiteSeries } from "./sites/positions.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "./titles.ts"
 
@@ -59,6 +61,7 @@ export function Home() {
         )}
       </For>
       <ContinueReading accounts={signedIn()} />
+      <FollowingShelf accounts={signedIn()} />
       <For each={signedIn()}>
         {(account) => <RecentlyAdded account={account} showHost={accounts().length > 1} />}
       </For>
@@ -174,6 +177,31 @@ function ContinueReading(props: { accounts: Account[] }) {
         </Shelf>
       </Match>
     </Switch>
+  )
+}
+
+/** The site series you follow, those with new chapters first. Opening Reading Now looks for more. */
+function FollowingShelf(props: { accounts: Account[] }) {
+  createEffect(() => {
+    const accounts = props.accounts
+    untrack(() => void checkFollows(accounts))
+  })
+  const followed = createMemo(() => follows(props.accounts))
+  return (
+    <Show when={followed().length > 0}>
+      <Shelf
+        title="Following"
+        action={
+          <Link to="/following" class={buttonVariants({ variant: "link", size: "inline" })}>
+            See all<span class="sr-only"> you follow</span>
+          </Link>
+        }
+      >
+        <For each={followed().slice(0, shelfSize)}>
+          {(item) => <ShelfItem {...followCard(item)} />}
+        </For>
+      </Shelf>
+    </Show>
   )
 }
 

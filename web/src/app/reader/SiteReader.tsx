@@ -12,6 +12,7 @@ import {
   siteChapters,
   siteSeries,
 } from "../sites/api.ts"
+import { sawChapter, seriesRef } from "../sites/follows.ts"
 import { chapterPosition, savePosition } from "../sites/positions.ts"
 import { chapterTitle } from "../sites/titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
@@ -111,6 +112,7 @@ export function SiteReader() {
             content.file.fileName ?? `${chapterId}.${content.format}`,
           )
         : undefined
+      sawChapter(seriesRef(account, extensionId, series), chapterId)
       // Chapters can't be read one at a time, so the link that opens one
       // brings its title along.
       const comments: CommentSource | undefined = extension?.comments && {
