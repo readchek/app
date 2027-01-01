@@ -1,11 +1,12 @@
-import { Match, Switch } from "solid-js"
+import { Match, Show, Switch } from "solid-js"
+import { ApiError } from "../../api.ts"
 import { createResource } from "../../lib/resource.ts"
 import { DrmError, Epub, type Publication, TextBook } from "@readchek/reader"
 import type { PdfDocument } from "@readchek/reader/pdf"
 import { Link, useNavigate, useParams } from "@tanstack/solid-router"
 import { AlertCircle, Spinner } from "../../components/icons.tsx"
 import { Alert } from "../../components/ui/alert.tsx"
-import { buttonVariants } from "../../components/ui/button.tsx"
+import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import { type Account, accountByKey, accountKey } from "../accounts.ts"
 import {
   type PageInfo,
@@ -18,7 +19,7 @@ import {
   publication,
   seriesPublications,
 } from "../client.ts"
-import { loadFile } from "../files.ts"
+import { forgetFile, loadFile } from "../files.ts"
 import { useTitle } from "../title.ts"
 import { publicationTitle, seriesTitle } from "../titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
@@ -35,7 +36,7 @@ export function Reader() {
   const account = () => accountByKey(params().server)
   const id = () => Number(params().publicationId)
 
-  const [opened] = createResource(
+  const [opened, { refetch }] = createResource(
     () => {
       const current = account()
       return current && !current.expired && Number.isInteger(id())
@@ -77,7 +78,11 @@ export function Reader() {
     >
       <Switch>
         <Match when={!account() || account()?.expired}>
-          <Message title="Sign in to read" text="Sign in to this book's server to read it." />
+          <Message
+            title="Sign in to read"
+            text="Sign in to this book's server to read it."
+            signIn={account()?.server}
+          />
         </Match>
         <Match when={!Number.isInteger(id())}>
           <Message
@@ -85,12 +90,13 @@ export function Reader() {
             text="This link is incomplete. Open the book from its library."
           />
         </Match>
-        <Match when={opened.error}>
+        <Match when={!opened.loading && opened.error}>
           <Message
             title="Book didn't open"
             text={
               opened.error instanceof Error ? opened.error.message : "This book couldn't be opened."
             }
+            retry={isGone(opened.error) ? undefined : () => void refetch()}
           />
         </Match>
         {/* Keyed, so the next book in the series opens a fresh reader. */}
@@ -262,6 +268,9 @@ function publicationBook(
   }
 }
 
+/** Whether the server said there's nothing there, so that asking again can't help. */
+export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
+
 /** What formats that don't open yet say. */
 export const laterFormat =
   "This kind of book opens on the web in a later version. Comics, EPUB, PDF, plain text and Markdown open now."
@@ -306,16 +315,28 @@ export async function openBook(
   try {
     return await open(file)
   } catch (error) {
-    if (error instanceof DrmError) throw error
+    if (error instanceof DrmError) {
+      throw new Error("This book is copy-protected and opens only in the app it was bought from.", {
+        cause: error,
+      })
+    }
+    await forgetFile(account, path)
     throw new Error(
-      `This book couldn't be opened: ${error instanceof Error ? error.message : "the reader can't read its file."}`,
+      `This book couldn't be opened. Its file may be damaged: ${error instanceof Error ? error.message : "the reader can't read it."}`,
       { cause: error },
     )
   }
 }
 
 /** Says why the reader can't open something, with the way back. */
-export function Message(props: { title: string; text: string }) {
+export function Message(props: {
+  title: string
+  text: string
+  /** Opens it again, when that could help. */
+  retry?: () => void
+  /** Where to sign in, when that's what it needs. */
+  signIn?: string
+}) {
   useTitle(() => props.title)
   createReaderKeys({ close: useCloseReader() })
   return (
@@ -324,9 +345,21 @@ export function Message(props: { title: string; text: string }) {
         <AlertCircle />
         <p>{props.text}</p>
       </Alert>
-      <Link to="/" class={buttonVariants({ variant: "outline" })}>
-        Back to Reading Now
-      </Link>
+      <div class="flex flex-wrap gap-3">
+        <Show when={props.retry}>
+          {(retry) => <Button onClick={() => retry()()}>Try again</Button>}
+        </Show>
+        <Show when={props.signIn}>
+          {(server) => (
+            <Link to="/sign-in" search={{ server: server() }} class={buttonVariants()}>
+              Sign in
+            </Link>
+          )}
+        </Show>
+        <Link to="/" class={buttonVariants({ variant: "outline" })}>
+          Back to Reading Now
+        </Link>
+      </div>
     </div>
   )
 }

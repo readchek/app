@@ -21,7 +21,7 @@ import type { Neighbor, Neighbors, Positions } from "./shared.tsx"
 import { type ComicBook, ComicReader, type SeriesEntry, serverPages } from "./ComicReader.tsx"
 import { loadImage } from "../images.ts"
 import { mainId } from "../ScreenFocus.tsx"
-import { Message, laterFormat, openBook } from "./Reader.tsx"
+import { Message, isGone, laterFormat, openBook } from "./Reader.tsx"
 
 // A chapter's content asked for ahead of opening it, while the last pages
 // of the one before are read, so opening it finds the answer waiting.
@@ -76,7 +76,7 @@ export function SiteReader() {
   const navigate = useNavigate()
   const account = () => accountByKey(params().server)
 
-  const [opened] = createResource(
+  const [opened, { refetch }] = createResource(
     () => {
       const current = account()
       const { series, chapter, title } = search()
@@ -146,7 +146,11 @@ export function SiteReader() {
     >
       <Switch>
         <Match when={!account() || account()?.expired}>
-          <Message title="Sign in to read" text="Sign in to this site's server to read it." />
+          <Message
+            title="Sign in to read"
+            text="Sign in to this site's server to read it."
+            signIn={account()?.server}
+          />
         </Match>
         <Match when={!search().series || !search().chapter}>
           <Message
@@ -154,7 +158,7 @@ export function SiteReader() {
             text="This link is incomplete. Open the chapter from its series."
           />
         </Match>
-        <Match when={opened.error}>
+        <Match when={!opened.loading && opened.error}>
           <Message
             title="Chapter didn't open"
             text={
@@ -162,6 +166,7 @@ export function SiteReader() {
                 ? opened.error.message
                 : "This chapter couldn't be opened."
             }
+            retry={isGone(opened.error) ? undefined : () => void refetch()}
           />
         </Match>
         <Match when={opened()} keyed>
@@ -334,6 +339,7 @@ function siteComic(opened: OpenedChapter, open: (chapter: RemoteChapter) => void
     neighbors: place.neighbors,
     series: place.all,
     comments: opened.comments,
+    rights: opened.content.rights,
   }
 }
 
@@ -354,5 +360,6 @@ function siteBook(
     positions: place.positions,
     neighbors: place.neighbors,
     comments: opened.comments,
+    rights: opened.content.rights,
   }
 }

@@ -144,7 +144,7 @@ function SiteList(props: { account: Account }) {
       </Show>
       <Switch>
         <Match when={rows.error}>
-          <Failure error={rows.error} />
+          <Failure error={rows.error} retry={() => void refetch()} />
         </Match>
         <Match when={rows()}>
           {(list) => (

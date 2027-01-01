@@ -16,6 +16,7 @@ import {
 import { Cover } from "./Cover.tsx"
 import { Screen } from "./AppShell.tsx"
 import { type Destination, Shelf, ShelfItem, ShelfPlaceholder } from "./Shelf.tsx"
+import { Failure } from "./shared/Library.tsx"
 import { remember, remembered } from "./snapshot.ts"
 import {
   type InstalledExtension,
@@ -180,7 +181,7 @@ function RecentlyAdded(props: { account: Account; showHost: boolean }) {
   const before = untrack(() =>
     remembered<Page<PublicationSummary>>(kept(props.account, "recently-added")),
   )
-  const [added] = createResource(
+  const [added, { refetch }] = createResource(
     () => props.account,
     async (account) => {
       const page = await recentlyAdded(account, { limit: shelfSize })
@@ -195,14 +196,7 @@ function RecentlyAdded(props: { account: Account; showHost: boolean }) {
       <Match when={added.error && !before}>
         <section class="mb-10">
           <h2 class="mb-3 text-[22px] leading-tight tracking-[-0.03em]">Recently Added</h2>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>
-              {added.error instanceof Error
-                ? added.error.message
-                : "Couldn't load this server's books."}
-            </p>
-          </Alert>
+          <Failure error={added.error} retry={() => void refetch()} />
         </section>
       </Match>
       <Match when={(added.error ? undefined : added.latest) ?? before}>

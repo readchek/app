@@ -40,6 +40,10 @@ import {
 } from "./Comments.tsx"
 import { ContentsDialog } from "./Contents.tsx"
 import { stillShows } from "./places.ts"
+import type { Rights } from "../sites/api.ts"
+import { createAwake } from "./awake.ts"
+import { ReadingHint } from "./ReadingHint.tsx"
+import { hasTerms } from "./RightsNote.tsx"
 import { ChapterEndPage, ChapterStartPage } from "./ChapterEnd.tsx"
 import { type ReadingMode, type SourceDirection, layoutFor, modeNames } from "./modes.ts"
 import {
@@ -97,6 +101,8 @@ export type ComicBook = {
   series?: () => Promise<SeriesEntry[]>
   /** Where readers' comments on it come from, for a chapter from a site that has them. */
   comments?: CommentSource
+  /** The terms it came with, for something a site shares openly. */
+  rights?: Rights | null
 }
 
 /** Pages from paths on the account's server, such as a comic's. */
@@ -141,6 +147,7 @@ export function ComicReader(props: { book: ComicBook }) {
   const comments = book.comments && createComments(book.comments)
   const [leaving, setLeaving] = createSignal<"before" | "after">()
   const keeper = createKeeper(book.positions)
+  const stir = createAwake()
   // The page the kept place is on, and whether that place says the book is finished.
   let keptPage: number | undefined
   let finished = (book.start?.locations?.totalProgression ?? 0) >= 1
@@ -187,6 +194,7 @@ export function ComicReader(props: { book: ComicBook }) {
       {
         location: (place) => {
           setLocation(place)
+          stir()
           setScrub(undefined)
           if (lastPage !== undefined && lastPage !== place.page) controls.read()
           lastPage = place.page
@@ -269,7 +277,8 @@ export function ComicReader(props: { book: ComicBook }) {
       children: [],
     })),
   )
-  const hasContents = () => (book.toc?.length ?? 0) > 0 || book.series !== undefined
+  const hasContents = () =>
+    (book.toc?.length ?? 0) > 0 || book.series !== undefined || hasTerms(book.rights)
 
   const slider = sliderKeys({
     rtl,
@@ -444,6 +453,7 @@ export function ComicReader(props: { book: ComicBook }) {
 
       <ContentsDialog
         open={contents()}
+        rights={book.rights}
         onOpenChange={(open) => {
           setContents(open)
           controls.hold("contents", open)
@@ -471,6 +481,8 @@ export function ComicReader(props: { book: ComicBook }) {
           controls.hide()
         }}
       />
+
+      <ReadingHint controls={controls} scrolled={flow() === "scrolled"} />
 
       <ConflictDialog
         keeper={keeper}

@@ -76,7 +76,7 @@ function ServerSites(props: { account: Account; showHost: boolean }) {
       </div>
       <Switch>
         <Match when={list.error}>
-          <Failure error={list.error} />
+          <Failure error={list.error} retry={() => void refetch()} />
         </Match>
         <Match when={list()}>
           {(extensions) => (

@@ -36,9 +36,19 @@ import {
   createComments,
   isDocked,
 } from "./Comments.tsx"
+import type { Rights } from "../sites/api.ts"
+import { createAwake } from "./awake.ts"
+import { ReadingHint } from "./ReadingHint.tsx"
+import { hasTerms } from "./RightsNote.tsx"
 import { ChapterEndPage, ChapterStartPage } from "./ChapterEnd.tsx"
 import { ContentsDialog } from "./Contents.tsx"
-import { type BookSettings, bookSettings, changeBookSettings } from "./settings.ts"
+import {
+  type BookSettings,
+  bookSettings,
+  bookSettingsChanged,
+  changeBookSettings,
+  resetBookSettings,
+} from "./settings.ts"
 import {
   BottomBar,
   ChapterButtons,
@@ -71,6 +81,8 @@ export type BookSource = {
   neighbors?: Neighbors
   /** Where readers' comments on it come from, for a chapter from a site that has them. */
   comments?: CommentSource
+  /** The terms it came with, for something a site shares openly. */
+  rights?: Rights | null
 }
 
 // The page behind the book's own, for each theme. They match the reader
@@ -113,6 +125,7 @@ export function BookReader(props: { book: BookSource }) {
   const [failure, setFailure] = createSignal<string>()
   const [systemDark, setSystemDark] = createSignal(dark.matches)
   const keeper = createKeeper(book.positions)
+  const stir = createAwake()
   let finished = (book.start?.locations?.totalProgression ?? 0) >= 1
 
   /** Opens the book either side, saying how it was reached. */
@@ -179,6 +192,7 @@ export function BookReader(props: { book: BookSource }) {
       {
         location: (place) => {
           setLocation(place)
+          stir()
           setScrub(undefined)
           if (lastPage !== undefined && lastPage !== place.position) controls.read()
           lastPage = place.position
@@ -302,7 +316,7 @@ export function BookReader(props: { book: BookSource }) {
         subtitle={location()?.chapter?.title ?? book.subtitle}
       >
         <Show when={comments}>{(shown) => <CommentsButton comments={shown()} />}</Show>
-        <Show when={book.publication.toc.length > 0}>
+        <Show when={book.publication.toc.length > 0 || hasTerms(book.rights)}>
           <Button
             variant="ghost"
             size="sm"
@@ -402,6 +416,15 @@ export function BookReader(props: { book: BookSource }) {
               ]}
               onChange={(value) => changeBookSettings({ marginScale: Number(value) })}
             />
+            <Button
+              variant="outline"
+              size="sm"
+              class="justify-self-start"
+              disabled={!bookSettingsChanged()}
+              onClick={resetBookSettings}
+            >
+              Reset
+            </Button>
             <Show when={book.comments}>{(source) => <CommentSettings source={source()} />}</Show>
           </PopoverContent>
         </Popover>
@@ -477,6 +500,7 @@ export function BookReader(props: { book: BookSource }) {
 
       <ContentsDialog
         open={contents()}
+        rights={book.rights}
         onOpenChange={(open) => {
           setContents(open)
           controls.hold("contents", open)
@@ -490,6 +514,8 @@ export function BookReader(props: { book: BookSource }) {
           controls.hide()
         }}
       />
+
+      <ReadingHint controls={controls} scrolled={false} />
 
       <ConflictDialog
         keeper={keeper}
