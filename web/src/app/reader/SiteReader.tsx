@@ -2,7 +2,6 @@ import { Match, Switch } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import type { Publication, ReadingDirection } from "@readchek/reader"
 import { useNavigate, useParams, useSearch } from "@tanstack/solid-router"
-import { Spinner } from "../../components/icons.tsx"
 import { type Account, accountByKey, accountKey } from "../accounts.ts"
 import {
   type ChapterContent,
@@ -19,9 +18,7 @@ import { type BookSource, BookReader } from "./BookReader.tsx"
 import type { CommentSource } from "./Comments.tsx"
 import type { Neighbor, Neighbors, Positions } from "./shared.tsx"
 import { type ComicBook, ComicReader, type SeriesEntry, serverPages } from "./ComicReader.tsx"
-import { loadImage } from "../images.ts"
-import { mainId } from "../ScreenFocus.tsx"
-import { Message, isGone, laterFormat, openBook } from "./Reader.tsx"
+import { Message, ReadingScreen, laterFormat, openBook, warm, withPdf } from "./Reader.tsx"
 
 // A chapter's content asked for ahead of opening it, while the last pages
 // of the one before are read, so opening it finds the answer waiting.
@@ -139,91 +136,46 @@ export function SiteReader() {
   )
 
   return (
-    <main
-      id={mainId}
-      tabindex={-1}
-      class="fixed inset-0 bg-background text-foreground outline-none"
+    <ReadingScreen
+      unit="chapter"
+      account={account()}
+      complete={Boolean(search().series && search().chapter)}
+      opened={opened}
+      retry={refetch}
     >
-      <Switch>
-        <Match when={!account() || account()?.expired}>
-          <Message
-            title="Sign in to read"
-            text="Sign in to this site's server to read it."
-            signIn={account()?.server}
-          />
-        </Match>
-        <Match when={!search().series || !search().chapter}>
-          <Message
-            title="Chapter didn't open"
-            text="This link is incomplete. Open the chapter from its series."
-          />
-        </Match>
-        <Match when={!opened.loading && opened.error}>
-          <Message
-            title="Chapter didn't open"
-            text={
-              opened.error instanceof Error
-                ? opened.error.message
-                : "This chapter couldn't be opened."
-            }
-            retry={isGone(opened.error) ? undefined : () => void refetch()}
-          />
-        </Match>
-        <Match when={opened()} keyed>
-          {(chapter) => {
-            const open = (next: RemoteChapter) =>
-              navigate({
-                to: "/chapter/$server/$extensionId",
-                params: {
-                  server: params().server,
-                  extensionId: chapter.extensionId,
-                },
-                search: {
-                  series: chapter.series.id,
-                  chapter: next.id,
-                  title: chapterTitle(next),
-                },
-                replace: true,
-              })
-            return (
-              <Switch>
-                <Match when={chapter.content.pages}>
-                  <ComicReader book={siteComic(chapter, open)} />
-                </Match>
-                <Match when={chapter.book?.kind === "book" && chapter.book.publication} keyed>
-                  {(publication) => <BookReader book={siteBook(chapter, publication, open)} />}
-                </Match>
-                <Match when={chapter.book?.kind === "pdf" && chapter.book.pdf} keyed>
-                  {(pdf) => (
-                    <ComicReader
-                      book={{
-                        ...siteComic(chapter, open),
-                        fixedLayout: true,
-                        pages: pdf,
-                        toc: pdf.toc,
-                        release: () => void pdf.destroy(),
-                      }}
-                    />
-                  )}
-                </Match>
-                <Match when={true}>
-                  <Message title="Chapter didn't open" text={laterFormat} />
-                </Match>
-              </Switch>
-            )
-          }}
-        </Match>
-        <Match when={true}>
-          <p
-            role="status"
-            class="flex h-full items-center justify-center gap-2.5 text-muted-foreground"
-          >
-            <Spinner class="size-[18px] text-link" />
-            Opening…
-          </p>
-        </Match>
-      </Switch>
-    </main>
+      {(chapter) => {
+        const open = (next: RemoteChapter) =>
+          navigate({
+            to: "/chapter/$server/$extensionId",
+            params: {
+              server: params().server,
+              extensionId: chapter.extensionId,
+            },
+            search: {
+              series: chapter.series.id,
+              chapter: next.id,
+              title: chapterTitle(next),
+            },
+            replace: true,
+          })
+        return (
+          <Switch>
+            <Match when={chapter.content.pages}>
+              <ComicReader book={siteComic(chapter, open)} />
+            </Match>
+            <Match when={chapter.book?.kind === "book" && chapter.book.publication} keyed>
+              {(publication) => <BookReader book={siteBook(chapter, publication, open)} />}
+            </Match>
+            <Match when={chapter.book?.kind === "pdf" && chapter.book.pdf} keyed>
+              {(pdf) => <ComicReader book={withPdf(siteComic(chapter, open), pdf)} />}
+            </Match>
+            <Match when={true}>
+              <Message title="Chapter didn't open" text={laterFormat} />
+            </Match>
+          </Switch>
+        )
+      }}
+    </ReadingScreen>
   )
 }
 
@@ -254,8 +206,7 @@ function sitePlace(opened: OpenedChapter, open: (chapter: RemoteChapter) => void
         // The page list, then the first pages, which the image cache keeps.
         void prepareContent(account, extensionId, chapter.id).then(
           (content) => {
-            const first = [...(content.pages ?? [])].sort((a, b) => a.index - b.index).slice(0, 3)
-            for (const page of first) loadImage(account, page.url).catch(() => {})
+            warm(account, pagePaths(content))
           },
           () => {},
         )
@@ -323,17 +274,17 @@ function sitePlace(opened: OpenedChapter, open: (chapter: RemoteChapter) => void
   }
 }
 
+/** A chapter's pages in order, by their paths on the server. */
+const pagePaths = (content: ChapterContent) =>
+  [...(content.pages ?? [])].sort((a, b) => a.index - b.index).map((page) => page.url)
+
 function siteComic(opened: OpenedChapter, open: (chapter: RemoteChapter) => void): ComicBook {
   const place = sitePlace(opened, open)
-  const pages = [...(opened.content.pages ?? [])].sort((a, b) => a.index - b.index)
   return {
     account: place.account,
     title: place.title,
     subtitle: opened.series.title,
-    pages: serverPages(
-      place.account,
-      pages.map((page) => page.url),
-    ),
+    pages: serverPages(place.account, pagePaths(opened.content)),
     start: place.start,
     seriesKey: `${place.server}/${opened.extensionId}/${opened.series.id}`,
     direction: opened.series.readingDirection,

@@ -1,4 +1,4 @@
-import { Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
+import { Match, Show, Switch, createSignal, onCleanup } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useParams } from "@tanstack/solid-router"
 import { Failure } from "../../components/Notice.tsx"
@@ -11,20 +11,14 @@ import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
 import { publicationTitle, seriesTitle, titleFromFileName } from "../titles.ts"
-import { readableLibraries, accountProblem, routeAccount } from "./data.ts"
+import { readableLibraries, accountProblem, createRouteAccount } from "./data.ts"
 
 const pageSize = 60
 
 /** A library's series in a grid, with a search of the library above them. */
 export function Library() {
   const params = useParams({ from: "/app/shared/$server/libraries/$libraryId" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createRouteAccount(() => params().server)
   const libraryId = () => Number(params().libraryId)
   const [library] = createResource(
     () => account(),

@@ -9,7 +9,6 @@ import { cn } from "../../lib/cn.ts"
 // solid-ui's switch in Chek's shape: a little larger, in brand blue.
 
 const Switch = SwitchPrimitive.Root
-const SwitchErrorMessage = SwitchPrimitive.ErrorMessage
 
 type SwitchControlProps = SwitchPrimitive.SwitchControlProps & {
   class?: string | undefined
@@ -83,4 +82,4 @@ const SwitchDescription = <T extends ValidComponent = "div">(
   )
 }
 
-export { Switch, SwitchControl, SwitchThumb, SwitchLabel, SwitchDescription, SwitchErrorMessage }
+export { Switch, SwitchControl, SwitchThumb, SwitchLabel, SwitchDescription }
