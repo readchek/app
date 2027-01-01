@@ -1,0 +1,40 @@
+name: Set up Android
+description: >
+  Installs Java and the Android platform, and restores what Gradle downloaded
+  and built the last time main changed android/.
+
+# Only main saves, since only main's caches reach every pull request. The key
+# is the Android sources themselves: when they haven't changed, Gradle takes
+# the whole build from the cache, which is what makes it cheap to check
+# Android on every push to main.
+inputs:
+  cache:
+    description: A name for the cache, one for each Gradle task that CI runs
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 21
+    - name: Install the Android platform
+      shell: bash
+      run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+    - if: github.ref == 'refs/heads/main'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: gradle-${{ inputs.cache }}-${{ hashFiles('android/**') }}
+        restore-keys: gradle-${{ inputs.cache }}-
+    - if: github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: gradle-${{ inputs.cache }}-${{ hashFiles('android/**') }}
+        restore-keys: gradle-${{ inputs.cache }}-
