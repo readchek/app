@@ -17,9 +17,6 @@ class SourceFormats(context: Context) {
 
     fun formats(source: String, server: String): Set<String>? = prefs.getStringSet("$server/$source", null)
 
-    /** Whether every chapter the site serves is pages. False when unknown. */
-    fun readsOnlyPages(source: String, server: String): Boolean = formats(source, server) == setOf("images")
-
     /**
      * Whether the site's chapters can be kept for reading offline, which is
      * done page by page. Books are kept once opened instead. True when unknown.

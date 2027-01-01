@@ -56,15 +56,6 @@ enum AppIcon: String, CaseIterable, Identifiable {
         case .chibiManga: "ChibiManga"
         }
     }
-
-    /// A small copy of the icon to show in Settings, since an app can't
-    /// load its own icon sets as images.
-    var previewImageName: String {
-        switch self {
-        case .chek: "ChekIconPreview"
-        case .chibiManga: "ChibiMangaIconPreview"
-        }
-    }
 }
 
 extension View {
