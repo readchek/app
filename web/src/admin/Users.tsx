@@ -13,7 +13,7 @@ import { call, count } from "./util.ts"
 
 export function Users() {
   const session = adminSession()
-  const [people] = createResource(() => call(users(session)))
+  const [people, { refetch }] = createResource(() => call(users(session)))
   const [all] = createResource(() => call(libraries(session)))
 
   // Grants can name libraries that were deleted since, so only live ones count.
@@ -38,7 +38,7 @@ export function Users() {
       </Heading>
       <Switch>
         <Match when={people.error}>
-          <Failure error={people.error} />
+          <Failure error={people.error} retry={() => void refetch()} />
         </Match>
         <Match when={people()}>
           {(items) => (

@@ -14,6 +14,7 @@ import { Cover } from "../Cover.tsx"
 import { Shelf, ShelfItem, ShelfPlaceholder } from "../Shelf.tsx"
 import { readableLibraries } from "../shared/data.ts"
 import { publicationTitle, seriesTitle } from "../titles.ts"
+import { SignedOutServers } from "../SignedOut.tsx"
 import { type InstalledExtension, installExtension, installedExtensions } from "./api.ts"
 import { siteHost } from "./titles.ts"
 
@@ -22,6 +23,7 @@ export function Sites() {
   const signedIn = () => accounts().filter((a) => !a.expired)
   return (
     <Screen title="Sites" lead="Read from the websites your Chek servers can reach.">
+      <SignedOutServers />
       <For each={signedIn()}>
         {(account) => <ServerSites account={account} showHost={signedIn().length > 1} />}
       </For>

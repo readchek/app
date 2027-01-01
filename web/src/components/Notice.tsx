@@ -1,4 +1,4 @@
-import { Show } from "solid-js"
+import { Show, createEffect, onCleanup } from "solid-js"
 import { ApiError } from "../api.ts"
 import { message } from "../lib/message.ts"
 import type { Status } from "../lib/task.ts"
@@ -9,7 +9,8 @@ import { Button } from "./ui/button.tsx"
 /**
  * Why something didn't work: an error, or the words themselves. With `retry`
  * it offers to try again, unless the server said that can't help: it's gone,
- * or it needs a sign-in.
+ * or it needs a sign-in. When the server couldn't be reached, it tries by
+ * itself as the connection comes back.
  */
 export function Failure(props: {
   error: unknown
@@ -26,6 +27,13 @@ export function Failure(props: {
   )
   const canHelp = () =>
     !(props.error instanceof ApiError && [401, 403, 404].includes(props.error.status))
+  createEffect(() => {
+    const { retry, error } = props
+    if (!retry || !(error instanceof ApiError) || error.status !== 0) return
+    const again = () => retry()
+    addEventListener("online", again)
+    onCleanup(() => removeEventListener("online", again))
+  })
   return (
     <Show when={props.retry} fallback={line}>
       <div class="grid gap-4">

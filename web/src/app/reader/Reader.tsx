@@ -345,7 +345,11 @@ export type OpenedFile =
   | { kind: "book"; publication: Publication }
   | { kind: "pdf"; pdf: PdfDocument }
 
-const loadPdf = () => import("@readchek/reader/pdf")
+const loadPdf = () =>
+  import("@readchek/reader/pdf").catch(() => {
+    // It says nothing about the book, whose file is kept.
+    throw new ApiError("The PDF reader couldn't be loaded. Check your connection and try again.", 0)
+  })
 
 const pdfFiles = {
   worker: pdfWorker,
@@ -432,6 +436,12 @@ export function Message(props: {
 }) {
   useTitle(() => props.title)
   createReaderKeys({ close: useCloseReader() })
+  // What failed without a connection opens by itself once it's back.
+  if (!navigator.onLine) {
+    const again = () => props.retry?.()
+    addEventListener("online", again)
+    onCleanup(() => removeEventListener("online", again))
+  }
   return (
     <div class="mx-auto flex h-full max-w-md flex-col items-start justify-center gap-6 px-6">
       <Failure error={props.text} />

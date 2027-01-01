@@ -30,7 +30,7 @@ export function FolderPicker(props: {
   const session = adminSession()
   const [path, setPath] = createSignal<string | undefined>()
   // Opens where the path field points; if that isn't a folder, at the top.
-  const [listing] = createResource(
+  const [listing, { refetch }] = createResource(
     () => (props.open ? (path() ?? (props.start || "/")) : undefined),
     async (wanted) => {
       try {
@@ -78,7 +78,7 @@ export function FolderPicker(props: {
           </p>
           <Switch>
             <Match when={listing.error}>
-              <Failure error={listing.error} />
+              <Failure error={listing.error} retry={() => void refetch()} />
             </Match>
             <Match when={listing.latest}>
               {(current) => (

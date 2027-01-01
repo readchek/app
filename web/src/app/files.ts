@@ -4,7 +4,7 @@
 // file is used for a while and then fetched fresh.
 
 import type { ByteSource } from "@readchek/reader"
-import { ApiError } from "../api.ts"
+import { ApiError, unreachable } from "../api.ts"
 import type { Account } from "./accounts.ts"
 
 const cacheName = "chek-files-1"
@@ -35,7 +35,7 @@ export async function saveFile(account: Account, path: string, name: string) {
   const answer = await ask(account, path)
   // Not kept here as well: it's theirs now, and a comic can be huge.
   const file = answer instanceof Blob ? answer : await answer.blob().catch(() => undefined)
-  if (!file) throw unreachable()
+  if (!file) throw unreachable(account.server)
   const link = document.createElement("a")
   link.href = URL.createObjectURL(file)
   link.download = name
@@ -58,7 +58,7 @@ async function ask(account: Account, path: string): Promise<Blob | Response> {
     })
   } catch {
     if (cached) return cached.blob()
-    throw unreachable()
+    throw unreachable(account.server)
   }
   if (!response.ok) {
     if (cached) return cached.blob()
@@ -74,8 +74,6 @@ async function ask(account: Account, path: string): Promise<Blob | Response> {
 
 const openCache = async () =>
   typeof caches === "undefined" ? undefined : caches.open(cacheName).catch(() => undefined)
-
-const unreachable = () => new ApiError("Couldn't reach your Chek server. Check your connection.", 0)
 
 /** Keeps a downloaded file for next time. */
 function keep(account: Account, path: string, file: Blob): Blob {

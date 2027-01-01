@@ -2,8 +2,6 @@ import { For, Match, Show, Switch, createEffect, createMemo, untrack } from "sol
 import { createResource } from "../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
 import { Failure } from "../components/Notice.tsx"
-import { AlertCircle } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
 import { buttonVariants } from "../components/ui/button.tsx"
 import { type Account, accountKey, accounts, host } from "./accounts.ts"
 import {
@@ -17,7 +15,7 @@ import {
 import { Cover } from "./Cover.tsx"
 import { Screen } from "./AppShell.tsx"
 import { type Destination, Shelf, ShelfItem, ShelfPlaceholder } from "./Shelf.tsx"
-import { SignInLink } from "./SignedOut.tsx"
+import { SignedOutServers } from "./SignedOut.tsx"
 import { remember, remembered } from "./snapshot.ts"
 import {
   type InstalledExtension,
@@ -40,26 +38,10 @@ function kept(account: Account, what: string): string {
 /** Reading Now: what you're reading on every server first, then what's new on each, then what each site shows. */
 export function Home() {
   const signedIn = () => accounts().filter((a) => !a.expired)
-  const expired = () => accounts().filter((a) => a.expired)
 
   return (
     <Screen title="Reading Now">
-      <For each={expired()}>
-        {(account) => (
-          <Alert variant="destructive" class="mb-8">
-            <AlertCircle />
-            <p>
-              You were signed out of {host(account.server)}.{" "}
-              <SignInLink
-                server={account.server}
-                class={buttonVariants({ variant: "link", size: "inline" })}
-              >
-                Sign in again
-              </SignInLink>
-            </p>
-          </Alert>
-        )}
-      </For>
+      <SignedOutServers />
       <ContinueReading accounts={signedIn()} />
       <FollowingShelf accounts={signedIn()} />
       <For each={signedIn()}>

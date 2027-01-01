@@ -13,6 +13,7 @@ import { buttonVariants } from "./components/ui/button.tsx"
 import { ContentSettings } from "./routes/ContentSettings.tsx"
 import { AppShell } from "./app/AppShell.tsx"
 import { Home } from "./app/Home.tsx"
+import { ScreenError } from "./app/ScreenError.tsx"
 import { ScreenFocus } from "./app/ScreenFocus.tsx"
 import { AccountSettings } from "./app/settings/AccountSettings.tsx"
 import { Settings as AppSettings } from "./app/settings/Settings.tsx"
@@ -257,6 +258,7 @@ const router = createRouter({
   // A link's code starts loading when it's hovered or touched, so a reader
   // loaded on first use is usually ready by the click.
   defaultPreload: "intent",
+  defaultErrorComponent: ScreenError,
   // Back returns to where the page was scrolled, as it does on any website.
   scrollRestoration: true,
   routeTree: root.addChildren([

@@ -161,7 +161,7 @@ function Devices(props: { account: Account }) {
     >
       <Switch>
         <Match when={list.error}>
-          <Failure error={list.error} />
+          <Failure error={list.error} retry={() => void refetch()} />
         </Match>
         <Match when={list()}>
           <>

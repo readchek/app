@@ -1,8 +1,10 @@
-import type { JSX } from "solid-js"
+import { For, type JSX } from "solid-js"
 import { Link } from "@tanstack/solid-router"
 import { Failure } from "../components/Notice.tsx"
+import { AlertCircle } from "../components/icons.tsx"
+import { Alert } from "../components/ui/alert.tsx"
 import { buttonVariants } from "../components/ui/button.tsx"
-import { accountByKey } from "./accounts.ts"
+import { accountByKey, accounts, host } from "./accounts.ts"
 
 declare module "@tanstack/solid-router" {
   interface HistoryState {
@@ -26,6 +28,28 @@ export function SignInLink(props: {
     >
       {props.children}
     </Link>
+  )
+}
+
+/** On a screen that gathers from every server: those it leaves out because you were signed out of them. */
+export function SignedOutServers() {
+  return (
+    <For each={accounts().filter((account) => account.expired)}>
+      {(account) => (
+        <Alert variant="destructive" class="mb-8">
+          <AlertCircle />
+          <p>
+            You were signed out of {host(account.server)}.{" "}
+            <SignInLink
+              server={account.server}
+              class={buttonVariants({ variant: "link", size: "inline" })}
+            >
+              Sign in again
+            </SignInLink>
+          </p>
+        </Alert>
+      )}
+    </For>
   )
 }
 
