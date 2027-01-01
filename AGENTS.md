@@ -65,9 +65,11 @@ bun run dev:demo       # the demo, with no server
 `test:a11y` runs axe on every screen, drives the keyboard and fails each request
 in turn. Add new screens to the list in `web/a11y/checks.ts`.
 
-CI checks the iOS app and `web/`. A pull request that changes `android/` also
-gets its unit tests run by Android checks and a release build from the Android
-release workflow.
+A pull request runs CI's jobs for the folders it changes. The merge queue and
+`main` run all of them: the iOS app, `web/`, and the Android app's unit tests
+and release build. "All checks" is the one check a merge needs. When something
+fails, its last lines say what, so read that job first. A pull request that
+changes `android/` also gets an APK from the Android release workflow.
 
 Before you push, build what you changed and run the tests. Tests cover logic that
 doesn't need a screen: address parsing, titles, statuses, settings, decoding. Add

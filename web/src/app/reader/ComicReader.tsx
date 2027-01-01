@@ -1,5 +1,5 @@
 import { Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
-import { Portal } from "solid-js/web"
+import { type Reading, createReading, ReaderFrame, isFinished } from "./Frame.tsx"
 import { createResource } from "../../lib/resource.ts"
 import {
   type ComicLocation,
@@ -9,42 +9,12 @@ import {
   type TocItem,
   comicPageIndex,
 } from "@readchek/reader"
-import { ListBullet, Sliders } from "../../components/icons.tsx"
-import { Button, buttonVariants } from "../../components/ui/button.tsx"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "../../components/ui/popover.tsx"
-import {
-  Slider,
-  SliderFill,
-  SliderLabel,
-  SliderThumb,
-  SliderTrack,
-} from "../../components/ui/slider.tsx"
 import { Choice } from "../../components/Choice.tsx"
-import { cn } from "../../lib/cn.ts"
 import type { Account } from "../accounts.ts"
 import { loadImage, loadImageSize } from "../images.ts"
-import {
-  type CommentSource,
-  CommentSettings,
-  CommentsButton,
-  CommentsLink,
-  CommentsPanel,
-  PANEL_WIDTH,
-  createComments,
-  isDocked,
-} from "./Comments.tsx"
 import { ContentsDialog } from "./Contents.tsx"
 import { stillShows } from "./places.ts"
-import type { Rights } from "../sites/api.ts"
-import { createAwake } from "./awake.ts"
-import { ReadingHint } from "./ReadingHint.tsx"
 import { hasTerms } from "./RightsNote.tsx"
-import { ChapterEndPage, ChapterStartPage } from "./ChapterEnd.tsx"
 import { type ReadingMode, type SourceDirection, layoutFor, modeNames } from "./modes.ts"
 import {
   changeComicSettings,
@@ -55,22 +25,10 @@ import {
   setSeriesMode,
 } from "./settings.ts"
 import {
-  BottomBar,
-  ChapterButtons,
   ConflictDialog,
-  type Neighbor,
-  type Neighbors,
-  PageButtons,
-  PageStatus,
-  type Positions,
-  TopBar,
   arriveBy,
-  createControls,
-  createKeeper,
   createReaderKeys,
-  settleWheel,
   sliderKeys,
-  takeArrival,
   useCloseReader,
 } from "./shared.tsx"
 
@@ -78,31 +36,20 @@ import {
 export type SeriesEntry = { title: string; current: boolean; open: () => void }
 
 /** A comic or PDF to read: its pages, and where to start and keep its place. */
-export type ComicBook = {
-  account: Account
-  title: string
-  subtitle?: string
+export type ComicBook = Reading & {
   pages: PageSource
   /** A PDF's outline. */
   toc?: TocItem[]
   /** Frees what the pages hold once the reader closes, such as an open PDF. */
   release?: () => void
-  start: Locator | null
   /** Names the series for how it's chosen to be read, with its server. */
   seriesKey: string
   /** Which way its source says it reads, if it says. */
   direction: SourceDirection
   /** Whether its pages are always pages, as a PDF's are, so there's no way of reading to choose. */
   fixedLayout?: boolean
-  positions: Positions
-  /** What's either side of it, when it's one of a series. */
-  neighbors?: Neighbors
   /** Everything in its series, in reading order, asked for when the list opens. */
   series?: () => Promise<SeriesEntry[]>
-  /** Where readers' comments on it come from, for a chapter from a site that has them. */
-  comments?: CommentSource
-  /** The terms it came with, for something a site shares openly. */
-  rights?: Rights | null
 }
 
 /** Pages from paths on the account's server, such as a comic's. */
@@ -120,10 +67,6 @@ export function ComicReader(props: { book: ComicBook }) {
   let view: ComicView | undefined
 
   const book = props.book
-  const neighbors = book.neighbors
-  // Read into from the chapter before or after, or opened from a list.
-  const arrival = takeArrival()
-
   const mode = (): ReadingMode => (book.fixedLayout ? "comic" : seriesMode(book.seriesKey))
   const layout = () => layoutFor(mode(), book.direction, seriesGuess(book.seriesKey))
   // What the view made of pages nothing else spoke for.
@@ -132,7 +75,6 @@ export function ComicReader(props: { book: ComicBook }) {
     const chosen = layout().flow
     return chosen === "automatic" ? decided() : chosen
   }
-  const motion = () => (flow() === "scrolled" ? "scroll" : "turn")
   const rtl = () => layout().direction === "rtl" && flow() !== "scrolled"
 
   const count = () => book.pages.count
@@ -140,20 +82,15 @@ export function ComicReader(props: { book: ComicBook }) {
     locator && book.pages.pageIndex
       ? book.pages.pageIndex(locator)
       : comicPageIndex(locator, count())
-  const [contents, setContents] = createSignal(false)
   const [location, setLocation] = createSignal<ComicLocation>()
   const [scrub, setScrub] = createSignal<number>()
-  // Reading into a chapter comes without the controls: nobody asked for them.
-  const controls = createControls({ hidden: arrival !== undefined })
-  const comments = book.comments && createComments(book.comments)
-  const [leaving, setLeaving] = createSignal<"before" | "after">()
-  const keeper = createKeeper(book.positions)
-  const stir = createAwake()
+  const reading = createReading(book)
+  const { arrival, controls, keeper, neighbors } = reading
   // The page the kept place is on, and whether that place says the book is finished.
   let keptPage: number | undefined
-  let finished = (book.start?.locations?.totalProgression ?? 0) >= 1
+  let finished = isFinished(book.start)
   const [seriesList] = createResource(
-    () => (contents() && book.series ? book.series : undefined),
+    () => (reading.contents() && book.series ? book.series : undefined),
     (list) => list(),
   )
   // + and − zoom a comic's page, as they change a book's text size.
@@ -163,27 +100,11 @@ export function ComicReader(props: { book: ComicBook }) {
     smaller: () => view?.zoomBy(0.8),
   })
 
-  /** Opens a chapter either side, saying how it was reached. */
-  const go = (neighbor: Neighbor, from?: "start" | "end") => {
-    if (leaving()) return
-    setLeaving(neighbor === neighbors?.previous ? "before" : "after")
-    arriveBy(from)
-    neighbor.open(from)
-  }
-
-  // The pages either side of the chapter: one element each, placed by the
-  // view in the flow of the pages and drawn here.
-  const ends = {
-    before: neighbors?.previous ? document.createElement("div") : undefined,
-    after: neighbors ? document.createElement("div") : undefined,
-  }
-  for (const end of [ends.before, ends.after]) end?.style.setProperty("height", "100%")
-
   onMount(() => {
     if (!element) return
     // A chapter finished before starts over, since its last page is no
     // place to pick it up again.
-    const finishedBefore = (book.start?.locations?.totalProgression ?? 0) >= 1
+    const finishedBefore = isFinished(book.start)
     const start =
       arrival === "end" ? ("end" as const) : arrival === "start" || finishedBefore ? 0 : book.start
     let lastPage: number | undefined
@@ -195,7 +116,7 @@ export function ComicReader(props: { book: ComicBook }) {
       {
         location: (place) => {
           setLocation(place)
-          stir()
+          reading.stir()
           setScrub(undefined)
           if (lastPage !== undefined && lastPage !== place.page) controls.read()
           lastPage = place.page
@@ -230,10 +151,7 @@ export function ComicReader(props: { book: ComicBook }) {
           keeper.keep(locator)
         },
         tap: () => controls.tap(),
-        leave: (toward) => {
-          const neighbor = toward === "after" ? neighbors?.next : neighbors?.previous
-          if (neighbor) go(neighbor, toward === "after" ? "start" : "end")
-        },
+        leave: (toward) => reading.leave(toward),
       },
       {
         spreads: comicSettings().spreads,
@@ -241,7 +159,7 @@ export function ComicReader(props: { book: ComicBook }) {
         direction: layout().direction,
       },
       start,
-      ends,
+      reading.ends,
     )
     element.focus({ preventScroll: true })
     onCleanup(() => {
@@ -295,170 +213,82 @@ export function ComicReader(props: { book: ComicBook }) {
   })
 
   return (
-    <div
-      ref={(node) => arrival && settleWheel(node)}
-      class="relative h-full transition-[margin] duration-200"
-      // The page makes room for the comments beside it rather than going under them.
-      style={{ "margin-right": isDocked(comments) ? `${PANEL_WIDTH}px` : "0" }}
-      onPointerMove={(event) => {
-        if (event.pointerType === "mouse" && (event.movementX || event.movementY)) controls.moved()
-      }}
-    >
-      <div
-        ref={(node) => (element = node)}
-        class="absolute inset-0"
-        role="group"
-        aria-label="Pages"
-      />
-      <PageStatus>{scrub() === undefined && pageLabel()}</PageStatus>
-
-      <Show when={neighbors && ends.after}>
-        <Portal mount={ends.after} ref={(node) => (node.style.height = "100%")}>
-          <ChapterEndPage
-            finished={book.title}
-            neighbors={neighbors!}
-            motion={motion()}
-            opening={leaving() === "after"}
-            go={(neighbor) => go(neighbor, "start")}
-          >
-            <Show when={comments}>{(shown) => <CommentsLink comments={shown()} />}</Show>
-          </ChapterEndPage>
-        </Portal>
-      </Show>
-      <Show when={ends.before && neighbors?.previous}>
-        {(previous) => (
-          <Portal mount={ends.before} ref={(node) => (node.style.height = "100%")}>
-            <ChapterStartPage
-              previous={previous()}
-              motion={motion()}
-              opening={leaving() === "before"}
-              go={(neighbor) => go(neighbor, "end")}
-            />
-          </Portal>
-        )}
-      </Show>
-
-      <TopBar controls={controls} title={book.title} subtitle={book.subtitle}>
-        <Show when={comments}>{(shown) => <CommentsButton comments={shown()} />}</Show>
-        <Show when={hasContents()}>
-          <Button
-            variant="ghost"
-            size="sm"
-            class="size-10 px-0 [&_svg]:size-5"
-            aria-label={book.toc ? "Contents" : "Chapters"}
-            onClick={() => {
-              setContents(true)
-              controls.hold("contents", true)
-            }}
-          >
-            <ListBullet />
-          </Button>
-        </Show>
-        <Popover
-          placement="bottom-end"
-          gutter={8}
-          onOpenChange={(open) => controls.hold("settings", open)}
-        >
-          <PopoverTrigger
-            class={cn(
-              buttonVariants({ variant: "ghost", size: "sm" }),
-              "size-10 px-0 [&_svg]:size-5",
-            )}
-            aria-label="Reading settings"
-          >
-            <Sliders />
-          </PopoverTrigger>
-          <PopoverContent class="grid gap-5">
-            <PopoverTitle>Reading settings</PopoverTitle>
-            <Show when={!book.fixedLayout}>
-              <div class="grid gap-2">
-                <Choice
-                  label="Read as"
-                  value={mode()}
-                  options={[
-                    { value: "automatic", label: "Auto" },
-                    { value: "comic", label: "Comic" },
-                    { value: "manga", label: "Manga" },
-                    { value: "webtoon", label: "Webtoon" },
-                  ]}
-                  onChange={choose}
-                />
-                <p class="text-[13px] text-muted-foreground">
-                  <Show when={mode() === "automatic"} fallback={reads()?.does}>
-                    <Show when={reads()} fallback="Chek is looking at the pages.">
-                      {(found) => (
-                        <>
-                          Reading as a {found().name.toLowerCase()}. {found().does}
-                        </>
-                      )}
-                    </Show>
-                  </Show>{" "}
-                  Kept for this series.
-                </p>
-              </div>
-            </Show>
-            {/* Only pages can sit side by side. */}
-            <Show when={flow() !== "scrolled"}>
+    <ReaderFrame
+      reading={reading}
+      ref={(node) => (element = node)}
+      label="Pages"
+      motion={flow() === "scrolled" ? "scroll" : "turn"}
+      rtl={rtl()}
+      previous={() => view?.previous()}
+      next={() => view?.next()}
+      status={scrub() === undefined && pageLabel()}
+      contents={hasContents() && (book.toc ? "Contents" : "Chapters")}
+      settings={
+        <>
+          <Show when={!book.fixedLayout}>
+            <div class="grid gap-2">
               <Choice
-                label="Two pages at once"
-                value={comicSettings().spreads}
+                label="Read as"
+                value={mode()}
                 options={[
-                  { value: "automatic", label: "When wide" },
-                  { value: "single", label: "Never" },
-                  { value: "double", label: "Always" },
+                  { value: "automatic", label: "Auto" },
+                  { value: "comic", label: "Comic" },
+                  { value: "manga", label: "Manga" },
+                  { value: "webtoon", label: "Webtoon" },
                 ]}
-                onChange={(spreads) => {
-                  changeComicSettings({ spreads })
-                  view?.setOptions({ spreads })
-                }}
+                onChange={choose}
               />
-            </Show>
-            <Show when={book.comments}>{(source) => <CommentSettings source={source()} />}</Show>
-          </PopoverContent>
-        </Popover>
-      </TopBar>
-
-      <Show when={comments}>{(shown) => <CommentsPanel comments={shown()} />}</Show>
-
-      <Show when={flow() !== "scrolled"}>
-        <PageButtons
-          controls={controls}
-          rtl={rtl()}
-          previous={() => view?.previous()}
-          next={() => view?.next()}
-        />
-      </Show>
-
-      <BottomBar controls={controls}>
-        <Slider
-          class="flex-row"
-          ref={slider}
-          value={[shownPage()]}
-          minValue={0}
-          maxValue={Math.max(count() - 1, 1)}
-          inverted={rtl()}
-          onChange={(values) => setScrub(values[0]!)}
-          onChangeEnd={(values) => view?.goTo(values[0]!)}
-          disabled={count() < 2}
-        >
-          <SliderLabel class="sr-only">Page</SliderLabel>
-          <SliderTrack>
-            <SliderFill />
-            <SliderThumb aria-valuetext={`Page ${shownPage() + 1} of ${count()}`} />
-          </SliderTrack>
-        </Slider>
-        <ChapterButtons neighbors={neighbors} rtl={rtl()} go={(neighbor) => go(neighbor)}>
-          <p class="text-center text-[13px] text-muted-foreground tabular-nums">{pageLabel()}</p>
-        </ChapterButtons>
-      </BottomBar>
-
+              <p class="text-[13px] text-muted-foreground">
+                <Show when={mode() === "automatic"} fallback={reads()?.does}>
+                  <Show when={reads()} fallback="Chek is looking at the pages.">
+                    {(found) => (
+                      <>
+                        Reading as a {found().name.toLowerCase()}. {found().does}
+                      </>
+                    )}
+                  </Show>
+                </Show>{" "}
+                Kept for this series.
+              </p>
+            </div>
+          </Show>
+          {/* Only pages can sit side by side. */}
+          <Show when={flow() !== "scrolled"}>
+            <Choice
+              label="Two pages at once"
+              value={comicSettings().spreads}
+              options={[
+                { value: "automatic", label: "When wide" },
+                { value: "single", label: "Never" },
+                { value: "double", label: "Always" },
+              ]}
+              onChange={(spreads) => {
+                changeComicSettings({ spreads })
+                view?.setOptions({ spreads })
+              }}
+            />
+          </Show>
+        </>
+      }
+      slider={{
+        ref: slider,
+        label: "Page",
+        min: 0,
+        max: Math.max(count() - 1, 1),
+        value: shownPage(),
+        text: `Page ${shownPage() + 1} of ${count()}`,
+        disabled: count() < 2,
+        onDrag: setScrub,
+        onDrop: (page) => view?.goTo(page),
+      }}
+      caption={
+        <p class="text-center text-[13px] text-muted-foreground tabular-nums">{pageLabel()}</p>
+      }
+    >
       <ContentsDialog
-        open={contents()}
+        open={reading.contents()}
         rights={book.rights}
-        onOpenChange={(open) => {
-          setContents(open)
-          controls.hold("contents", open)
-        }}
+        onOpenChange={reading.showContents}
         title={book.toc ? undefined : "Chapters"}
         loading={!book.toc && !seriesList.error && seriesList() === undefined}
         error={book.toc ? undefined : seriesList.error}
@@ -467,8 +297,7 @@ export function ComicReader(props: { book: ComicBook }) {
           book.toc ? undefined : seriesItems().find((_, index) => seriesList()?.[index]?.current)
         }
         choose={(item) => {
-          setContents(false)
-          controls.hold("contents", false)
+          reading.showContents(false)
           if (!book.toc) {
             const entry = seriesList()?.[Number(item.href)]
             if (entry && !entry.current) {
@@ -483,8 +312,6 @@ export function ComicReader(props: { book: ComicBook }) {
         }}
       />
 
-      <ReadingHint controls={controls} scrolled={flow() === "scrolled"} />
-
       <ConflictDialog
         keeper={keeper}
         place={(other) => {
@@ -495,10 +322,10 @@ export function ComicReader(props: { book: ComicBook }) {
           const index = pageOf(other.locator)
           if (index === undefined) return
           keptPage = index
-          finished = (other.locator?.locations?.totalProgression ?? 0) >= 1
+          finished = isFinished(other.locator)
           view?.goTo(index)
         }}
       />
-    </div>
+    </ReaderFrame>
   )
 }
