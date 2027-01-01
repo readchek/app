@@ -435,7 +435,7 @@
 			repositoryURL = "https://github.com/readchek/chek-reader";
 			requirement = {
 				kind = revision;
-				revision = 1ff6c1f864525bf5236a5ee5c147d4fc134c95c7;
+				revision = 0eaf15863446936f9d80b10b13d53bd95a5732eb;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
