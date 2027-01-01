@@ -46,10 +46,6 @@ export function serverAddress(typed: string): string {
   } catch {
     throw new ApiError("Enter your Chek server's address, such as chek.example.com.", 0)
   }
-  // A page served over https can't reach a server on plain http.
-  if (url.protocol !== "https:" && location.protocol === "https:") {
-    throw new ApiError("Your Chek server needs an https address to be reached from the web app.", 0)
-  }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new ApiError("Enter your Chek server's address, such as chek.example.com.", 0)
   }
@@ -64,6 +60,18 @@ export function serverAddress(typed: string): string {
   ) {
     throw new ApiError(
       "Check the address. A Chek server's address has only letters, numbers, dots, dashes, and slashes.",
+      0,
+    )
+  }
+  // A page served over https can't reach a server on plain http.
+  // Neither has a server at home that's typed by its number in the network,
+  // since nobody can have a certificate for one.
+  const home =
+    !/^https:/i.test(typed.trim()) &&
+    /^(?:10|127|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.[\d.]+$/.test(url.hostname)
+  if ((url.protocol === "http:" || home) && location.protocol === "https:") {
+    throw new ApiError(
+      `This page can only reach a server with an https address. Your server has Chek built in, so open http://${url.host}${path} in this browser instead.`,
       0,
     )
   }
@@ -105,7 +113,11 @@ export async function request<T>(
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { code?: string; message?: string }
     throw new ApiError(
-      body.message ? sentence(body.message) : unexplained(server, response.status),
+      body.message
+        ? sentence(body.message)
+        : response.headers.get("Content-Type")?.startsWith("text/html") && response.status === 404
+          ? notChek(server)
+          : unexplained(server, response.status),
       response.status,
       body.code,
       body,
@@ -114,7 +126,12 @@ export async function request<T>(
   // Some answers have no body, such as 204 and the 202 of a scan that was
   // started; an empty body isn't JSON.
   const text = await response.text()
-  return (text ? JSON.parse(text) : undefined) as T
+  try {
+    return (text ? JSON.parse(text) : undefined) as T
+  } catch {
+    // Some other website's page, or a Wi-Fi network's own sign-in page.
+    throw new ApiError(notChek(server), response.status)
+  }
 }
 
 /** What to say when `server` gave no answer at all, which is often this device's own connection. */
@@ -127,6 +144,9 @@ export function unreachable(server?: string): ApiError {
     0,
   )
 }
+
+const notChek = (server: string) =>
+  `${new URL(server).host} answered, but not as a Chek server. Check the address.`
 
 /** What to say about an error answer without words, which isn't from Chek but from something in front of it. */
 function unexplained(server: string, status: number): string {

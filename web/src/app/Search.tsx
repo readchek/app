@@ -99,7 +99,7 @@ export function Search() {
       actions={
         <Button variant="outline" size="sm" onClick={() => openSearch(query())}>
           <SearchIcon />
-          Search again
+          {query() ? "Search again" : "Search"}
         </Button>
       }
     >
