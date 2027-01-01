@@ -29,10 +29,13 @@ const app = [
 // The book reader's frame shows a publication's own pages. It runs in a
 // sandbox of its own origin, takes the book's styles, images and fonts as
 // blob URLs, runs only the reader's scripts, and reaches nothing on the
-// network. Only this app may frame it.
+// network. Only this app may frame it. Its scripts' address is written out
+// beside 'self', which matches nothing in a sandboxed frame in Safari 26.5
+// on iPhone: books there stayed blank.
+const domain = Bun.argv[2] === "demo" ? "demo.chek.page" : "app.chek.page"
 const frame = [
   "default-src 'none'",
-  "script-src 'self'",
+  `script-src 'self' https://${domain}/reader-frame/`,
   "style-src 'unsafe-inline' blob:",
   "img-src blob: data:",
   "font-src blob: data:",
