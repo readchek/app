@@ -23,7 +23,7 @@ export function SearchField(props: {
     <TextField
       value={typed()}
       onChange={type}
-      class="relative mb-8 block max-w-md [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:left-3.5 [&>svg]:size-[18px] [&>svg]:-translate-y-1/2 [&>svg]:text-muted-foreground"
+      class="relative mb-8 block max-w-md flex-1 [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:left-3.5 [&>svg]:size-[18px] [&>svg]:-translate-y-1/2 [&>svg]:text-muted-foreground"
     >
       <Search />
       <TextFieldLabel class="sr-only">Search {props.name}</TextFieldLabel>

@@ -234,7 +234,7 @@ test.concurrent("a new screen takes focus and is announced, and Back returns to 
 // as the keyboard or a screen reader gets to them.
 test.concurrent("a long grid can be read, tabbed through and come back to", () =>
   on("/shared/chek.test/libraries/1", {}, async (page) => {
-    await page.route(/\/libraries\/1\/series/, (route) => {
+    await page.route(/\/libraries\/1\/series\?/, (route) => {
       const start = Number(new URL(route.request().url()).searchParams.get("cursor") ?? 0)
       const items = Array.from({ length: Math.min(100, 400 - start) }, (_, index) => ({
         id: start + index + 1,
@@ -267,6 +267,56 @@ test.concurrent("a long grid can be read, tabbed through and come back to", () =
     await page.waitForFunction(() => document.activeElement?.id === "main")
     await page.goBack()
     await page.waitForFunction(() => document.activeElement?.textContent?.includes("Long Run 300."))
+  }))
+
+test.concurrent("a long library is sorted and jumped through from the keyboard", () =>
+  on("/shared/chek.test/libraries/1", {}, async (page) => {
+    const asked: string[] = []
+    await page.route(/\/libraries\/1\/series\/letters/, (route) =>
+      route.fulfill({ json: { items: ["#", "A", "M"] } }),
+    )
+    await page.route(/\/libraries\/1\/series\?/, (route) => {
+      const query = new URL(route.request().url()).searchParams
+      asked.push(`${query.get("sort") ?? ""}:${query.get("from") ?? ""}`)
+      const items = Array.from({ length: 60 }, (_, index) => ({
+        id: index + 1,
+        libraryId: 1,
+        title: `Long Run ${index + 1}.`,
+        publicationCount: 1,
+        coverPublicationId: null,
+      }))
+      return route.fulfill({ json: { items } })
+    })
+    await page.reload({ waitUntil: "networkidle" })
+
+    await page.getByRole("button", { name: "Jump to a letter" }).focus()
+    await page.keyboard.press("Enter")
+    await page.getByRole("dialog", { name: "Jump to a letter" }).waitFor()
+    expect(await violations(page)).toEqual([])
+    await page.getByRole("button", { name: "M", exact: true }).focus()
+    await page.keyboard.press("Enter")
+    await page.waitForURL(/from=M/)
+    await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("From M"))
+
+    await page.getByRole("button", { name: "Sort by Title" }).focus()
+    await page.keyboard.press("Enter")
+    await page.getByRole("menuitemradio", { name: "Title", checked: true }).waitFor()
+    // Once it has faded in. A menu is drawn outside the landmarks on purpose.
+    await page.waitForTimeout(600)
+    expect((await violations(page)).filter((found) => !found.startsWith("region:"))).toEqual([])
+    await page.getByRole("menuitemradio", { name: "Recently read" }).focus()
+    await page.keyboard.press("Enter")
+    await page.waitForURL(/sort=read$/)
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes("Recently read"))
+    expect(asked.slice(-3)).toEqual([":", ":M", "read:"])
+  }))
+
+test.concurrent("a server that can't sort shows no choice of it", () =>
+  on("/shared/chek.test/libraries/1", {}, async (page) => {
+    await page.route(/\/series\/letters/, (route) => route.fulfill({ status: 404, json: {} }))
+    await page.reload({ waitUntil: "networkidle" })
+    await page.getByRole("link", { name: /Night Ferry/ }).waitFor()
+    expect(await page.getByRole("button", { name: /Sort by|letter/ }).count()).toBe(0)
   }))
 
 for (const path of readers) {

@@ -77,6 +77,11 @@ const shared = createRoute({ getParentRoute: () => app, path: "/shared", compone
 const library = createRoute({
   getParentRoute: () => app,
   path: "/shared/$server/libraries/$libraryId",
+  // By title from the first one when neither is there.
+  validateSearch: (search: Record<string, unknown>): { sort?: "added" | "read"; from?: string } =>
+    search.sort === "added" || search.sort === "read"
+      ? { sort: search.sort }
+      : textOf({ from: search.from === undefined ? "" : String(search.from) }, "from"),
   component: Library,
 })
 
