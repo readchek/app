@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createMemo } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link, useParams } from "@tanstack/solid-router"
+import { Failure } from "../../components/Notice.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { accountByKey, accountKey } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen } from "../AppShell.tsx"
@@ -9,7 +10,6 @@ import { Cover } from "../Cover.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "../titles.ts"
 import { accountProblem } from "./data.ts"
-import { Failure } from "./Library.tsx"
 import { Detail, DetailPlaceholder, bookDetail } from "./Series.tsx"
 
 const roles: Record<string, string> = {

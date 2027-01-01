@@ -1,18 +1,14 @@
-import { type JSX, Match, Show, Switch, createEffect, createSignal, onCleanup } from "solid-js"
+import { Match, Show, Switch, createEffect, createSignal, onCleanup } from "solid-js"
+import { BusyButton } from "../components/BusyButton.tsx"
+import { Failure, StatusNotice } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
+import { createTask } from "../lib/task.ts"
 import { Link, useNavigate, useParams } from "@tanstack/solid-router"
-import { AlertCircle, CheckCircle, Spinner } from "../components/icons.tsx"
+import { AlertCircle } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
 import { Checkbox, CheckboxLabel } from "../components/ui/checkbox.tsx"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog.tsx"
+import { Dialog, DialogContent } from "../components/ui/dialog.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
 import { Skeleton } from "../components/ui/skeleton.tsx"
 import { Heading, adminSession } from "./AdminShell.tsx"
@@ -36,18 +32,9 @@ import {
   updateLibrary,
   users,
 } from "./api.ts"
-import { ago, call, count, message } from "./util.ts"
+import { Section, ConfirmRemoval } from "./parts.tsx"
+import { ago, call, count } from "./util.ts"
 import { folderError, found, moveError } from "./words.ts"
-
-/** A titled part of a screen, set apart by a rule like the settings page's lists. */
-export function Section(props: { title: string; children: JSX.Element }) {
-  return (
-    <section class="grid gap-3">
-      <h2 class="text-[22px] leading-tight tracking-[-0.03em]">{props.title}</h2>
-      {props.children}
-    </section>
-  )
-}
 
 /**
  * What the library holds: how much, with the way to start reading, or why
@@ -122,32 +109,29 @@ function Move(props: { library: Library; onMoved: (library: Library) => void }) 
   const [writeProgress, setWriteProgress] = createSignal(
     props.library.source?.progressUserId != null,
   )
-  const [busy, setBusy] = createSignal(false)
-  const [status, setStatus] = createSignal<{ text: string; ok: boolean }>()
+  const { busy, status, setStatus, run } = createTask()
   const folder = () => props.library.kind === "folder"
   const scanning = () => props.library.scan.status === "scanning"
 
-  const submit = async (event: SubmitEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const form = event.currentTarget as HTMLFormElement
     const change = folder()
       ? { path: path().trim() }
       : sourceSettings(type(), new FormData(form), writeProgress())
-    setBusy(true)
-    setStatus(undefined)
-    try {
-      const moved = await call(updateLibrary(session, props.library.id, change))
+    void run(async () => {
+      const moved = await call(updateLibrary(session, props.library.id, change)).catch(
+        (failure) => {
+          const text = moveError(failure)
+          throw new Error(folder() ? folderError(text, path().trim()) : text)
+        },
+      )
       form.querySelectorAll<HTMLInputElement>("[name=apiKey], [name=password]").forEach((field) => {
         field.value = ""
       })
       props.onMoved(moved)
       setStatus({ text: "Saved. A scan has started.", ok: true })
-    } catch (failure) {
-      const text = moveError(failure)
-      setStatus({ text: folder() ? folderError(text, path().trim()) : text, ok: false })
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -173,30 +157,18 @@ function Move(props: { library: Library; onMoved: (library: Library) => void }) 
       >
         <FolderField value={path()} onChange={setPath} />
       </Show>
-      <Show when={status()}>
-        {(shown) => (
-          <Alert
-            variant={shown().ok ? "success" : "destructive"}
-            role={shown().ok ? "status" : "alert"}
-          >
-            {shown().ok ? <CheckCircle /> : <AlertCircle />}
-            <p>{shown().text}</p>
-          </Alert>
-        )}
-      </Show>
-      <Button
+      <StatusNotice status={status()} />
+      <BusyButton
         type="submit"
         variant="outline"
         class="justify-self-start"
+        busy={busy()}
         disabled={
           busy() || scanning() || (folder() && path().trim() === (props.library.path ?? ""))
         }
       >
-        <Show when={busy()}>
-          <Spinner />
-        </Show>
         {folder() ? "Change folder" : "Save sign-in"}
-      </Button>
+      </BusyButton>
       <Show when={scanning() && !status()}>
         <p class="text-sm text-muted-foreground">This can change once the scan ends.</p>
       </Show>
@@ -217,8 +189,7 @@ export function LibraryDetail() {
     () => shown.latest && { id: id(), scan: shown.latest.scan },
     ({ id }) => call(libraryContents(session, id)),
   )
-  const [status, setStatus] = createSignal<{ text: string; ok: boolean }>()
-  const [busy, setBusy] = createSignal<"scan" | "rename" | "delete">()
+  const { busy, status, setStatus, run } = createTask<"scan" | "rename" | "delete">()
   const [confirming, setConfirming] = createSignal(false)
 
   createEffect(() => {
@@ -230,48 +201,33 @@ export function LibraryDetail() {
   const readers = () =>
     people()?.filter((p) => p.role === "reader" && p.libraryIds.includes(id())) ?? []
 
-  const run = async (what: "scan" | "rename" | "delete", action: () => Promise<void>) => {
-    setBusy(what)
-    setStatus(undefined)
-    try {
-      await action()
-    } catch (failure) {
-      setStatus({ text: message(failure), ok: false })
-    } finally {
-      setBusy(undefined)
-    }
-  }
-
   const scan = () =>
-    run("scan", async () => {
+    run(async () => {
       await call(scanLibrary(session, id()))
       await refetch()
-    })
+    }, "scan")
 
   const rename = (event: SubmitEvent) => {
     event.preventDefault()
     const name = String(new FormData(event.currentTarget as HTMLFormElement).get("name")).trim()
-    void run("rename", async () => {
+    void run(async () => {
       mutate(await call(updateLibrary(session, id(), { name })))
       setStatus({ text: "Renamed.", ok: true })
-    })
+    }, "rename")
   }
 
   const remove = () =>
-    run("delete", async () => {
+    run(async () => {
       await call(deleteLibrary(session, id()))
       setConfirming(false)
       void navigate({ to: "/admin/libraries" })
-    })
+    }, "delete")
 
   return (
     <Switch>
       <Match when={shown.error}>
         <Heading title="Library" />
-        <Alert variant="destructive">
-          <AlertCircle />
-          <p>{message(shown.error)}</p>
-        </Alert>
+        <Failure error={shown.error} />
       </Match>
       <Match when={shown.latest}>
         {(current) => (
@@ -297,25 +253,18 @@ export function LibraryDetail() {
                     </Show>
                     <ScanFailures library={current()} />
                   </div>
-                  <Button
+                  <BusyButton
                     variant="outline"
                     size="sm"
-                    disabled={busy() !== undefined || current().scan.status === "scanning"}
+                    disabled={busy() || current().scan.status === "scanning"}
                     onClick={() => void scan()}
+                    busy={busy("scan")}
                   >
-                    <Show when={busy() === "scan"}>
-                      <Spinner />
-                    </Show>
                     Scan now
-                  </Button>
+                  </BusyButton>
                 </div>
                 <Show when={current().scan.status === "failed" && current().scan.error}>
-                  {(error) => (
-                    <Alert variant="destructive">
-                      <AlertCircle />
-                      <p>{error()}</p>
-                    </Alert>
-                  )}
+                  {(error) => <Failure error={error()} />}
                 </Show>
                 <Show when={contents.latest}>
                   {(found) => (
@@ -368,31 +317,19 @@ export function LibraryDetail() {
                     <TextFieldLabel class="sr-only">Name</TextFieldLabel>
                     <TextFieldInput />
                   </TextField>
-                  <Button
+                  <BusyButton
                     type="submit"
                     variant="outline"
                     class="h-12"
-                    disabled={busy() !== undefined}
+                    disabled={busy()}
+                    busy={busy("rename")}
                   >
-                    <Show when={busy() === "rename"}>
-                      <Spinner />
-                    </Show>
                     Rename
-                  </Button>
+                  </BusyButton>
                 </form>
               </Section>
 
-              <Show when={status()}>
-                {(shownStatus) => (
-                  <Alert
-                    variant={shownStatus().ok ? "success" : "destructive"}
-                    role={shownStatus().ok ? "status" : "alert"}
-                  >
-                    {shownStatus().ok ? <CheckCircle /> : <AlertCircle />}
-                    <p>{shownStatus().text}</p>
-                  </Alert>
-                )}
-              </Show>
+              <StatusNotice status={status()} />
 
               <Show when={current().source?.type !== "extension"}>
                 <Section title={current().kind === "folder" ? "Folder" : "Address and sign-in"}>
@@ -419,34 +356,16 @@ export function LibraryDetail() {
             </div>
             <Dialog open={confirming()} onOpenChange={setConfirming}>
               <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Delete {current().name}?</DialogTitle>
-                  <DialogDescription>
-                    Everyone loses their progress, bookmarks and highlights in it. Adding it again
-                    finds the books, but not those. This can't be undone.
-                  </DialogDescription>
-                </DialogHeader>
-                <Show when={status() && !status()!.ok}>
-                  <Alert variant="destructive">
-                    <AlertCircle />
-                    <p>{status()!.text}</p>
-                  </Alert>
-                </Show>
-                <DialogFooter>
-                  <Button variant="outline" onClick={() => setConfirming(false)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={busy() !== undefined}
-                    onClick={() => void remove()}
-                  >
-                    <Show when={busy() === "delete"}>
-                      <Spinner />
-                    </Show>
-                    Delete library
-                  </Button>
-                </DialogFooter>
+                <ConfirmRemoval
+                  title={`Delete ${current().name}?`}
+                  detail="Everyone loses their progress, bookmarks and highlights in it. Adding it again finds the books, but not those. This can't be undone."
+                  action="Delete library"
+                  busy={busy("delete")}
+                  disabled={busy()}
+                  status={status()}
+                  onConfirm={() => void remove()}
+                  onCancel={() => setConfirming(false)}
+                />
               </DialogContent>
             </Dialog>
           </>

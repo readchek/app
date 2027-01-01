@@ -9,9 +9,10 @@ import {
   TextFieldLabel,
 } from "../components/ui/text-field.tsx"
 import { ApiError } from "../api.ts"
+import { message } from "../lib/message.ts"
 import { adminSession } from "./AdminShell.tsx"
 import { type Uploaded, uploadFile } from "./api.ts"
-import { call, count, message } from "./util.ts"
+import { call, count } from "./util.ts"
 import { isBook, uploadPath } from "./words.ts"
 
 type Item = {

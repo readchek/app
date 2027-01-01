@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "../components/ui/select.tsx"
 import { Choice } from "../components/Choice.tsx"
+import { Failure } from "../components/Notice.tsx"
 import { type Account, accountKey, accounts, host } from "./accounts.ts"
 import { Screen } from "./AppShell.tsx"
 import { type PublicationSummary, comicFormats, coverPath, search } from "./client.ts"
@@ -26,7 +27,6 @@ import {
   ShelfPlaceholder,
   matchCount,
 } from "./Shelf.tsx"
-import { Failure } from "./shared/Library.tsx"
 import { clearRecentSearches, keepRecentSearch, recentSearches } from "./searches.ts"
 import { openSearch } from "./SearchPalette.tsx"
 import { readableLibraries } from "./shared/data.ts"
