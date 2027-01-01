@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { assistantCommands, atLeast } from "../app/settings/assistant.ts"
-import { folderError, found } from "./words.ts"
+import { folderError, found, onlyHere } from "./words.ts"
 
 test("a folder the server can't find says where the server looks", () => {
   const said = folderError(
@@ -57,4 +57,11 @@ test("an answer with no body, such as a started scan's 202, isn't read as JSON",
   } finally {
     globalThis.fetch = real
   }
+})
+
+test("an address that only works on this computer is told apart", () => {
+  expect(["http://localhost:8080", "http://127.0.0.1", "http://[::1]:8080"].every(onlyHere)).toBe(
+    true,
+  )
+  expect(["https://chek.example.org", "http://192.168.1.20:8080"].some(onlyHere)).toBe(false)
 })

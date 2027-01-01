@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createSignal } from "solid-js"
 import { BusyButton } from "../components/BusyButton.tsx"
+import { Copyable } from "../components/Copyable.tsx"
 import { Failure, StatusNotice } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
 import { createTask } from "../lib/task.ts"
@@ -26,6 +27,7 @@ import { Heading, adminSession } from "./AdminShell.tsx"
 import { createUser, deleteUser, libraries, updateUser, users } from "./api.ts"
 import { Section, ConfirmRemoval } from "./parts.tsx"
 import { ago, call } from "./util.ts"
+import { onlyHere } from "./words.ts"
 
 export function NewUser() {
   return <UserForm />
@@ -99,7 +101,7 @@ function UserForm(props: { user?: User }) {
           ok: true,
         })
       } else {
-        await call(
+        const added = await call(
           createUser(session, {
             name: String(form.get("name")).trim(),
             password,
@@ -107,7 +109,8 @@ function UserForm(props: { user?: User }) {
             libraryIds,
           }),
         )
-        void navigate({ to: "/admin/users" })
+        // Their page says what to send them.
+        void navigate({ to: "/admin/users/$userId", params: { userId: String(added.id) } })
       }
     }, "save")
   }
@@ -134,6 +137,25 @@ function UserForm(props: { user?: User }) {
             : "They sign in to the Chek app with this name and password."
         }
       />
+      <Show when={!yourself() && props.user}>
+        {(user) => (
+          <div class="mb-10">
+            <Section title="How they sign in">
+              <p class="text-[15px] leading-relaxed text-muted-foreground">
+                Send {user().name} this address, with their name and password. It opens in a
+                browser, and in the Chek app it goes in Add Shared Library.
+              </p>
+              <Copyable text={session.server} label="address" />
+              <Show when={onlyHere(session.server)}>
+                <p class="text-sm leading-snug text-muted-foreground">
+                  This address works only on this computer. From other devices, use this computer's
+                  name or address on your network.
+                </p>
+              </Show>
+            </Section>
+          </div>
+        )}
+      </Show>
       <form class="grid gap-8" onSubmit={submit}>
         <Show when={!editing()}>
           <div class="grid gap-4">
@@ -210,6 +232,11 @@ function UserForm(props: { user?: User }) {
                         </Checkbox>
                       )}
                     </For>
+                    <Show when={granted().length === 0}>
+                      <p class="py-3 text-sm text-muted-foreground">
+                        With none chosen, they can sign in but have nothing to read.
+                      </p>
+                    </Show>
                   </div>
                 )}
               </Match>
