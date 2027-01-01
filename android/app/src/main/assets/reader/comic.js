@@ -37,6 +37,13 @@ const styles = `
 .chek-comic-strip > .chek-comic-edge { width: 100%; }
 .chek-comic-stage > .chek-comic-edge { width: 100%; height: 100%; }
 .chek-comic-edge { user-select: text; -webkit-user-select: text; }
+.chek-comic-failure { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-sizing: border-box; padding: 16px; text-align: center; font: 500 15px/1.4 system-ui, sans-serif; }
+.chek-comic-stage > .chek-comic-failure { flex: 0 1 50%; align-self: stretch; }
+.chek-comic-stage > .chek-comic-failure:only-child { flex-basis: 100%; }
+.chek-comic-strip .chek-comic-failure { position: absolute; inset: 0; }
+.chek-comic-failure > p { margin: 0; opacity: 0.7; }
+.chek-comic-failure > button { min-height: 44px; padding: 0 20px; border: 1px solid currentColor; border-radius: 22px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.chek-comic-failure > button:disabled { opacity: 0.5; }
 .chek-comic-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 500 15px/1.4 system-ui, sans-serif; opacity: 0.6; pointer-events: none; }
 `;
 /**
@@ -51,6 +58,8 @@ export class ComicView {
     options;
     pages = new Map();
     loaded = new Map();
+    /** Sizes the source told without loading the page. */
+    sizes = new Map();
     controller = new AbortController();
     start = 0;
     flow = "paged";
@@ -150,10 +159,6 @@ export class ComicView {
             this.show(screenStart(target, this.spreadsShown), 0);
         }
     }
-    /** Whether something shows before the first page or after the last. */
-    get edges() {
-        return { before: this.ends.before !== undefined, after: this.ends.after !== undefined };
-    }
     turnPaged(direction) {
         const count = this.source.count;
         const result = turn({ start: this.start, edge: this.edge }, direction, {
@@ -161,7 +166,9 @@ export class ComicView {
             previous: previousScreen(this.start, this.spreadsShown),
             first: 0,
             last: screenStart(Math.max(count - 1, 0), this.spreadsShown),
-        }, this.edges);
+        }, 
+        // Whether something shows before the first page or after the last.
+        { before: this.ends.before !== undefined, after: this.ends.after !== undefined });
         switch (result.kind) {
             case "pages":
                 this.show(result.start, direction);
@@ -294,8 +301,12 @@ export class ComicView {
         this.edge = null;
         this.resetZoom();
         let flow = this.options.flow;
-        if (flow === "automatic")
+        if (flow === "automatic") {
+            // The page it opens at shows whichever way this goes.
+            if (this.source.count > 0)
+                this.load(this.start).catch(() => { });
             flow = (await this.looksLikeWebtoon()) ? "scrolled" : "paged";
+        }
         if (generation !== this.generation)
             return;
         this.flow = flow;
@@ -320,8 +331,18 @@ export class ComicView {
         const sample = [1, 2, 3, 4, 5].filter((index) => index < count);
         if (sample.length === 0)
             return false;
-        const sizes = await Promise.allSettled(sample.map((index) => this.load(index)));
+        const sizes = await Promise.allSettled(sample.map((index) => this.sizeOf(index)));
         return looksLikeStrip(sizes.flatMap((size) => (size.status === "fulfilled" ? [size.value] : [])));
+    }
+    async sizeOf(index) {
+        if (this.source.size && !this.pages.has(index)) {
+            const size = await this.source.size(index, this.controller.signal).catch(() => undefined);
+            if (size) {
+                this.sizes.set(index, size);
+                return size;
+            }
+        }
+        return this.load(index);
     }
     wantsSpreads() {
         switch (this.options.spreads) {
@@ -349,6 +370,25 @@ export class ComicView {
         else
             this.show(screenStart(this.start, spreads), 0);
     }
+    /** What stands where a page couldn't be loaded, with a button to try again. */
+    failure(page, retry) {
+        const failure = document.createElement("div");
+        failure.className = "chek-comic-failure";
+        const text = document.createElement("p");
+        text.setAttribute("role", "alert");
+        text.textContent = `${pageName(page)} couldn't be loaded.`;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Try again";
+        button.addEventListener("click", () => {
+            button.disabled = true;
+            // The keys go on turning pages once the button has gone.
+            this.element.focus({ preventScroll: true });
+            void retry();
+        });
+        failure.append(text, button);
+        return failure;
+    }
     status(text) {
         const status = document.createElement("p");
         status.className = "chek-comic-status";
@@ -374,20 +414,33 @@ export class ComicView {
             return image;
         });
         const generation = this.generation;
-        void Promise.all(pages.map((page) => this.load(page))).then((loaded) => {
-            if (generation !== this.generation || this.stage !== stage)
+        const gone = () => generation !== this.generation || this.stage !== stage;
+        const fill = async (page, place, loading) => {
+            try {
+                const { url } = await loading;
+                if (gone())
+                    return;
+                const image = images[pages.indexOf(page)];
+                image.src = url;
+                if (place !== image)
+                    place.replaceWith(image);
+            }
+            catch {
+                if (gone())
+                    return;
+                const failure = this.failure(page, () => fill(page, failure, this.load(page)));
+                place.replaceWith(failure);
+            }
+        };
+        // Both pages of a spread arrive together, and one that fails
+        // leaves the other to read.
+        const loading = pages.map((page) => this.load(page));
+        const shown = Promise.allSettled(loading).then(async () => {
+            if (gone())
                 return;
-            loaded.forEach((page, index) => (images[index].src = page.url));
-            this.report();
-        }, () => {
-            if (generation !== this.generation || this.stage !== stage)
-                return;
-            stage.replaceChildren();
-            const status = document.createElement("p");
-            status.className = "chek-comic-status";
-            status.setAttribute("role", "alert");
-            status.textContent = "This page couldn't be loaded. Turn back and forth to try again.";
-            stage.append(status);
+            await Promise.all(pages.map((page, index) => fill(page, images[index], loading[index])));
+            if (!gone())
+                this.report();
         });
         this.stage?.remove();
         this.stage = stage;
@@ -395,6 +448,15 @@ export class ComicView {
         if (motion !== 0)
             this.slideIn(stage, motion);
         this.report();
+        this.trim(start, keepBehind, keepAhead);
+        // The pages around it wait for this screen's own, so they don't
+        // take its share of a slow connection.
+        void shown.then(() => {
+            if (!gone())
+                this.loadAround(start);
+        });
+    }
+    loadAround(start) {
         // The next few screens load while this one is read, so turning
         // shows them at once.
         let ahead = start;
@@ -412,7 +474,6 @@ export class ComicView {
                 this.load(page).catch(() => { });
             }
         }
-        this.trim(start, keepBehind, keepAhead);
     }
     /** Shows what's before the first page or after the last, as a screen of its own. */
     showEdge(edge, motion) {
@@ -451,7 +512,7 @@ export class ComicView {
         // has, so the column doesn't jump much as they arrive.
         let ratio = 1.5;
         for (let index = 0; index < this.source.count; index++) {
-            const known = this.loaded.get(index);
+            const known = this.loaded.get(index) ?? this.sizes.get(index);
             if (known)
                 ratio = known.height / known.width;
             const slot = document.createElement("div");
@@ -477,9 +538,10 @@ export class ComicView {
                 const index = Number(slot.dataset.page);
                 if (slot.querySelector("img"))
                     continue;
-                this.load(index).then((page) => {
+                const fill = () => this.load(index).then((page) => {
                     if (generation !== this.generation || slot.querySelector("img"))
                         return;
+                    slot.replaceChildren();
                     // Moved since the last scroll event, perhaps.
                     this.opened.check();
                     const image = document.createElement("img");
@@ -489,7 +551,12 @@ export class ComicView {
                     slot.style.aspectRatio = `${page.width} / ${page.height}`;
                     slot.append(image);
                     this.opened.restore();
-                }, () => { });
+                }, () => {
+                    if (generation !== this.generation || slot.querySelector("img"))
+                        return;
+                    slot.replaceChildren(this.failure(index, fill));
+                });
+                void fill();
             }
         }, { root: this.element, rootMargin: "150% 0px" });
         for (const slot of this.slots)
@@ -522,7 +589,6 @@ export class ComicView {
         if (low !== this.start) {
             this.start = low;
             this.trim(low, scrollKeep, scrollKeep);
-            this.report();
         }
         this.report();
     }
