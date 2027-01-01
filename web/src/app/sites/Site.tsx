@@ -8,7 +8,8 @@ import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
 import { SearchField } from "../SearchField.tsx"
-import { accountProblem, createRouteAccount } from "../shared/data.ts"
+import { SignedOut } from "../SignedOut.tsx"
+import { createRouteAccount } from "../shared/data.ts"
 import { siteInfo, siteSeriesPage } from "./data.ts"
 import { SiteFailure } from "./SiteFailure.tsx"
 
@@ -47,7 +48,7 @@ export function Site() {
       title={name() || (info.loading ? "" : "Site")}
       back={<Breadcrumbs trail={[{ label: "Sites", to: { to: "/sites" } }]} />}
     >
-      <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
+      <Show when={account()} fallback={<SignedOut server={params().server} />}>
         {(current) => (
           <>
             {/* Each search reaches the site itself, so it waits a little longer than a library's. */}
