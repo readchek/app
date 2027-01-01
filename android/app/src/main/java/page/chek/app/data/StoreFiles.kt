@@ -40,7 +40,6 @@ object StoreFiles {
                 Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (e: IOException) {
                 temporary.delete()
-                throw e
             }
         }
     }
