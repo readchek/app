@@ -2,7 +2,15 @@ import { type JSX, Match, type Resource, Show, Switch, onCleanup } from "solid-j
 import { ApiError } from "../../api.ts"
 import { message } from "../../lib/message.ts"
 import { createResource } from "../../lib/resource.ts"
-import { DrmError, Epub, type Publication, TextBook, comicPageIndex } from "@readchek/reader"
+import {
+  DrmError,
+  Epub,
+  FictionBook,
+  KindleBook,
+  type Publication,
+  TextBook,
+  comicPageIndex,
+} from "@readchek/reader"
 import type { PdfDocument } from "@readchek/reader/pdf"
 import { Link, useNavigate, useParams } from "@tanstack/solid-router"
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url"
@@ -328,9 +336,9 @@ export function warm(account: Account, paths: string[]) {
 /** Whether the server said there's nothing there, so that asking again can't help. */
 const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
 
-/** What formats that don't open yet say. */
+/** What formats the reader doesn't know, such as a newer server's, say. */
 export const laterFormat =
-  "This kind of book opens on the web in a later version. Comics, EPUB, PDF, plain text and Markdown open now."
+  "This kind of book doesn't open on the web yet. Comics, EPUB, MOBI, AZW3, FictionBook, PDF, plain text and Markdown do."
 
 /** A book file, opened in the reader its format needs. */
 export type OpenedFile =
@@ -357,25 +365,7 @@ export async function openBook(
   format: string,
   fileName: string,
 ): Promise<OpenedFile | undefined> {
-  const open: ((file: Blob | ArrivingFile) => Promise<OpenedFile>) | undefined =
-    format === "epub"
-      ? async (file) => ({ kind: "book", publication: await Epub.open(file) })
-      : format === "txt"
-        ? async (file) => ({
-            kind: "book",
-            publication: await TextBook.plainText(await whole(file), fileName),
-          })
-        : format === "markdown"
-          ? async (file) => ({
-              kind: "book",
-              publication: await TextBook.markdown(await whole(file), fileName),
-            })
-          : format === "pdf"
-            ? async (file) => {
-                const { PdfDocument } = await loadPdf()
-                return { kind: "pdf", pdf: await PdfDocument.open(await whole(file), pdfFiles) }
-              }
-            : undefined
+  const open = opener(format, fileName)
   if (!open) return undefined
   // pdf.js loads only when a PDF opens, while its file does.
   if (format === "pdf") loadPdf().catch(() => {})
@@ -399,6 +389,35 @@ export async function openBook(
       `This book couldn't be opened. Its file may be damaged: ${error instanceof Error ? error.message : "the reader can't read it."}`,
       { cause: error },
     )
+  }
+}
+
+/** What opens a format's files, or undefined when the reader can't yet. */
+function opener(
+  format: string,
+  fileName: string,
+): ((file: Blob | ArrivingFile) => Promise<OpenedFile>) | undefined {
+  const book = async (publication: Promise<Publication>): Promise<OpenedFile> => ({
+    kind: "book",
+    publication: await publication,
+  })
+  switch (format) {
+    case "epub":
+      return (file) => book(Epub.open(file))
+    case "mobi":
+    case "azw3":
+      return async (file) => book(KindleBook.open(await whole(file)))
+    case "fb2":
+      return async (file) => book(FictionBook.open(await whole(file)))
+    case "txt":
+      return async (file) => book(TextBook.plainText(await whole(file), fileName))
+    case "markdown":
+      return async (file) => book(TextBook.markdown(await whole(file), fileName))
+    case "pdf":
+      return async (file) => {
+        const { PdfDocument } = await loadPdf()
+        return { kind: "pdf", pdf: await PdfDocument.open(await whole(file), pdfFiles) }
+      }
   }
 }
 
