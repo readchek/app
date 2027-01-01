@@ -22,6 +22,8 @@ export function MarkMenu(props: {
   class?: string
   /** Whether it covers every book in a series. */
   all?: boolean
+  /** Saves the book's file, when it has one to save. */
+  onDownload?: () => void
 }) {
   const verb = () => (props.all ? "Mark all as" : "Mark as")
   // Not modal, which would hide the page behind it from a screen reader.
@@ -48,6 +50,11 @@ export function MarkMenu(props: {
           <DropdownMenuItem onSelect={() => props.onMark("unread")}>
             {verb()} unread
           </DropdownMenuItem>
+        </Show>
+        <Show when={props.onDownload}>
+          {(download) => (
+            <DropdownMenuItem onSelect={() => download()()}>Download file</DropdownMenuItem>
+          )}
         </Show>
       </DropdownMenuContent>
     </DropdownMenu>
