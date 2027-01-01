@@ -29,13 +29,6 @@ export const Lock = () => (
   </svg>
 )
 
-export const Phone = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
-    <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
-    <path d="M10.5 18.5h3" />
-  </svg>
-)
-
 export const ArrowUpRight = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
     <path d="M7 17 17 7M8 7h9v9" />

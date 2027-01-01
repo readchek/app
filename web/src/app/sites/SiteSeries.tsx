@@ -31,7 +31,7 @@ import { createPagedList } from "../paged.ts"
 import { paragraphs } from "../shared/Book.tsx"
 import { Detail, DetailPlaceholder } from "../shared/Series.tsx"
 import { useTitle } from "../title.ts"
-import { accountProblem, routeAccount } from "../shared/data.ts"
+import { accountProblem, createRouteAccount } from "../shared/data.ts"
 import {
   type ChapterOrder,
   type RemoteChapter,
@@ -61,13 +61,7 @@ import { chapterTitle, statusLabel } from "./titles.ts"
 export function SiteSeries() {
   const params = useParams({ from: "/app/sites/$server/$extensionId/series" })
   const search = useSearch({ from: "/app/sites/$server/$extensionId/series" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createRouteAccount(() => params().server)
   const extensionId = () => params().extensionId
   const seriesId = () => search().id
 

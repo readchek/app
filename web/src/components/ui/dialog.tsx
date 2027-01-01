@@ -13,7 +13,6 @@ import { cn } from "../../lib/cn.ts"
 // Escape and gives the title and description to screen readers.
 
 const Dialog = DialogPrimitive.Root
-const DialogTrigger = DialogPrimitive.Trigger
 
 const DialogPortal: Component<DialogPrimitive.DialogPortalProps> = (props) => {
   const [, rest] = splitProps(props, ["children"])
@@ -131,12 +130,4 @@ const DialogDescription = <T extends ValidComponent = "p">(
   )
 }
 
-export {
-  Dialog,
-  DialogTrigger,
-  DialogContent,
-  DialogHeader,
-  DialogFooter,
-  DialogTitle,
-  DialogDescription,
-}
+export { Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription }

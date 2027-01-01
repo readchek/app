@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from
 import { useNavigate } from "@tanstack/solid-router"
 import { createResource } from "../lib/resource.ts"
 import { cn } from "../lib/cn.ts"
-import { BookOpen, Building, Gear, Globe, Search } from "../components/icons.tsx"
+import { Search } from "../components/icons.tsx"
 import {
   CommandDialog,
   CommandGroup,
@@ -16,6 +16,7 @@ import { type Account, accountKey, accounts, host } from "./accounts.ts"
 import { coverPath, search } from "./client.ts"
 import { singleKeys } from "./keys.ts"
 import { Cover } from "./Cover.tsx"
+import { places } from "./places.ts"
 import { clearRecentSearches, keepRecentSearch, recentSearches, siteDelay } from "./searches.ts"
 import { installedExtensions, searchSite } from "./sites/api.ts"
 import { publicationTitle, seriesTitle } from "./titles.ts"
@@ -60,13 +61,6 @@ export function SearchButton(props: { class?: string; compact?: boolean }) {
     </button>
   )
 }
-
-const places = [
-  { to: "/", label: "Reading Now", icon: BookOpen },
-  { to: "/shared", label: "Shared", icon: Building },
-  { to: "/sites", label: "Sites", icon: Globe },
-  { to: "/settings", label: "Settings", icon: Gear },
-] as const
 
 /** How many matches each server and each site shows in the palette. */
 const shown = 6

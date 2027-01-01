@@ -18,7 +18,7 @@ import { Info } from "../../components/icons.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { cn } from "../../lib/cn.ts"
-import { type Account, accountByKey, accountKey } from "../accounts.ts"
+import { type Account, accountKey } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen, row } from "../AppShell.tsx"
 import {
   type PublicationSummary,
@@ -35,7 +35,7 @@ import { createPagedList } from "../paged.ts"
 import { Loading } from "../Shelf.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, titleFromFileName } from "../titles.ts"
-import { accountProblem, readableLibraries } from "./data.ts"
+import { accountProblem, readableLibraries, createRouteAccount } from "./data.ts"
 import { MarkMenu } from "./MarkMenu.tsx"
 import { isFinished as isFinishedPlace, markBook, markSeries } from "./marks.ts"
 import { readOn } from "./next.ts"
@@ -43,10 +43,7 @@ import { readOn } from "./next.ts"
 /** A series: its cover and title, the button that picks up where you are, and its books. */
 export function Series() {
   const params = useParams({ from: "/app/shared/$server/series/$seriesId" })
-  const account = createMemo(() => {
-    const found = accountByKey(params().server)
-    return found && !found.expired ? found : undefined
-  })
+  const account = createRouteAccount(() => params().server)
   const seriesId = () => Number(params().seriesId)
 
   const [info, { refetch }] = createResource(
