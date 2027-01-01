@@ -119,6 +119,8 @@ so in the PR rather than guessing.
 
 - Branch from `main`, keep each PR to one change, and merge by squash. Merging
   deploys the web app, so merge only with a maintainer's approval.
+- `main` only takes changes from the merge queue. Press "Merge when ready" or
+  turn on auto-merge. A direct merge or push is refused.
 - Fill in the PR template with "Before", "After" and "How" in plain language.
 - Update the README when requirements or usage change, and this file when a
   convention or decision changes.
