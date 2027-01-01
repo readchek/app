@@ -20,7 +20,7 @@ import {
   publication,
   seriesPublications,
 } from "../client.ts"
-import { forgetFile, loadFile } from "../files.ts"
+import { type ArrivingFile, forgetFile, openFile } from "../files.ts"
 import { useTitle } from "../title.ts"
 import { publicationTitle, seriesTitle } from "../titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
@@ -307,6 +307,8 @@ const pdfFiles = {
   standardFonts: `${import.meta.env.BASE_URL}pdfjs/standard_fonts/`,
 }
 
+const whole = (file: Blob | ArrivingFile) => (file instanceof Blob ? file : file.whole)
+
 /**
  * Downloads a book, or the one kept from before, and opens it, when its
  * format reads on the web. Other formats give undefined.
@@ -317,26 +319,38 @@ export async function openBook(
   format: string,
   fileName: string,
 ): Promise<OpenedFile | undefined> {
-  const open: ((file: Blob) => Promise<OpenedFile>) | undefined =
+  const open: ((file: Blob | ArrivingFile) => Promise<OpenedFile>) | undefined =
     format === "epub"
       ? async (file) => ({ kind: "book", publication: await Epub.open(file) })
       : format === "txt"
-        ? async (file) => ({ kind: "book", publication: await TextBook.plainText(file, fileName) })
+        ? async (file) => ({
+            kind: "book",
+            publication: await TextBook.plainText(await whole(file), fileName),
+          })
         : format === "markdown"
-          ? async (file) => ({ kind: "book", publication: await TextBook.markdown(file, fileName) })
+          ? async (file) => ({
+              kind: "book",
+              publication: await TextBook.markdown(await whole(file), fileName),
+            })
           : format === "pdf"
             ? async (file) => {
                 const { PdfDocument } = await loadPdf()
-                return { kind: "pdf", pdf: await PdfDocument.open(file, pdfFiles) }
+                return { kind: "pdf", pdf: await PdfDocument.open(await whole(file), pdfFiles) }
               }
             : undefined
   if (!open) return undefined
   // pdf.js loads only when a PDF opens, while its file does.
   if (format === "pdf") loadPdf().catch(() => {})
-  const file = await loadFile(account, path)
+  const file = await openFile(account, path)
   try {
-    return await open(file)
+    return await open(file).catch(async (error: unknown) => {
+      if (file instanceof Blob || error instanceof DrmError) throw error
+      // Whatever went wrong may be in how the parts came, so the file has
+      // the last word once it's all here.
+      return open(await file.whole)
+    })
   } catch (error) {
+    if (error instanceof ApiError) throw error
     if (error instanceof DrmError) {
       throw new Error("This book is copy-protected and opens only in the app it was bought from.", {
         cause: error,
