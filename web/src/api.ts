@@ -121,7 +121,7 @@ export async function request<T>(
 }
 
 // The server's messages are lowercase phrases, written to be embedded.
-function sentence(text: string): string {
+export function sentence(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".")
 }
 
