@@ -19,19 +19,27 @@ const types: Record<string, string> = {
   ".png": "image/png",
 }
 
+// A new CI machine has taken over 15 seconds to start Chrome, so the second
+// start is given far longer than the first.
+const firstStart = 15_000
+const secondStart = 60_000
+
+/** How long both starts can take together, for the hook that launches the browser. */
+export const launchLimit = firstStart + secondStart + 5_000
+
 /** A browser that's already on the machine: CI's Chrome, or the one CHROME_PATH names. */
 export async function launch(): Promise<Browser> {
   const executablePath = process.env.CHROME_PATH
   const which = executablePath ? { executablePath } : { channel: "chrome" }
   try {
-    return await chromium.launch({ ...which, timeout: 10_000 })
+    return await chromium.launch({ ...which, timeout: firstStart })
   } catch (error) {
     // Chrome sometimes hangs as it starts on a new CI machine. Starting it
     // again hides nothing about the app, since no check has run yet.
     console.log(
       `::warning::The browser didn't start, so it's started again: ${String(error).split("\n")[0]}`,
     )
-    return chromium.launch({ ...which, timeout: 15_000 })
+    return chromium.launch({ ...which, timeout: secondStart })
   }
 }
 
