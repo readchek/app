@@ -1,4 +1,5 @@
 import { For, type JSX, Match, Show, Switch, createSignal } from "solid-js"
+import { NameAndPassword } from "../components/SignInFields.tsx"
 import { BusyButton } from "../components/BusyButton.tsx"
 import { Failure, StatusNotice } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
@@ -288,14 +289,7 @@ function SignIn(props: { server: string; info: ServerInfo; onChange?: () => void
         </Show>
       </p>
       <form class="grid gap-4" onSubmit={submit}>
-        <TextField name="name" required>
-          <TextFieldLabel>Name</TextFieldLabel>
-          <TextFieldInput autocomplete="username" autocapitalize="off" />
-        </TextField>
-        <TextField name="password" required>
-          <TextFieldLabel>Password</TextFieldLabel>
-          <TextFieldInput type="password" autocomplete="current-password" />
-        </TextField>
+        <NameAndPassword />
         <StatusNotice status={status()} />
         <BusyButton
           type="submit"

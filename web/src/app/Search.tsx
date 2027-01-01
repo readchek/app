@@ -26,6 +26,7 @@ import {
   ShelfItem,
   ShelfPlaceholder,
   matchCount,
+  ListEnd,
 } from "./Shelf.tsx"
 import { clearRecentSearches, keepRecentSearch, recentSearches } from "./searches.ts"
 import { openSearch } from "./SearchPalette.tsx"
@@ -261,12 +262,7 @@ function Results(props: {
               />
             )}
           </LongCoverGrid>
-          <Show when={found.state() === "failed"}>
-            <div class="mt-8">
-              <Failure error={found.error()} retry={found.retry} />
-            </div>
-          </Show>
-          <div ref={found.sentinel} class="h-px" />
+          <ListEnd list={found} />
         </Match>
       </Switch>
     </section>

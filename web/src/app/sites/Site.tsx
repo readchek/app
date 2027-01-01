@@ -1,14 +1,13 @@
-import { Match, Show, Switch, createSignal, onCleanup } from "solid-js"
+import { Match, Show, Switch, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useNavigate, useParams, useSearch } from "@tanstack/solid-router"
 import { Failure } from "../../components/Notice.tsx"
-import { Search as SearchIcon } from "../../components/icons.tsx"
-import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
 import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
+import { SearchField } from "../SearchField.tsx"
 import { accountProblem, createRouteAccount } from "../shared/data.ts"
 import { siteInfo, siteSeriesPage } from "./data.ts"
 import { SiteFailure } from "./SiteFailure.tsx"
@@ -24,26 +23,15 @@ export function Site() {
     ({ account, id }) => siteInfo(account, id),
   )
 
-  const [typed, setTyped] = createSignal(search().q ?? "")
   const [query, setQuery] = createSignal((search().q ?? "").trim())
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // Leaving mid-pause mustn't navigate back here.
-  onCleanup(() => clearTimeout(timer))
-  // A site is asked once typing pauses, a little longer than a library,
-  // since each search reaches the site itself.
-  const type = (value: string) => {
-    setTyped(value)
-    clearTimeout(timer)
-    timer = setTimeout(() => {
-      const trimmed = value.trim()
-      setQuery(trimmed)
-      void navigate({
-        to: "/sites/$server/$extensionId",
-        params: params(),
-        search: trimmed ? { q: trimmed } : {},
-        replace: true,
-      })
-    }, 400)
+  const find = (query: string) => {
+    setQuery(query)
+    void navigate({
+      to: "/sites/$server/$extensionId",
+      params: params(),
+      search: query ? { q: query } : {},
+      replace: true,
+    })
   }
 
   const series = createPagedList(
@@ -62,19 +50,8 @@ export function Site() {
       <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
         {(current) => (
           <>
-            <TextField
-              value={typed()}
-              onChange={type}
-              class="relative mb-8 block max-w-md [&>svg]:absolute [&>svg]:top-1/2 [&>svg]:left-3.5 [&>svg]:size-[18px] [&>svg]:-translate-y-1/2 [&>svg]:text-muted-foreground"
-            >
-              <SearchIcon />
-              <TextFieldLabel class="sr-only">Search {name()}</TextFieldLabel>
-              <TextFieldInput
-                type="search"
-                class="ps-10"
-                placeholder={name() ? `Search ${name()}` : "Search"}
-              />
-            </TextField>
+            {/* Each search reaches the site itself, so it waits a little longer than a library's. */}
+            <SearchField name={name()} initial={search().q} delay={400} onSearch={find} />
             <Switch>
               <Match when={info.error}>
                 <Failure error={info.error} retry={() => void refetch()} />

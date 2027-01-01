@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createSignal, onMount } from "solid-js"
 import { message } from "../lib/message.ts"
+import { NameAndPassword, ServerAddress } from "../components/SignInFields.tsx"
 import { BusyButton } from "../components/BusyButton.tsx"
 import { Failure, StatusNotice } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
@@ -26,7 +27,6 @@ import { Alert } from "../components/ui/alert.tsx"
 import { Badge } from "../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
 import { Checkbox, CheckboxLabel } from "../components/ui/checkbox.tsx"
-import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
 import {
   RadioGroup,
   RadioGroupItem,
@@ -233,24 +233,8 @@ function SignIn(props: { server?: string; notice: string }) {
         Safari.
       </p>
       <form class="grid gap-4" onSubmit={submit}>
-        <TextField name="server" defaultValue={props.server ?? ""} required>
-          <TextFieldLabel>Server address</TextFieldLabel>
-          <TextFieldInput
-            placeholder="chek.example.com"
-            autocomplete="url"
-            inputmode="url"
-            autocapitalize="off"
-            spellcheck={false}
-          />
-        </TextField>
-        <TextField name="name" required>
-          <TextFieldLabel>Name</TextFieldLabel>
-          <TextFieldInput autocomplete="username" autocapitalize="off" />
-        </TextField>
-        <TextField name="password" required>
-          <TextFieldLabel>Password</TextFieldLabel>
-          <TextFieldInput type="password" autocomplete="current-password" />
-        </TextField>
+        <ServerAddress value={props.server ?? ""} />
+        <NameAndPassword />
         <StatusNotice status={status()} />
         <BusyButton type="submit" class="mt-2 w-full sm:w-auto sm:justify-self-start" busy={busy()}>
           Sign in

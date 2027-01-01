@@ -697,21 +697,25 @@ function CommentMenu(props: { comment: Comment; source: CommentSource }) {
   )
 }
 
-/** The commenter's picture from the site, or their initial while it loads or without one. */
-function CommentAvatar(props: { account: Account; author: Comment["author"] }) {
-  const [url] = createResource(
-    () => props.author.avatarUrl,
-    async (path) => URL.createObjectURL(await loadImage(props.account, path)),
+/** An address for a picture fetched through the server, once it's here, let go when it's replaced or put away. */
+function createImageUrl(account: Account, path: () => string | null | undefined) {
+  const [url] = createResource(path, async (path) =>
+    URL.createObjectURL(await loadImage(account, path)),
   )
+  const ready = () => (url.state === "ready" ? url() : undefined)
   createEffect(() => {
-    const made = url.state === "ready" ? url() : undefined
+    const made = ready()
     if (made) onCleanup(() => URL.revokeObjectURL(made))
   })
+  return ready
+}
+
+/** The commenter's picture from the site, or their initial while it loads or without one. */
+function CommentAvatar(props: { account: Account; author: Comment["author"] }) {
+  const url = createImageUrl(props.account, () => props.author.avatarUrl)
   return (
     <Avatar class="size-8" aria-hidden="true">
-      <Show when={url.state === "ready" && url()}>
-        {(src) => <AvatarImage src={src()} alt="" />}
-      </Show>
+      <Show when={url()}>{(src) => <AvatarImage src={src()} alt="" />}</Show>
       <AvatarFallback class="text-[13px] font-semibold text-muted-foreground">
         {props.author.name.slice(0, 1).toUpperCase()}
       </AvatarFallback>
@@ -721,16 +725,9 @@ function CommentAvatar(props: { account: Account; author: Comment["author"] }) {
 
 /** A picture attached to a comment, fetched through the server like a page. */
 function CommentImage(props: { account: Account; path: string }) {
-  const [url] = createResource(
-    () => props.path,
-    async (path) => URL.createObjectURL(await loadImage(props.account, path)),
-  )
-  createEffect(() => {
-    const made = url.state === "ready" ? url() : undefined
-    if (made) onCleanup(() => URL.revokeObjectURL(made))
-  })
+  const url = createImageUrl(props.account, () => props.path)
   return (
-    <Show when={url.state === "ready" && url()}>
+    <Show when={url()}>
       {(src) => (
         <img
           src={src()}

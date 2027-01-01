@@ -1,6 +1,7 @@
 import { Match, Show, Switch, createSignal, onMount } from "solid-js"
 import { useNavigate, useSearch } from "@tanstack/solid-router"
 import { message } from "../lib/message.ts"
+import { NameAndPassword, ServerAddress } from "../components/SignInFields.tsx"
 import { BusyButton } from "../components/BusyButton.tsx"
 import { StatusNotice } from "../components/Notice.tsx"
 import {
@@ -17,7 +18,6 @@ import {
 import { Page } from "../components/Page.tsx"
 import { Spinner } from "../components/icons.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
-import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
 import { serverInfo } from "../admin/api.ts"
 import { createResource } from "../lib/resource.ts"
 import { createTask } from "../lib/task.ts"
@@ -201,25 +201,9 @@ function SignInForm() {
       <div class="grid gap-8">
         <form class="grid gap-4" onSubmit={submit}>
           <Show when={!bundled}>
-            <TextField name="server" defaultValue={search().server ?? ""} required>
-              <TextFieldLabel>Server address</TextFieldLabel>
-              <TextFieldInput
-                placeholder="chek.example.com"
-                autocomplete="url"
-                inputmode="url"
-                autocapitalize="off"
-                spellcheck={false}
-              />
-            </TextField>
+            <ServerAddress value={search().server ?? ""} />
           </Show>
-          <TextField name="name" required>
-            <TextFieldLabel>Name</TextFieldLabel>
-            <TextFieldInput autocomplete="username" autocapitalize="off" />
-          </TextField>
-          <TextField name="password" required>
-            <TextFieldLabel>Password</TextFieldLabel>
-            <TextFieldInput type="password" autocomplete="current-password" />
-          </TextField>
+          <NameAndPassword />
           <StatusNotice status={status()} />
           <BusyButton
             type="submit"
