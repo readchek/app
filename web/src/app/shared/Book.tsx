@@ -8,9 +8,10 @@ import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen } from "../AppShell.tsx"
 import { coverPath, progress, publication } from "../client.ts"
 import { Cover } from "../Cover.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "../titles.ts"
-import { accountProblem, createRouteAccount } from "./data.ts"
+import { createRouteAccount } from "./data.ts"
 import { MarkMenu } from "./MarkMenu.tsx"
 import { type Mark, isFinished, markBook } from "./marks.ts"
 import { Detail, DetailPlaceholder, bookDetail } from "./Series.tsx"
@@ -75,7 +76,7 @@ export function Book() {
     <Screen title="" back={<Breadcrumbs trail={trail()} />} detail>
       <Switch>
         <Match when={!account()}>
-          <Failure error={accountProblem(params().server)} />
+          <SignedOut server={params().server} />
         </Match>
         <Match when={book.error}>
           <Failure error={book.error} retry={() => void refetch()} />

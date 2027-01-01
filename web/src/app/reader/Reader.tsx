@@ -22,6 +22,7 @@ import {
   seriesPublications,
 } from "../client.ts"
 import { forgetFile, loadFile } from "../files.ts"
+import { SignInLink } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { publicationTitle, seriesTitle } from "../titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
@@ -93,6 +94,7 @@ export function Reader() {
   return (
     <ReadingScreen
       unit="book"
+      server={params().server}
       account={account()}
       complete={Number.isInteger(id())}
       opened={opened}
@@ -259,6 +261,8 @@ const words = {
 /** The full screen a book or a chapter opens in, saying why when it doesn't. */
 export function ReadingScreen<T extends object>(props: {
   unit: keyof typeof words
+  /** The server the address names, to sign in to. */
+  server: string
   account: Account | undefined
   /** Whether the address says what to open. */
   complete: boolean
@@ -275,7 +279,7 @@ export function ReadingScreen<T extends object>(props: {
     >
       <Switch>
         <Match when={!props.account || props.account.expired}>
-          <Message title="Sign in to read" text={said().signIn} signIn={props.account?.server} />
+          <Message title="Sign in to read" text={said().signIn} signIn={props.server} />
         </Match>
         <Match when={!props.complete}>
           <Message title={said().title} text={said().incomplete} />
@@ -402,9 +406,9 @@ export function Message(props: {
         </Show>
         <Show when={props.signIn}>
           {(server) => (
-            <Link to="/sign-in" search={{ server: server() }} class={buttonVariants()}>
+            <SignInLink server={server()} class={buttonVariants()}>
               Sign in
-            </Link>
+            </SignInLink>
           )}
         </Show>
         <Link to="/" class={buttonVariants({ variant: "outline" })}>

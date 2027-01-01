@@ -138,6 +138,7 @@ export function SiteReader() {
   return (
     <ReadingScreen
       unit="chapter"
+      server={params().server}
       account={account()}
       complete={Boolean(search().series && search().chapter)}
       opened={opened}

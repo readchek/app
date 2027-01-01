@@ -33,9 +33,10 @@ import { Cover } from "../Cover.tsx"
 import { placeOf } from "../known.ts"
 import { createPagedList } from "../paged.ts"
 import { Loading } from "../Shelf.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, titleFromFileName } from "../titles.ts"
-import { accountProblem, readableLibraries, createRouteAccount } from "./data.ts"
+import { readableLibraries, createRouteAccount } from "./data.ts"
 import { MarkMenu } from "./MarkMenu.tsx"
 import { isFinished as isFinishedPlace, markBook, markSeries } from "./marks.ts"
 import { readOn } from "./next.ts"
@@ -165,7 +166,7 @@ export function Series() {
     <Screen title="" back={<Breadcrumbs trail={trail()} />} detail>
       <Switch>
         <Match when={!account()}>
-          <Failure error={accountProblem(params().server)} />
+          <SignedOut server={params().server} />
         </Match>
         <Match when={info.error}>
           <Failure error={info.error} retry={() => void refetch()} />

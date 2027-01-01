@@ -29,9 +29,10 @@ import { Breadcrumbs, Screen, row } from "../AppShell.tsx"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { paragraphs } from "../shared/Book.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { Detail, DetailPlaceholder } from "../shared/Series.tsx"
 import { useTitle } from "../title.ts"
-import { accountProblem, createRouteAccount } from "../shared/data.ts"
+import { createRouteAccount } from "../shared/data.ts"
 import {
   type ChapterOrder,
   type RemoteChapter,
@@ -101,7 +102,7 @@ export function SiteSeries() {
     >
       <Switch>
         <Match when={!account()}>
-          <Failure error={accountProblem(params().server)} />
+          <SignedOut server={params().server} />
         </Match>
         <Match when={series.error}>
           <SiteFailure
