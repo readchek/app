@@ -21,7 +21,10 @@ runs:
         java-version: 21
     - name: Install the Android platform
       shell: bash
-      run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+      # `yes` is cut off once every license is accepted, which isn't a failure.
+      run: |
+        set +o pipefail
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
     - if: github.ref == 'refs/heads/main'
       uses: actions/cache@v6
       with:

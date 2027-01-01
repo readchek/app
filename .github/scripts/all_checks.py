@@ -23,6 +23,8 @@ import urllib.request
 from datetime import datetime
 
 LOG_LINES = 40
+# The last thing a step printed, for a tool whose errors aren't known here.
+LAST_LINES = 12
 # Lines that say what went wrong, from the tools these jobs run.
 TELLING = re.compile(
     r"##\[error\]|\berror(\[\w+\])?:|^\(fail\)|✘|✗|✖|^not ok|FAILED|FAILURE:|panicked at|"
@@ -72,10 +74,14 @@ def over_budget(jobs, budgets):
 
 
 def telling(log):
-    """The lines of a job's log that say what failed, or its last lines."""
+    """The lines of a job's log that say what failed, and the last ones before it did."""
     lines = [ANSI.sub("", re.sub(r"^\ufeff?\S+Z ", "", line)).rstrip() for line in log.splitlines()]
-    found = [line for line in lines if TELLING.search(line)]
-    return (found or [line for line in lines if line])[-LOG_LINES:]
+    lines = [line for line in lines if line]
+    # What follows the step's exit is only cleaning up.
+    end = next((at for at, line in enumerate(lines) if "##[error]Process completed" in line), len(lines))
+    found = [at for at in range(end) if TELLING.search(lines[at])]
+    last = range(max(0, end - LAST_LINES), end)
+    return [lines[at] for at in sorted({*found[-LOG_LINES:], *last})]
 
 
 class NoAuthRedirect(urllib.request.HTTPRedirectHandler):
