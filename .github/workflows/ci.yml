@@ -1,23 +1,55 @@
 name: CI
 
+# A pull request runs the jobs for what it changes, which the "changes" job
+# decides. The merge queue and main run every job, whatever changed. "All
+# checks" at the end is the one check a merge requires, so a new job belongs
+# in its `needs`, in .github/scripts/changes.sh and in .github/ci-budgets.json.
+#
 # Pushes to other branches are covered by their pull request, so running on
 # both would build every commit twice.
 on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
 
+# A newer push to a pull request stops the run for the older one. On main a run
+# that has started finishes, and only the newest waiting one follows it, so a
+# busy day still gets answers.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 # The iOS job runs on the maintainers' Mac mini when the SELF_HOSTED_MAC
 # repository variable is "true", and on GitHub's runners otherwise. Pull
 # requests from forks always use GitHub's runners, so code from outside the
 # repository never runs on our machines.
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ios: ${{ steps.changes.outputs.ios }}
+      web: ${{ steps.changes.outputs.web }}
+      web-browser: ${{ steps.changes.outputs.web-browser }}
+      android-tests: ${{ steps.changes.outputs.android-tests }}
+      android-build: ${{ steps.changes.outputs.android-build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The pull request merged into its base, and that base.
+          fetch-depth: 2
+      - id: changes
+        run: .github/scripts/changes.sh | tee -a "$GITHUB_OUTPUT"
+
   ios:
     name: iOS app
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
     runs-on: ${{ vars.SELF_HOSTED_MAC == 'true' && github.event.pull_request.head.repo.fork != true && fromJSON('["self-hosted","chek-mac"]') || 'xcode-27' }}
     # Under two minutes on the Mac and ten on GitHub's runners. A stuck run
     # stops here instead of holding the Mac for GitHub's six-hour limit.
@@ -127,6 +159,8 @@ jobs:
 
   web:
     name: Web app
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -150,6 +184,8 @@ jobs:
   # seconds, rather than waiting for the job above to hand its build over.
   web-browser:
     name: Web app in a browser (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.web-browser == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -170,3 +206,56 @@ jobs:
       - run: bun run test:a11y
         env:
           SHARD: ${{ matrix.shard }}/3
+
+  # The Android app's tests run on the Java machine, with no phone or emulator.
+  android-tests:
+    name: Android tests
+    needs: changes
+    if: needs.changes.outputs.android-tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/android-setup
+        with:
+          cache: tests
+      - run: ./gradlew :app:testDebugUnitTest
+
+  # The release build, signed with a throwaway debug key. Pull requests get
+  # theirs from the Android release workflow, which also keeps the APK.
+  android-build:
+    name: Android release build
+    needs: changes
+    if: needs.changes.outputs.android-build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/android-setup
+        with:
+          cache: release
+      - run: ./gradlew :app:assembleRelease
+
+  # The one check a merge requires. It runs even when a job fails or is
+  # skipped, because GitHub counts a check that was skipped as passed.
+  all-checks:
+    name: All checks
+    if: always()
+    needs: [changes, ios, web, web-browser, android-tests, android-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 .github/scripts/all_checks.py
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
