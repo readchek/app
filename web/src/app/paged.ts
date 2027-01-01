@@ -11,6 +11,11 @@ type Kept = { items: unknown[]; cursor: string | undefined }
 const kept = new Map<string, Kept>()
 const keptLimit = 12
 
+/** Forgets what the list called `name` had loaded, so it's asked for again. */
+export function forgetList(name: string) {
+  kept.delete(name)
+}
+
 /**
  * A list the server sends a page at a time, loaded further as its end
  * comes near the screen. At most one page is asked for at a time, and a

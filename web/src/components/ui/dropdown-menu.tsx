@@ -5,6 +5,7 @@ import * as DropdownMenuPrimitive from "@kobalte/core/dropdown-menu"
 import type { PolymorphicProps } from "@kobalte/core/polymorphic"
 
 import { cn } from "../../lib/cn.ts"
+import { Check } from "../icons.tsx"
 
 // solid-ui's dropdown menu: a list of actions beside the button that opens
 // it. Kobalte moves focus through it with the arrow keys and closes it on
@@ -58,6 +59,22 @@ const DropdownMenuItem = <T extends ValidComponent = "div">(
   )
 }
 
+const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup
+
+/** One of a few choices, with a check on the one that's made. */
+const DropdownMenuRadioItem: Component<{ value: string; children: JSX.Element }> = (props) => (
+  <DropdownMenuPrimitive.RadioItem
+    value={props.value}
+    closeOnSelect
+    class="relative flex cursor-default items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-[14px] outline-none select-none data-[highlighted]:bg-muted [&_svg]:size-4"
+  >
+    {props.children}
+    <DropdownMenuPrimitive.ItemIndicator>
+      <Check />
+    </DropdownMenuPrimitive.ItemIndicator>
+  </DropdownMenuPrimitive.RadioItem>
+)
+
 const DropdownMenuGroup = DropdownMenuPrimitive.Group
 
 const DropdownMenuLabel: Component<{ children: JSX.Element }> = (props) => (
@@ -77,5 +94,7 @@ export {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
 }
