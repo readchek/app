@@ -3,10 +3,22 @@
 // build with `bun run test:a11y`. What needs a person and a screen reader is
 // on the checklist instead.
 
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { afterAll, beforeAll, test as bunTest, expect } from "bun:test"
 import type { Browser, Page, Route } from "playwright-core"
 import { type Options, launch, open } from "./browser.ts"
 import { reading } from "./server.ts"
+
+// CI splits the checks over several machines: SHARD=2/3 runs every third one,
+// from the second. Together the shards run each check exactly once.
+const [shard, shards] = (process.env.SHARD ?? "1/1").split("/").map(Number) as [number, number]
+if (!(Number.isInteger(shard) && Number.isInteger(shards) && shard >= 1 && shard <= shards))
+  throw new Error(`SHARD must be like 2/3, not ${process.env.SHARD}`)
+let listed = 0
+const test = {
+  concurrent(name: string, check: () => Promise<void>) {
+    if (listed++ % shards === shard - 1) bunTest.concurrent(name, check)
+  },
+}
 
 const site = "/sites/chek.test/page.chek.peppercarrot"
 const chapter =
