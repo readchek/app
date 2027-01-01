@@ -1,9 +1,12 @@
 // Covers and pages need the account's token, which an <img src> can't send,
 // so they're fetched here and shown from object URLs. Fetched images are
 // kept in the Cache API, keyed by their address without the token, so a
-// return visit shows them at once.
+// return visit shows them at once. Every image leaves here typed by its
+// own bytes, never by the server's Content-Type, so an object URL made
+// from one can't open as a page; see imageType.ts.
 
 import type { Account } from "./accounts.ts"
+import { typedImage } from "./imageType.ts"
 
 const cacheName = "chek-images-1"
 // Covers change only when a file does. A week keeps them fresh enough
@@ -29,7 +32,9 @@ async function fetchImage(account: Account, url: string): Promise<Blob> {
   const cache = await openCache()
   const cached = await cache?.match(url)
   if (cached && Date.now() - Number(cached.headers.get(storedAt)) < freshFor) {
-    return cached.blob()
+    // Typed again on the way out: an entry kept by an older version has
+    // the type its server sent.
+    return typedImage(await cached.blob())
   }
   let response: Response
   try {
@@ -40,10 +45,10 @@ async function fetchImage(account: Account, url: string): Promise<Blob> {
   }
   if (!response.ok) {
     // An image the server can't give now is better shown stale than not at all.
-    if (cached) return cached.blob()
+    if (cached) return typedImage(await cached.blob())
     throw new Error(`The server answered ${response.status} for an image.`)
   }
-  const blob = await response.blob()
+  const blob = await typedImage(await response.blob())
   if (cache) {
     const headers = new Headers({ "Content-Type": blob.type, [storedAt]: String(Date.now()) })
     void cache.put(url, new Response(blob, { headers })).catch(() => {})
@@ -88,7 +93,7 @@ export async function loadLiveImage(account: Account, path: string): Promise<Blo
     headers: { Authorization: `Bearer ${account.token}` },
   })
   if (!response.ok) throw new Error(`The server answered ${response.status} for an image.`)
-  return response.blob()
+  return typedImage(await response.blob())
 }
 
 /** Forgets every kept image, such as when the last account signs out. */

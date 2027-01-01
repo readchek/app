@@ -115,12 +115,20 @@ Chek Reader for the web, the `@readchek/reader` package, in a `WebView`.
 
 The package is in `app/src/main/assets/reader/`, served to the WebView from
 an `https` origin by `WebViewAssetLoader`. Most of it is a copy of
-chek-reader's `Web/dist`. Two files are the app's own:
+chek-reader's `Web/dist`. Three files are the app's own:
 
-- `host.html` is the page the WebView loads.
+- `host.html` is the page the WebView loads, and `host.css` its styles.
 - `host.js` drives Chek Reader from the app. The app calls `window.chek` with
-  `evaluateJavascript`. The page answers through the `ChekHost` JavaScript
-  interface in `reader/BookReader.kt`.
+  `evaluateJavascript`. The page answers through `ChekHost`, a message
+  listener in `reader/BookReader.kt` that only this page is given.
+
+A book is untrusted. `BookReader.kt` answers every request the WebView makes
+itself: the reader's assets and the book's file, each with a content security
+policy, and nothing else, so a book reaches neither the network nor the
+device. Nothing navigates, `ChekHost` hears only the top page at the app's own
+origin, and a link out of a book opens only if it's `https` and the reader
+agrees. The host page's policy allows no inline styles or scripts, which is
+why its styles are in a file.
 
 To take a new Chek Reader release, copy its `Web/dist` over the assets. Leave
 out the type declarations and `pdf.js`, which the app doesn't use. With
@@ -131,5 +139,5 @@ rsync -a --exclude '*.d.ts' --exclude pdf.js \
 	../../chek-reader/Web/dist/ app/src/main/assets/reader/
 ```
 
-`host.js` isn't in `Web/dist`, so the copy keeps it. Then open a book of each
+The app's own three files aren't in `Web/dist`, so the copy keeps them. Then open a book of each
 kind to check that it still reads.

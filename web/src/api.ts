@@ -50,7 +50,24 @@ export function serverAddress(typed: string): string {
   if (url.protocol !== "https:" && location.protocol === "https:") {
     throw new ApiError("Your Chek server needs an https address to be reached from the web app.", 0)
   }
-  return url.origin + url.pathname.replace(/\/+$/, "")
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new ApiError("Enter your Chek server's address, such as chek.example.com.", 0)
+  }
+  // The address is shown to copy, and put in a command to paste into a
+  // terminal, and it may have come from a link rather than from typing. A
+  // URL's host and path can hold `;`, `$`, quotes and brackets, which no
+  // Chek server's address needs, so one with them is refused.
+  const path = url.pathname.replace(/\/+$/, "")
+  if (
+    !/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/i.test(url.hostname) ||
+    !/^[A-Za-z0-9._~/-]*$/.test(path)
+  ) {
+    throw new ApiError(
+      "Check the address. A Chek server's address has only letters, numbers, dots, dashes, and slashes.",
+      0,
+    )
+  }
+  return url.origin + path
 }
 
 /** Whether this build is the admin panel the Chek server serves itself, at its own address. */

@@ -5,11 +5,14 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -25,6 +28,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -45,6 +50,19 @@ import java.io.File
 import java.io.FileInputStream
 
 private const val HOST = "appassets.androidplatform.net"
+private const val ORIGIN = "https://$HOST"
+private const val READER = "/assets/reader/"
+private const val FRAME = "${READER}frame/"
+
+// The server sends these with the web app; here the app is its own server.
+// The host page takes scripts, styles and the book's file from the app only.
+private const val HOST_POLICY =
+    "default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// A book's pages: the reader's own scripts, the book's styles, pictures and
+// fonts as blob URLs, and nothing from the network.
+private const val FRAME_POLICY =
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
 /** The page past the last one, or before the first, when there's something there. */
 data class BookEnd(val label: String, val title: String?)
@@ -90,19 +108,56 @@ fun BookReader(
         WebView(context).apply {
             this.settings.javaScriptEnabled = true
             this.settings.domStorageEnabled = true
+            // The reader's files come through the loader below, never from files or content providers.
             this.settings.allowFileAccess = false
             this.settings.allowContentAccess = false
+            @Suppress("DEPRECATION")
+            this.settings.allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            this.settings.allowUniversalAccessFromFileURLs = false
+            this.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            this.settings.javaScriptCanOpenWindowsAutomatically = false
+            this.settings.setSupportMultipleWindows(false)
+            this.settings.setGeolocationEnabled(false)
             setBackgroundColor(theme.background.toArgb())
             webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                    loader.shouldInterceptRequest(request.url)
-                        // The app may use http:// on the local network; a book never may.
-                        ?: if (request.url.scheme == "http") WebResourceResponse(null, null, 403, "Forbidden", emptyMap(), null) else null
+                // Everything the reader shows is an app asset or the book's file, answered here
+                // with the policy for its page. Data URLs hold what they show. Nothing else is
+                // answered, whatever its scheme, so a book reaches neither the network nor the device.
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val url = request.url
+                    if (url.scheme == "data") return null
+                    val response = (if (url.scheme == "https" && url.host == HOST) loader.shouldInterceptRequest(url) else null)
+                        ?: return WebResourceResponse(null, null, 403, "Forbidden", emptyMap(), null)
+                    val path = url.path.orEmpty()
+                    val policy = when {
+                        path.startsWith(FRAME) -> FRAME_POLICY
+                        path.startsWith(READER) -> HOST_POLICY
+                        // The book's file is data the host page fetches, never a page.
+                        else -> "default-src 'none'; sandbox"
+                    }
+                    response.responseHeaders = response.responseHeaders.orEmpty() + mapOf(
+                        "Content-Security-Policy" to policy,
+                        "X-Content-Type-Options" to "nosniff",
+                        "Referrer-Policy" to "no-referrer",
+                    )
+                    return response
+                }
 
-                // Publication content never makes requests or navigates away. Book frames
-                // can load blob: and about: documents, which this also hears, and those stay.
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-                    request.url.scheme !in setOf("blob", "about", "data") && request.url.host != HOST
+                // Nothing navigates: the host page stays where it is, and a book's frames stay
+                // on the reader's own frame page. WebView doesn't ask about http and https in
+                // frames, which shouldInterceptRequest refuses instead. A frame's first, empty
+                // document and the blob documents the old comment here spoke of are let be;
+                // they hold no book content and reach nothing.
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val url = request.url
+                    val ours = url.scheme == "https" && url.host == HOST
+                    return when {
+                        request.isForMainFrame -> !(ours && url.path == "${READER}host.html")
+                        ours -> !url.path.orEmpty().startsWith(FRAME)
+                        else -> url.scheme !in setOf("blob", "about")
+                    }
+                }
 
                 // Left unhandled, a renderer killed for memory takes the whole app with it.
                 override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
@@ -119,6 +174,9 @@ fun BookReader(
         delay(45_000)
         if (!answered) currentFailure(ReaderFailure.Other("The book's page didn't load. Try opening it again."))
     }
+
+    // A link out of the book, waiting for the reader to say whether to open it.
+    var link by remember { mutableStateOf<Uri?>(null) }
 
     val bridge = remember {
         BookBridge { message ->
@@ -166,9 +224,11 @@ fun BookReader(
                 "tap" -> currentTap()
                 "comments" -> currentComments?.open?.invoke()
                 "leave" -> currentLeave(message["toward"]?.jsonPrimitive?.contentOrNull ?: "after")
-                "link" -> message["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }?.let {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
-                }
+                // A book's link leaves the app only as a secure web address, and only once
+                // the reader has seen where it goes and agreed.
+                "link" -> message["url"]?.jsonPrimitive?.contentOrNull?.let(Uri::parse)
+                    ?.takeIf { it.scheme == "https" && !it.host.isNullOrEmpty() && it.userInfo == null }
+                    ?.let { link = it }
                 "failed" -> currentFailure(
                     if (message["drm"]?.jsonPrimitive?.booleanOrNull == true) ReaderFailure.Protected
                     else ReaderFailure.Other(message["message"]?.jsonPrimitive?.contentOrNull)
@@ -178,8 +238,18 @@ fun BookReader(
     }
 
     DisposableEffect(webView) {
-        webView.addJavascriptInterface(bridge, "ChekHost")
-        webView.loadUrl("https://$HOST/assets/reader/host.html")
+        // The host page alone is given `ChekHost`. addJavascriptInterface would give it to
+        // every frame, a book's included. A message counts only from the top document at the
+        // app's own origin.
+        val listens = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        if (listens) {
+            WebViewCompat.addWebMessageListener(webView, "ChekHost", setOf(ORIGIN)) { _, message, origin, isMainFrame, _ ->
+                if (isMainFrame && origin.scheme == "https" && origin.host == HOST) message.data?.let(bridge::post)
+            }
+            webView.loadUrl("$ORIGIN${READER}host.html")
+        } else {
+            currentFailure(ReaderFailure.Other("Update Android System WebView to read this book."))
+        }
         session.navigator = object : ReaderNavigator {
             override fun next() = webView.evaluateJavascript("window.chek.next()", null)
             override fun previous() = webView.evaluateJavascript("window.chek.previous()", null)
@@ -195,7 +265,7 @@ fun BookReader(
         onDispose {
             bridge.close()
             session.navigator = null
-            webView.removeJavascriptInterface("ChekHost")
+            if (listens) WebViewCompat.removeWebMessageListener(webView, "ChekHost")
             webView.destroy()
         }
     }
@@ -219,18 +289,32 @@ fun BookReader(
     }
 
     AndroidView(factory = { webView }, modifier = modifier.fillMaxSize())
+
+    link?.let { target ->
+        AlertDialog(
+            onDismissRequest = { link = null },
+            title = { Text("Open ${target.host}?") },
+            text = { Text("This link leaves the book and opens in your browser: $target") },
+            confirmButton = {
+                TextButton(onClick = {
+                    link = null
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, target).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                }) { Text("Open Link") }
+            },
+            dismissButton = { TextButton(onClick = { link = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 /**
  * Hears the host page, and hands each message to the main thread. Messages
- * arrive on a binder thread and can still be queued when the reader
- * closes, so once [close]d nothing reaches the destroyed WebView.
+ * can still be queued when the reader closes, so once [close]d nothing
+ * reaches the destroyed WebView.
  */
 private class BookBridge(private val receive: (JsonObject) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var closed = false
 
-    @JavascriptInterface
     fun post(json: String) {
         if (closed) return
         val message = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return

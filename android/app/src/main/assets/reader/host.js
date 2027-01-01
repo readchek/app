@@ -1,10 +1,11 @@
 // Drives Chek Reader for the web inside the Android app's WebView. The app
-// calls `window.chek.*` with evaluateJavascript, and hears back through the
-// `ChekHost` JavaScript interface, one JSON message at a time.
+// calls `window.chek.*` with evaluateJavascript, and hears back through
+// `ChekHost`, one JSON message at a time. The app gives `ChekHost` to this
+// page only: a book's frames have another origin and never see it.
 import { BookView, Epub, TextBook, DrmError } from "./index.js"
 
 const host = window.ChekHost
-const send = (type, data = {}) => host?.post(JSON.stringify({ type, ...data }))
+const send = (type, data = {}) => host?.postMessage(JSON.stringify({ type, ...data }))
 const element = document.getElementById("book")
 let view
 let afterEnd

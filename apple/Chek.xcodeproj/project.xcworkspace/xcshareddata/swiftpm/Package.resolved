@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/readchek/chek-reader",
       "state" : {
-        "revision" : "9b5801dd9e9f52c0b51dd40ebba8e138cce064de",
-        "version" : "0.3.1"
+        "revision" : "9bb3222b745f945b0539d90e0a6c0ea2ad781f5c",
+        "version" : "0.4.0"
       }
     },
     {
