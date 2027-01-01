@@ -301,6 +301,32 @@ export async function answer(request: Request, backend: Backend): Promise<Respon
     return json(saved)
   }
 
+  // Marking a book, or a whole series, as finished or unread.
+  const finishing = method === "PUT" && parts[2] === "finished"
+  if (finishing || (method === "DELETE" && parts[2] === "progress")) {
+    const id = parts[1]!
+    const book = parts[0] === "publications"
+    const ids = book ? publications[id] && [id] : catalog.seriesPublications[id]?.map(String)
+    if (!ids) return missing()
+    for (const one of ids) {
+      const { revision, locator } = progressOf(backend, one)
+      const finished = (locator?.locations?.totalProgression ?? 0) >= 1
+      if (finishing ? finished : !locator) continue
+      backend.positions.save(one, {
+        revision: revision + 1,
+        locator: finishing
+          ? {
+              ...(locator ?? { href: "end", type: "text/plain" }),
+              locations: { ...locator?.locations, totalProgression: 1 },
+            }
+          : null,
+        device: "Chek on the web",
+        updatedAt: new Date().toISOString(),
+      })
+    }
+    return book ? json(progressOf(backend, id)) : new Response(null, { status: 204 })
+  }
+
   if (parts[0] === "me" && parts[1] === "extensions" && parts[2]) {
     return site(request, url, backend, decodeURIComponent(parts[2]), parts.slice(3).join("/"))
   }

@@ -1,7 +1,8 @@
 import { For, Match, Show, Switch, createMemo } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
+import { createTask } from "../../lib/task.ts"
 import { Link, useParams } from "@tanstack/solid-router"
-import { Failure } from "../../components/Notice.tsx"
+import { Failure, StatusNotice } from "../../components/Notice.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { accountByKey, accountKey } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen } from "../AppShell.tsx"
@@ -10,6 +11,8 @@ import { Cover } from "../Cover.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "../titles.ts"
 import { accountProblem } from "./data.ts"
+import { MarkMenu } from "./MarkMenu.tsx"
+import { type Mark, isFinished, markBook } from "./marks.ts"
 import { Detail, DetailPlaceholder, bookDetail } from "./Series.tsx"
 
 const roles: Record<string, string> = {
@@ -39,6 +42,13 @@ export function Book() {
       return { detail, saved }
     },
   )
+
+  const marking = createTask()
+  const mark = (as: Mark) =>
+    marking.run(async () => {
+      await markBook(account()!, Number(params().publicationId), as)
+      await refetch()
+    })
 
   useTitle(() => {
     if (!account() || book.error) return "Book didn't open"
@@ -73,7 +83,7 @@ export function Book() {
         <Match when={book.error}>
           <Failure error={book.error} retry={() => void refetch()} />
         </Match>
-        <Match when={book()}>
+        <Match when={book.latest}>
           {(loaded) => {
             const detail = () => loaded().detail
             const authors = () =>
@@ -113,18 +123,32 @@ export function Book() {
                   </>
                 }
                 actions={
-                  <Link
-                    to="/read/$server/$publicationId"
-                    params={{
-                      server: accountKey(account()!),
-                      publicationId: String(detail().id),
-                    }}
-                    class={buttonVariants({ class: "w-full sm:w-auto sm:px-8" })}
-                  >
-                    {status() && status() !== "Finished" ? `Continue · ${status()}` : "Read"}
-                  </Link>
+                  <div class="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+                    <Link
+                      to="/read/$server/$publicationId"
+                      params={{
+                        server: accountKey(account()!),
+                        publicationId: String(detail().id),
+                      }}
+                      class={buttonVariants({ class: "w-full sm:w-auto sm:px-8" })}
+                    >
+                      {status() && status() !== "Finished" ? `Continue · ${status()}` : "Read"}
+                    </Link>
+                    <MarkMenu
+                      title={publicationTitle(detail())}
+                      canFinish={!isFinished(loaded().saved)}
+                      canUnread={Boolean(loaded().saved.locator)}
+                      disabled={marking.busy()}
+                      onMark={(as) => void mark(as)}
+                    />
+                  </div>
                 }
               >
+                <Show when={marking.status()}>
+                  <div class="mb-4">
+                    <StatusNotice status={marking.status()} />
+                  </div>
+                </Show>
                 <Show when={detail().description}>
                   {(description) => (
                     <div class="mb-10 grid gap-3 text-[17px] leading-relaxed lg:text-[15px]">
