@@ -4,7 +4,7 @@ import { Link } from "@tanstack/solid-router"
 import { Failure } from "../../components/Notice.tsx"
 import { ChevronRight, Globe } from "../../components/icons.tsx"
 import { Badge, badgeVariants } from "../../components/ui/badge.tsx"
-import { buttonVariants } from "../../components/ui/button.tsx"
+import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { type Account, accountKey, accounts, host } from "../accounts.ts"
 import { Screen, row } from "../AppShell.tsx"
@@ -38,17 +38,21 @@ function ServerSites(props: { account: Account; showHost: boolean }) {
   // than only from the screen for adding and removing sites.
   const [updating, setUpdating] = createSignal<string>()
   const [updateError, setUpdateError] = createSignal<unknown>()
-  const update = async (extension: InstalledExtension) => {
-    setUpdating(extension.id)
+  const waiting = () =>
+    (list.error ? [] : (list() ?? [])).filter((extension) => extension.usable && extension.update)
+  const update = async (extensions: InstalledExtension[]) => {
     setUpdateError(undefined)
-    try {
-      await installExtension(props.account, extension.id, extension.repositoryId)
-      await refetch()
-    } catch (failure) {
-      setUpdateError(failure)
-    } finally {
-      setUpdating(undefined)
+    for (const extension of extensions) {
+      setUpdating(extension.id)
+      try {
+        await installExtension(props.account, extension.id, extension.repositoryId)
+      } catch (failure) {
+        // One that fails doesn't stop the others.
+        setUpdateError(failure)
+      }
     }
+    await refetch()
+    setUpdating(undefined)
   }
   // Series followed from a site land in a library that runs on its
   // extension; their newest chapters show here, as on iOS's Updates.
@@ -65,13 +69,24 @@ function ServerSites(props: { account: Account; showHost: boolean }) {
           {props.showHost ? host(props.account.server) : "Your sites"}
         </h2>
         <Show when={!props.account.user.demo}>
-          <Link
-            to="/sites/$server/manage"
-            params={{ server: accountKey(props.account) }}
-            class={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            Add or remove sites
-          </Link>
+          <div class="flex flex-wrap gap-2">
+            <Show when={waiting().length > 1}>
+              <Button
+                size="sm"
+                disabled={updating() !== undefined}
+                onClick={() => void update(waiting())}
+              >
+                Update all {waiting().length}
+              </Button>
+            </Show>
+            <Link
+              to="/sites/$server/manage"
+              params={{ server: accountKey(props.account) }}
+              class={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Add or remove sites
+            </Link>
+          </div>
         </Show>
       </div>
       <Switch>
@@ -128,7 +143,7 @@ function ServerSites(props: { account: Account; showHost: boolean }) {
                               "cursor-pointer disabled:cursor-default disabled:opacity-60",
                             )}
                             disabled={updating() !== undefined}
-                            onClick={() => void update(extension)}
+                            onClick={() => void update([extension])}
                           >
                             {updating() === extension.id ? "Updating…" : `Update to ${version()}`}
                             <span class="sr-only">, {extension.name}</span>
