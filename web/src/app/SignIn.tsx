@@ -1,5 +1,5 @@
 import { Match, Show, Switch, createSignal, onMount } from "solid-js"
-import { useNavigate, useSearch } from "@tanstack/solid-router"
+import { useNavigate, useParams, useRouter, useSearch } from "@tanstack/solid-router"
 import {
   ApiError,
   type Session,
@@ -18,7 +18,7 @@ import { Button, buttonVariants } from "../components/ui/button.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
 import { serverInfo } from "../admin/api.ts"
 import { createResource } from "../lib/resource.ts"
-import { account, addAccount, host } from "./accounts.ts"
+import { account, accountByKey, addAccount, host } from "./accounts.ts"
 import { Screen } from "./AppShell.tsx"
 
 function message(error: unknown): string {
@@ -90,16 +90,29 @@ export function AddServer() {
 
 function SignInForm() {
   const search = useSearch({ strict: false }) as () => { server?: string }
+  const params = useParams({ strict: false }) as () => { server?: string }
   const navigate = useNavigate()
+  const router = useRouter()
   const [error, setError] = createSignal("")
   const [busy, setBusy] = createSignal(false)
+
+  // Back to what was being opened: the screen that asked for the sign-in,
+  // or the one this form stands in for while there's no account.
+  const finish = () => {
+    const { server } = params()
+    if (history.state?.signInFrom) {
+      router.history.back()
+    } else if (location.pathname === "/sign-in" || (server && !accountByKey(server))) {
+      void navigate({ to: "/" })
+    }
+  }
 
   const run = async (signingIn: () => Promise<Session>) => {
     setBusy(true)
     setError("")
     try {
       addAccount(await signingIn())
-      void navigate({ to: "/" })
+      finish()
     } catch (failure) {
       setError(message(failure))
     } finally {
@@ -218,7 +231,11 @@ function SignInForm() {
       <div class="grid gap-8">
         <form class="grid gap-4" onSubmit={submit}>
           <Show when={!bundled}>
-            <TextField name="server" defaultValue={search().server ?? ""} required>
+            <TextField
+              name="server"
+              defaultValue={search().server ?? params().server ?? ""}
+              required
+            >
               <TextFieldLabel>Server address</TextFieldLabel>
               <TextFieldInput
                 placeholder="chek.example.com"

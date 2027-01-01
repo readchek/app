@@ -24,15 +24,14 @@ import {
 } from "../../components/ui/select.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { cn } from "../../lib/cn.ts"
-import { type Account, accountKey } from "../accounts.ts"
+import { type Account, accountKey, usableAccount } from "../accounts.ts"
 import { Breadcrumbs, Screen, row } from "../AppShell.tsx"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { paragraphs } from "../shared/Book.tsx"
-import { Failure } from "../shared/Library.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { Detail, DetailPlaceholder } from "../shared/Series.tsx"
 import { useTitle } from "../title.ts"
-import { accountProblem, routeAccount } from "../shared/data.ts"
 import {
   type ChapterOrder,
   type RemoteChapter,
@@ -62,13 +61,7 @@ import { chapterTitle, statusLabel } from "./titles.ts"
 export function SiteSeries() {
   const params = useParams({ from: "/app/sites/$server/$extensionId/series" })
   const search = useSearch({ from: "/app/sites/$server/$extensionId/series" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createMemo(() => usableAccount(params().server))
   const extensionId = () => params().extensionId
   const seriesId = () => search().id
 
@@ -108,7 +101,7 @@ export function SiteSeries() {
     >
       <Switch>
         <Match when={!account()}>
-          <Failure error={accountProblem(params().server)} />
+          <SignedOut server={params().server} />
         </Match>
         <Match when={series.error}>
           <SiteFailure

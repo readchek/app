@@ -3,13 +3,13 @@ import { createResource } from "../../lib/resource.ts"
 import { useNavigate, useParams, useSearch } from "@tanstack/solid-router"
 import { Search as SearchIcon } from "../../components/icons.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
-import { accountKey } from "../accounts.ts"
+import { accountKey, usableAccount } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { Failure } from "../shared/Library.tsx"
-import { accountProblem, routeAccount } from "../shared/data.ts"
 import { siteInfo, siteSeriesPage } from "./data.ts"
 import { SiteFailure } from "./SiteFailure.tsx"
 
@@ -18,13 +18,7 @@ export function Site() {
   const navigate = useNavigate()
   const params = useParams({ from: "/app/sites/$server/$extensionId" })
   const search = useSearch({ from: "/app/sites/$server/$extensionId" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createMemo(() => usableAccount(params().server))
   const [info, { refetch }] = createResource(
     () => account() && { account: account()!, id: params().extensionId },
     ({ account, id }) => siteInfo(account, id),
@@ -65,7 +59,7 @@ export function Site() {
       title={name() || (info.loading ? "" : "Site")}
       back={<Breadcrumbs trail={[{ label: "Sites", to: { to: "/sites" } }]} />}
     >
-      <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
+      <Show when={account()} fallback={<SignedOut server={params().server} />}>
         {(current) => (
           <>
             <TextField

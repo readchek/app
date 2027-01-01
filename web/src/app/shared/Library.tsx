@@ -6,27 +6,22 @@ import { ApiError } from "../../api.ts"
 import { Alert } from "../../components/ui/alert.tsx"
 import { Button } from "../../components/ui/button.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
-import { accountKey } from "../accounts.ts"
+import { accountKey, usableAccount } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { coverPath, librarySeries, search } from "../client.ts"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { publicationTitle, seriesTitle, titleFromFileName } from "../titles.ts"
-import { readableLibraries, accountProblem, routeAccount } from "./data.ts"
+import { readableLibraries } from "./data.ts"
 
 const pageSize = 60
 
 /** A library's series in a grid, with a search of the library above them. */
 export function Library() {
   const params = useParams({ from: "/app/shared/$server/libraries/$libraryId" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createMemo(() => usableAccount(params().server))
   const libraryId = () => Number(params().libraryId)
   const [library] = createResource(
     () => account(),
@@ -63,15 +58,7 @@ export function Library() {
       title={name() || (library.loading ? "" : "Library")}
       back={<Breadcrumbs trail={[{ label: "Shared", to: { to: "/shared" } }]} />}
     >
-      <Show
-        when={account()}
-        fallback={
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{accountProblem(params().server).message}</p>
-          </Alert>
-        }
-      >
+      <Show when={account()} fallback={<SignedOut server={params().server} />}>
         {(current) => (
           <>
             <TextField

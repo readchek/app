@@ -149,7 +149,7 @@ export function SiteReader() {
           <Message
             title="Sign in to read"
             text="Sign in to this site's server to read it."
-            signIn={account()?.server}
+            signIn={params().server}
           />
         </Match>
         <Match when={!search().series || !search().chapter}>

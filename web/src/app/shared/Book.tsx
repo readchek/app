@@ -2,13 +2,13 @@ import { For, Match, Show, Switch, createMemo } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link, useParams } from "@tanstack/solid-router"
 import { buttonVariants } from "../../components/ui/button.tsx"
-import { accountByKey, accountKey } from "../accounts.ts"
+import { accountKey, usableAccount } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen } from "../AppShell.tsx"
 import { coverPath, progress, publication } from "../client.ts"
 import { Cover } from "../Cover.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "../titles.ts"
-import { accountProblem } from "./data.ts"
 import { Failure } from "./Library.tsx"
 import { Detail, DetailPlaceholder, bookDetail } from "./Series.tsx"
 
@@ -28,10 +28,7 @@ const roles: Record<string, string> = {
 /** About a book: its cover, who made it, its description and details, and the button to read it. */
 export function Book() {
   const params = useParams({ from: "/app/shared/$server/books/$publicationId" })
-  const account = createMemo(() => {
-    const found = accountByKey(params().server)
-    return found && !found.expired ? found : undefined
-  })
+  const account = createMemo(() => usableAccount(params().server))
   const [book, { refetch }] = createResource(
     () => account() && { account: account()!, id: Number(params().publicationId) },
     async ({ account, id }) => {
@@ -68,7 +65,7 @@ export function Book() {
     <Screen title="" back={<Breadcrumbs trail={trail()} />} detail>
       <Switch>
         <Match when={!account()}>
-          <Failure error={accountProblem(params().server)} />
+          <SignedOut server={params().server} />
         </Match>
         <Match when={book.error}>
           <Failure error={book.error} retry={() => void refetch()} />

@@ -20,6 +20,7 @@ import {
   seriesPublications,
 } from "../client.ts"
 import { forgetFile, loadFile } from "../files.ts"
+import { SignInLink } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { publicationTitle, seriesTitle } from "../titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
@@ -81,7 +82,7 @@ export function Reader() {
           <Message
             title="Sign in to read"
             text="Sign in to this book's server to read it."
-            signIn={account()?.server}
+            signIn={params().server}
           />
         </Match>
         <Match when={!Number.isInteger(id())}>
@@ -351,9 +352,9 @@ export function Message(props: {
         </Show>
         <Show when={props.signIn}>
           {(server) => (
-            <Link to="/sign-in" search={{ server: server() }} class={buttonVariants()}>
+            <SignInLink server={server()} class={buttonVariants()}>
               Sign in
-            </Link>
+            </SignInLink>
           )}
         </Show>
         <Link to="/" class={buttonVariants({ variant: "outline" })}>

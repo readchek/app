@@ -84,3 +84,9 @@ export function accountKey(account: Account): string {
 export function accountByKey(key: string): Account | undefined {
   return accounts().find((a) => accountKey(a) === key)
 }
+
+/** The account a screen's address names, or undefined when it's missing or signed out. */
+export function usableAccount(key: string): Account | undefined {
+  const found = accountByKey(key)
+  return found?.expired ? undefined : found
+}

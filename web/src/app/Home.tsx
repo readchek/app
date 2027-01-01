@@ -16,6 +16,7 @@ import {
 import { Cover } from "./Cover.tsx"
 import { Screen } from "./AppShell.tsx"
 import { type Destination, Shelf, ShelfItem, ShelfPlaceholder } from "./Shelf.tsx"
+import { SignInLink } from "./SignedOut.tsx"
 import { Failure } from "./shared/Library.tsx"
 import { remember, remembered } from "./snapshot.ts"
 import {
@@ -47,13 +48,12 @@ export function Home() {
             <AlertCircle />
             <p>
               You were signed out of {host(account.server)}.{" "}
-              <Link
-                to="/sign-in"
-                search={{ server: account.server }}
+              <SignInLink
+                server={account.server}
                 class={buttonVariants({ variant: "link", size: "inline" })}
               >
                 Sign in again
-              </Link>
+              </SignInLink>
             </p>
           </Alert>
         )}

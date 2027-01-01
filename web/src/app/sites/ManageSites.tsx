@@ -6,10 +6,10 @@ import { Badge } from "../../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { announce, refocus } from "../../lib/announce.ts"
-import { type Account, host } from "../accounts.ts"
+import { type Account, host, usableAccount } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { Failure } from "../shared/Library.tsx"
-import { accountProblem, routeAccount } from "../shared/data.ts"
 import {
   type ContentFormat,
   availableExtensions,
@@ -50,13 +50,7 @@ const formatNames: Record<ContentFormat, string> = {
 /** The sites your server's repositories offer, to add, update or remove. */
 export function ManageSites() {
   const params = useParams({ from: "/app/sites/$server/manage" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createMemo(() => usableAccount(params().server))
 
   return (
     <Screen
@@ -65,7 +59,7 @@ export function ManageSites() {
       back={<Breadcrumbs trail={[{ label: "Sites", to: { to: "/sites" } }]} />}
       narrow
     >
-      <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
+      <Show when={account()} fallback={<SignedOut server={params().server} />}>
         {(current) => <SiteList account={current()} />}
       </Show>
     </Screen>

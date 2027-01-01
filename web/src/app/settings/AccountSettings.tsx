@@ -10,6 +10,7 @@ import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { ContentRatingsForm } from "../../routes/ContentSettings.tsx"
 import { type Account, accountByKey, expire, host } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import {
   type DeviceSession,
   changePassword,
@@ -46,17 +47,8 @@ export function AccountSettings() {
       narrow
     >
       <Switch>
-        <Match when={!account()}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>You're not signed in to this server. Add it in Settings.</p>
-          </Alert>
-        </Match>
-        <Match when={account()?.expired}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>This server signed you out. Sign in again from Settings to change your account.</p>
-          </Alert>
+        <Match when={!account() || account()?.expired}>
+          <SignedOut server={params().server} />
         </Match>
         <Match when={account()} keyed>
           {(current) => (
