@@ -49,6 +49,7 @@ const screens: Record<string, string> = {
   "/admin/libraries": "admin libraries",
   "/admin/libraries/new": "admin new library",
   "/admin/libraries/2": "admin library",
+  "/admin/libraries/3": "admin Komga library",
   "/admin/users": "admin people",
   "/admin/users/new": "admin new person",
   "/admin/users/2": "admin person",

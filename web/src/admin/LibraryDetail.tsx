@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "@tanstack/solid-router"
 import { AlertCircle, CheckCircle, Spinner } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
+import { Checkbox, CheckboxLabel } from "../components/ui/checkbox.tsx"
 import {
   Dialog,
   DialogContent,
@@ -18,17 +19,25 @@ import { Heading, adminSession } from "./AdminShell.tsx"
 import { SCAN_POLL_MS, ScanStatus, origin } from "./Libraries.tsx"
 import { ScanFailures } from "./ScanFailures.tsx"
 import {
+  FolderField,
+  SourceFields,
+  type SourceType,
+  sourceName,
+  sourceSettings,
+} from "./SourceFields.tsx"
+import { Upload } from "./Upload.tsx"
+import {
   type Library,
   type LibraryContents,
   deleteLibrary,
   library,
   libraryContents,
-  renameLibrary,
   scanLibrary,
+  updateLibrary,
   users,
 } from "./api.ts"
 import { ago, call, count, message } from "./util.ts"
-import { found } from "./words.ts"
+import { folderError, found, moveError } from "./words.ts"
 
 /** A titled part of a screen, set apart by a rule like the settings page's lists. */
 export function Section(props: { title: string; children: JSX.Element }) {
@@ -102,6 +111,99 @@ function Found(props: { library: Library; contents: LibraryContents; counting: b
   )
 }
 
+/**
+ * Points a library at the place its books moved to, which keeps everyone's
+ * progress where deleting the library and adding it again would lose it.
+ */
+function Move(props: { library: Library; onMoved: (library: Library) => void }) {
+  const session = adminSession()
+  const type = () => props.library.source?.type as SourceType
+  const [path, setPath] = createSignal(props.library.path ?? "")
+  const [writeProgress, setWriteProgress] = createSignal(
+    props.library.source?.progressUserId != null,
+  )
+  const [busy, setBusy] = createSignal(false)
+  const [status, setStatus] = createSignal<{ text: string; ok: boolean }>()
+  const folder = () => props.library.kind === "folder"
+  const scanning = () => props.library.scan.status === "scanning"
+
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault()
+    const form = event.currentTarget as HTMLFormElement
+    const change = folder()
+      ? { path: path().trim() }
+      : sourceSettings(type(), new FormData(form), writeProgress())
+    setBusy(true)
+    setStatus(undefined)
+    try {
+      const moved = await call(updateLibrary(session, props.library.id, change))
+      form.querySelectorAll<HTMLInputElement>("[name=apiKey], [name=password]").forEach((field) => {
+        field.value = ""
+      })
+      props.onMoved(moved)
+      setStatus({ text: "Saved. A scan has started.", ok: true })
+    } catch (failure) {
+      const text = moveError(failure)
+      setStatus({ text: folder() ? folderError(text, path().trim()) : text, ok: false })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form class="grid gap-4" onSubmit={submit}>
+      <p class="text-[15px] leading-relaxed text-muted-foreground">
+        {folder()
+          ? "If the files moved, choose their new folder. Books at the same place inside it keep everyone's progress."
+          : `If ${sourceName(type())} moved, or its account or key changed, enter the new ones. Books keep everyone's progress.`}
+      </p>
+      <Show
+        when={folder()}
+        fallback={
+          <>
+            <SourceFields type={type()} url={props.library.source?.url} />
+            <Checkbox checked={writeProgress()} onChange={setWriteProgress}>
+              <CheckboxLabel>
+                Write reading progress back to {sourceName(type())}, so its own apps resume where
+                Chek left off.
+              </CheckboxLabel>
+            </Checkbox>
+          </>
+        }
+      >
+        <FolderField value={path()} onChange={setPath} />
+      </Show>
+      <Show when={status()}>
+        {(shown) => (
+          <Alert
+            variant={shown().ok ? "success" : "destructive"}
+            role={shown().ok ? "status" : "alert"}
+          >
+            {shown().ok ? <CheckCircle /> : <AlertCircle />}
+            <p>{shown().text}</p>
+          </Alert>
+        )}
+      </Show>
+      <Button
+        type="submit"
+        variant="outline"
+        class="justify-self-start"
+        disabled={
+          busy() || scanning() || (folder() && path().trim() === (props.library.path ?? ""))
+        }
+      >
+        <Show when={busy()}>
+          <Spinner />
+        </Show>
+        {folder() ? "Change folder" : "Save sign-in"}
+      </Button>
+      <Show when={scanning() && !status()}>
+        <p class="text-sm text-muted-foreground">This can change once the scan ends.</p>
+      </Show>
+    </form>
+  )
+}
+
 export function LibraryDetail() {
   const session = adminSession()
   const navigate = useNavigate()
@@ -150,7 +252,7 @@ export function LibraryDetail() {
     event.preventDefault()
     const name = String(new FormData(event.currentTarget as HTMLFormElement).get("name")).trim()
     void run("rename", async () => {
-      mutate(await call(renameLibrary(session, id(), name)))
+      mutate(await call(updateLibrary(session, id(), { name })))
       setStatus({ text: "Renamed.", ok: true })
     })
   }
@@ -227,6 +329,12 @@ export function LibraryDetail() {
                 </p>
               </Section>
 
+              <Show when={current().kind === "folder"}>
+                <Section title="Add books">
+                  <Upload libraryId={current().id} onAdded={() => void refetch()} />
+                </Section>
+              </Show>
+
               <Section title="Who can read it">
                 <p class="text-[15px] leading-relaxed text-muted-foreground">
                   Every admin, and{" "}
@@ -284,6 +392,12 @@ export function LibraryDetail() {
                     <p>{shownStatus().text}</p>
                   </Alert>
                 )}
+              </Show>
+
+              <Show when={current().source?.type !== "extension"}>
+                <Section title={current().kind === "folder" ? "Folder" : "Address and sign-in"}>
+                  <Move library={current()} onMoved={(moved) => mutate(moved)} />
+                </Section>
               </Show>
 
               <Section title="Delete">
