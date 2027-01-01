@@ -1,5 +1,6 @@
-import { Match, Show, Switch } from "solid-js"
+import { type JSX, Match, type Resource, Show, Switch } from "solid-js"
 import { ApiError } from "../../api.ts"
+import { message } from "../../lib/message.ts"
 import { createResource } from "../../lib/resource.ts"
 import { DrmError, Epub, type Publication, TextBook, comicPageIndex } from "@readchek/reader"
 import type { PdfDocument } from "@readchek/reader/pdf"
@@ -91,66 +92,31 @@ export function Reader() {
     })
 
   return (
-    <main
-      id={mainId}
-      tabindex={-1}
-      class="fixed inset-0 bg-background text-foreground outline-none"
+    <ReadingScreen
+      unit="book"
+      server={params().server}
+      account={account()}
+      complete={Number.isInteger(id())}
+      opened={opened}
+      retry={refetch}
     >
-      <Switch>
-        <Match when={!account() || account()?.expired}>
-          <Message
-            title="Sign in to read"
-            text="Sign in to this book's server to read it."
-            signIn={params().server}
-          />
-        </Match>
-        <Match when={!Number.isInteger(id())}>
-          <Message
-            title="Book didn't open"
-            text="This link is incomplete. Open the book from its library."
-          />
-        </Match>
-        <Match when={!opened.loading && opened.error}>
-          <Message
-            title="Book didn't open"
-            text={
-              opened.error instanceof Error ? opened.error.message : "This book couldn't be opened."
-            }
-            retry={isGone(opened.error) ? undefined : () => void refetch()}
-          />
-        </Match>
-        {/* Keyed, so the next book in the series opens a fresh reader. */}
-        <Match when={opened()} keyed>
-          {(book) => (
-            <Switch>
-              <Match when={comicFormats.includes(book.detail.format)}>
-                <ComicReader book={publicationComic(book, openNext)} />
-              </Match>
-              <Match when={book.book?.kind === "book" && book.book.publication} keyed>
-                {(publication) => (
-                  <BookReader book={publicationBook(book, publication, openNext)} />
-                )}
-              </Match>
-              <Match when={book.book?.kind === "pdf" && book.book.pdf} keyed>
-                {(pdf) => <ComicReader book={publicationPdf(book, pdf, openNext)} />}
-              </Match>
-              <Match when={true}>
-                <Message title="Book didn't open" text={laterFormat} />
-              </Match>
-            </Switch>
-          )}
-        </Match>
-        <Match when={true}>
-          <p
-            role="status"
-            class="flex h-full items-center justify-center gap-2.5 text-muted-foreground"
-          >
-            <Spinner class="size-[18px] text-link" />
-            Opening…
-          </p>
-        </Match>
-      </Switch>
-    </main>
+      {(book) => (
+        <Switch>
+          <Match when={comicFormats.includes(book.detail.format)}>
+            <ComicReader book={publicationComic(book, openNext)} />
+          </Match>
+          <Match when={book.book?.kind === "book" && book.book.publication} keyed>
+            {(publication) => <BookReader book={publicationBook(book, publication, openNext)} />}
+          </Match>
+          <Match when={book.book?.kind === "pdf" && book.book.pdf} keyed>
+            {(pdf) => <ComicReader book={withPdf(publicationComic(book, openNext), pdf)} />}
+          </Match>
+          <Match when={true}>
+            <Message title="Book didn't open" text={laterFormat} />
+          </Match>
+        </Switch>
+      )}
+    </ReadingScreen>
   )
 }
 
@@ -196,12 +162,12 @@ function seriesNeighbors(opened: Opened, open: (id: number) => void): Neighbors 
       open: () => open(item.id),
       prepare: () => {
         if (!comicFormats.includes(item.format)) return
-        // The first pages, which the image cache keeps for when it opens.
         void pages(account, item.id).then(
           (list) => {
-            for (const page of list.slice(0, 3)) {
-              loadImage(account, pagePath(item.id, page.index)).catch(() => {})
-            }
+            warm(
+              account,
+              list.map((page) => pagePath(item.id, page.index)),
+            )
           },
           () => {},
         )
@@ -259,17 +225,6 @@ function publicationComic(opened: Opened, open: (id: number) => void): ComicBook
   }
 }
 
-/** A publication's PDF, read page by page with its place kept on the server. */
-function publicationPdf(opened: Opened, pdf: PdfDocument, open: (id: number) => void): ComicBook {
-  return {
-    ...publicationComic(opened, open),
-    fixedLayout: true,
-    pages: pdf,
-    toc: pdf.toc,
-    release: () => void pdf.destroy(),
-  }
-}
-
 /** A publication's book, read with its place kept on the server. */
 function publicationBook(
   opened: Opened,
@@ -288,8 +243,88 @@ function publicationBook(
   }
 }
 
+const words = {
+  book: {
+    title: "Book didn't open",
+    signIn: "Sign in to this book's server to read it.",
+    incomplete: "This link is incomplete. Open the book from its library.",
+    failed: "This book couldn't be opened.",
+  },
+  chapter: {
+    title: "Chapter didn't open",
+    signIn: "Sign in to this site's server to read it.",
+    incomplete: "This link is incomplete. Open the chapter from its series.",
+    failed: "This chapter couldn't be opened.",
+  },
+}
+
+/** The full screen a book or a chapter opens in, saying why when it doesn't. */
+export function ReadingScreen<T extends object>(props: {
+  unit: keyof typeof words
+  /** The server the address names, to sign in to. */
+  server: string
+  account: Account | undefined
+  /** Whether the address says what to open. */
+  complete: boolean
+  opened: Resource<T>
+  retry: () => void
+  children: (opened: T) => JSX.Element
+}) {
+  const said = () => words[props.unit]
+  return (
+    <main
+      id={mainId}
+      tabindex={-1}
+      class="fixed inset-0 bg-background text-foreground outline-none"
+    >
+      <Switch>
+        <Match when={!props.account || props.account.expired}>
+          <Message title="Sign in to read" text={said().signIn} signIn={props.server} />
+        </Match>
+        <Match when={!props.complete}>
+          <Message title={said().title} text={said().incomplete} />
+        </Match>
+        <Match when={!props.opened.loading && props.opened.error}>
+          <Message
+            title={said().title}
+            text={message(props.opened.error, said().failed)}
+            retry={isGone(props.opened.error) ? undefined : () => props.retry()}
+          />
+        </Match>
+        {/* Keyed, so what's next in the series opens a fresh reader. */}
+        <Match when={props.opened()} keyed>
+          {(opened) => props.children(opened as T)}
+        </Match>
+        <Match when={true}>
+          <p
+            role="status"
+            class="flex h-full items-center justify-center gap-2.5 text-muted-foreground"
+          >
+            <Spinner class="size-[18px] text-link" />
+            Opening…
+          </p>
+        </Match>
+      </Switch>
+    </main>
+  )
+}
+
+/** What's opened, with its pages drawn from a PDF. */
+export const withPdf = (comic: ComicBook, pdf: PdfDocument): ComicBook => ({
+  ...comic,
+  fixedLayout: true,
+  pages: pdf,
+  toc: pdf.toc,
+  release: () => void pdf.destroy(),
+})
+
+/** Loads the first of these pages, which the image cache keeps for when they're opened. */
+export function warm(account: Account, paths: string[]) {
+  for (const path of paths.slice(0, 3)) loadImage(account, path).catch(() => {})
+}
+
 /** Whether the server said there's nothing there, so that asking again can't help. */
-export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
+const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
 
 /** What formats that don't open yet say. */
 export const laterFormat =

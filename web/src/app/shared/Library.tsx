@@ -1,10 +1,10 @@
-import { Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
+import { Match, Show, Switch, createSignal, onCleanup } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useParams } from "@tanstack/solid-router"
 import { Failure } from "../../components/Notice.tsx"
 import { Search as SearchIcon } from "../../components/icons.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
-import { accountKey, usableAccount } from "../accounts.ts"
+import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { coverPath, librarySeries, search } from "../client.ts"
 import { Cover } from "../Cover.tsx"
@@ -12,14 +12,14 @@ import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
 import { SignedOut } from "../SignedOut.tsx"
 import { publicationTitle, seriesTitle, titleFromFileName } from "../titles.ts"
-import { readableLibraries } from "./data.ts"
+import { readableLibraries, createRouteAccount } from "./data.ts"
 
 const pageSize = 60
 
 /** A library's series in a grid, with a search of the library above them. */
 export function Library() {
   const params = useParams({ from: "/app/shared/$server/libraries/$libraryId" })
-  const account = createMemo(() => usableAccount(params().server))
+  const account = createRouteAccount(() => params().server)
   const libraryId = () => Number(params().libraryId)
   const [library] = createResource(
     () => account(),

@@ -1,16 +1,17 @@
-import { For, Match, Show, Switch, createMemo } from "solid-js"
+import { For, Match, Show, Switch } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { createTask } from "../../lib/task.ts"
 import { Link, useParams } from "@tanstack/solid-router"
 import { Failure, StatusNotice } from "../../components/Notice.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
-import { accountKey, usableAccount } from "../accounts.ts"
+import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen } from "../AppShell.tsx"
 import { coverPath, progress, publication } from "../client.ts"
 import { Cover } from "../Cover.tsx"
 import { SignedOut } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "../titles.ts"
+import { createRouteAccount } from "./data.ts"
 import { MarkMenu } from "./MarkMenu.tsx"
 import { type Mark, isFinished, markBook } from "./marks.ts"
 import { Detail, DetailPlaceholder, bookDetail } from "./Series.tsx"
@@ -31,7 +32,7 @@ const roles: Record<string, string> = {
 /** About a book: its cover, who made it, its description and details, and the button to read it. */
 export function Book() {
   const params = useParams({ from: "/app/shared/$server/books/$publicationId" })
-  const account = createMemo(() => usableAccount(params().server))
+  const account = createRouteAccount(() => params().server)
   const [book, { refetch }] = createResource(
     () => account() && { account: account()!, id: Number(params().publicationId) },
     async ({ account, id }) => {

@@ -16,7 +16,6 @@ import { cn } from "../../lib/cn.ts"
 // everything else stays usable.
 
 const Sheet = SheetPrimitive.Root
-const SheetTrigger = SheetPrimitive.Trigger
 const SheetClose = SheetPrimitive.CloseButton
 
 const portalVariants = cva("fixed inset-0 z-50 flex", {
@@ -124,4 +123,4 @@ const SheetTitle = <T extends ValidComponent = "h2">(
   )
 }
 
-export { Sheet, SheetTrigger, SheetClose, SheetContent, SheetHeader, SheetTitle }
+export { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle }

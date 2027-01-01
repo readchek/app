@@ -84,10 +84,4 @@ const SliderLabel = <T extends ValidComponent = "label">(
   return <SliderPrimitive.Label as={Label} {...props} />
 }
 
-const SliderValueLabel = <T extends ValidComponent = "label">(
-  props: PolymorphicProps<T, SliderPrimitive.SliderValueLabelProps<T>>,
-) => {
-  return <SliderPrimitive.ValueLabel as={Label} {...props} />
-}
-
-export { Slider, SliderTrack, SliderFill, SliderThumb, SliderLabel, SliderValueLabel }
+export { Slider, SliderTrack, SliderFill, SliderThumb, SliderLabel }

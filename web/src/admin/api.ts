@@ -241,7 +241,7 @@ export function scanLibrary(session: Session, id: number): Promise<void> {
 }
 
 /** How many files a library's scans can ask for at a time. */
-export const SCAN_FAILURE_PAGE = 50
+const SCAN_FAILURE_PAGE = 50
 
 /**
  * One page of the files a library's last scan couldn't read. A server from
