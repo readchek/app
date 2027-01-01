@@ -242,3 +242,23 @@ export function search(
 ): Promise<Page<PublicationSummary>> {
   return get(account, `/api/v1/search${query(options)}`, signal)
 }
+
+/** Marks a publication as finished where it was left. Servers up to 0.7.0 can't. */
+export async function finishPublication(account: Account, id: number): Promise<void> {
+  const path = `/api/v1/publications/${id}/finished`
+  notePlace(account, id, await call<Progress>(account, path, { method: "PUT" }))
+}
+
+/** Clears the place in a publication, as if it was never opened. Servers up to 0.7.0 can't. */
+export async function forgetProgress(account: Account, id: number): Promise<void> {
+  const path = `/api/v1/publications/${id}/progress`
+  notePlace(account, id, await call<Progress>(account, path, { method: "DELETE" }))
+}
+
+export function finishSeries(account: Account, id: number): Promise<void> {
+  return call(account, `/api/v1/series/${id}/finished`, { method: "PUT" })
+}
+
+export function forgetSeriesProgress(account: Account, id: number): Promise<void> {
+  return call(account, `/api/v1/series/${id}/progress`, { method: "DELETE" })
+}

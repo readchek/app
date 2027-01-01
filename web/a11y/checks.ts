@@ -158,6 +158,12 @@ const overlays: [name: string, path: string, press: (page: Page) => Promise<void
     (page) => page.getByRole("button", { name: /couldn't be read/ }).press("Enter"),
   ],
   [
+    "what to mark a series as",
+    "/shared/chek.test/series/1",
+    (page) =>
+      page.getByRole("button", { name: "More for Night Ferry", exact: true }).press("Enter"),
+  ],
+  [
     "remove repository",
     "/admin/extensions",
     (page) => page.getByRole("button", { name: /^Remove/ }).press("Enter"),
@@ -168,10 +174,14 @@ for (const [name, path, press] of overlays) {
     test.concurrent(`open and close by keyboard: ${name}${dark ? ", dark" : ""}`, () =>
       on(path, { dark }, async (page) => {
         await press(page)
-        const panel = page.locator("[role=dialog], [role=alertdialog]").last()
+        const panel = page.locator("[role=dialog], [role=alertdialog], [role=menu]").last()
         await panel.waitFor()
         await page.waitForTimeout(300)
-        expect(await violations(page)).toEqual([])
+        // A menu sits outside the landmarks, as a dialog does, which axe only
+        // allows a dialog. Its button, which opens it, is in one.
+        const menu = (await panel.getAttribute("role")) === "menu"
+        const found = await violations(page)
+        expect(found.filter((one) => !(menu && one.startsWith("region: body >")))).toEqual([])
         expect(await panel.evaluate((node) => node.contains(document.activeElement))).toBe(true)
         await page.keyboard.press("Escape")
         await panel.waitFor({ state: "detached" })
