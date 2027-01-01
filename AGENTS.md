@@ -59,6 +59,7 @@ bun run typecheck && bun run lint && bun run format:check && bun run test && bun
 bun run test:a11y      # every screen of that build in Chrome, or the browser CHROME_PATH names
 bun run build:server   # what the Chek server bundles
 bun run dev            # http://localhost:18358
+bun run dev:server     # the same over a Chek server on this computer
 bun run dev:demo       # the demo, with no server
 ```
 

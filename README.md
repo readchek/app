@@ -126,7 +126,9 @@ https addresses.
 ```sh
 cd web
 bun install
-bun run dev        # http://localhost:18358
+bun run dev:demo   # the app over the demo's library, with no server; a 560 MB download the first time
+bun run dev:server # the app and admin panel over a Chek server on this computer
+bun run dev        # the app as app.chek.page serves it, asking for a server's address
 bun run typecheck && bun run lint && bun run format:check && bun run build
 bun run test:a11y      # keyboard and screen reader checks on the build, in Chrome
 bun run build:server   # the app the server serves, in dist-server/
@@ -137,11 +139,18 @@ bun run build:server   # the app the server serves, in dist-server/
   signs in with the `CLOUDFLARE_API_TOKEN` repository secret. To redeploy
   without a push, run the workflow from the Actions tab. From your own
   machine, `bun run deploy` builds and publishes it after `cf auth login`.
-- **Local server.** A server accepts calls from the origins in
-  `CHEK_WEB_ORIGINS` (`https://app.chek.page` by default). To use a local
-  server with the dev page, start it with
-  `CHEK_WEB_ORIGINS=http://localhost:18358`. Once the page is served over
-  https, it reaches only https servers.
+- **Try it.** The three `dev` commands serve http://localhost:18358.
+- **Local server.** `bun run dev:server` passes the app's requests on to
+  `http://127.0.0.1:8080`, or the address in `CHEK_SERVER`, so the server needs
+  no settings. To set up a new server, open the link from its log with port
+  18358 in place of 8080. `bun run dev` calls the server from another origin, so
+  start the server with `CHEK_WEB_ORIGINS=http://localhost:18358` for that one.
+- **Unreleased Chek Reader.** To see a change to
+  [Chek Reader](https://github.com/readchek/chek-reader) in the app, run
+  `npm ci && bun link` in your checkout of it, then
+  `bun link @readchek/reader` here. Run `npm run build` in the checkout after
+  each change, and the page picks it up. To go back, run
+  `git checkout package.json bun.lock && bun install`.
 
 ## Repository layout
 

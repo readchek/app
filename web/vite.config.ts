@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs"
+import { cpSync, existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { type Plugin, defineConfig } from "vite"
@@ -61,12 +61,13 @@ function served(folder: string, files: Map<string, string>): Plugin {
   }
 }
 
+// Chek Reader, or your own checkout of it after `bun link @readchek/reader`.
+const reader = realpathSync(packageDirectory("@readchek/reader"))
+
 // The book reader draws each page in a sandboxed frame that Chek Reader
 // ships as plain files.
 const readerFrame = new Map(
-  [...filesIn(join(packageDirectory("@readchek/reader"), "Web/dist/frame"))].filter(
-    ([name]) => !name.endsWith(".d.ts"),
-  ),
+  [...filesIn(join(reader, "Web/dist/frame"))].filter(([name]) => !name.endsWith(".d.ts")),
 )
 
 // The character maps and standard fonts pdf.js fetches for PDFs that don't
@@ -117,5 +118,16 @@ export default defineConfig(({ mode }) => ({
     served("pdfjs", pdfFiles),
     ...(mode === "demo" ? demo() : []),
   ],
-  server: { port: 18358 },
+  // Vite keeps a bundled copy of each dependency, and wouldn't notice a linked
+  // checkout's changes.
+  optimizeDeps: { exclude: ["@readchek/reader"], include: ["pdfjs-dist"] },
+  server: {
+    port: 18358,
+    fs: { allow: [".", reader] },
+    // `bun run dev:server` is the app as a server bundles it, on its own
+    // origin, so a local server needs no CHEK_WEB_ORIGINS.
+    ...(mode === "server" && {
+      proxy: { "/api": process.env.CHEK_SERVER ?? "http://127.0.0.1:8080" },
+    }),
+  },
 }))
