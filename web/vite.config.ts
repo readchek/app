@@ -33,6 +33,7 @@ const types: Record<string, string> = {
   gif: "image/gif",
   epub: "application/epub+zip",
   pdf: "application/pdf",
+  wasm: "application/wasm",
 }
 
 // Serves `files` at /`folder`/ in development and copies them into the
@@ -70,14 +71,18 @@ const readerFrame = new Map(
   [...filesIn(join(reader, "Web/dist/frame"))].filter(([name]) => !name.endsWith(".d.ts")),
 )
 
-// The character maps and standard fonts pdf.js fetches for PDFs that don't
-// embed their fonts.
+// What pdf.js fetches when a PDF needs it: character maps and standard fonts
+// for one that doesn't embed its fonts, and decoders for scanned pages.
 const pdfjs = packageDirectory("pdfjs-dist")
 const pdfFiles = new Map([
   ...[...filesIn(join(pdfjs, "cmaps"))].map(([name, path]) => [`cmaps/${name}`, path] as const),
   ...[...filesIn(join(pdfjs, "standard_fonts"))].map(
     ([name, path]) => [`standard_fonts/${name}`, path] as const,
   ),
+  ...[...filesIn(join(pdfjs, "wasm"))]
+    // The scripting engine for forms, which Chek doesn't run.
+    .filter(([name]) => !name.startsWith("quickjs"))
+    .map(([name, path]) => [`wasm/${name}`, path] as const),
 ])
 
 // The demo's snapshot of a server's library, which the demo build answers

@@ -355,6 +355,7 @@ const pdfFiles = {
   worker: pdfWorker,
   cMaps: `${import.meta.env.BASE_URL}pdfjs/cmaps/`,
   standardFonts: `${import.meta.env.BASE_URL}pdfjs/standard_fonts/`,
+  decoders: `${import.meta.env.BASE_URL}pdfjs/wasm/`,
 }
 
 const whole = (file: Blob | ArrivingFile) => (file instanceof Blob ? file : file.whole)
