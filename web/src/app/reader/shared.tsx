@@ -1,6 +1,6 @@
 import { type JSX, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js"
 import { useNavigate, useRouter } from "@tanstack/solid-router"
-import { ChevronLeft, ChevronRight } from "../../components/icons.tsx"
+import { ChevronLeft, ChevronRight, Expand, Shrink } from "../../components/icons.tsx"
 import { Button } from "../../components/ui/button.tsx"
 import {
   Dialog,
@@ -13,6 +13,7 @@ import {
 import { announce, focusReturns } from "../../lib/announce.ts"
 import { cn } from "../../lib/cn.ts"
 import type { Progress } from "../client.ts"
+import { canFillScreen, isFullScreen, toggleFullScreen } from "./fullscreen.ts"
 import { singleKeys } from "../keys.ts"
 import type { createKeeper } from "./keeper.ts"
 import { useTitle } from "../title.ts"
@@ -155,8 +156,8 @@ export function useCloseReader(): () => void {
 export type ReaderKeys = { close(): void; larger?(): void; smaller?(): void }
 
 /**
- * Escape closes the reader, and + and − make the page bigger or smaller,
- * unless single-key shortcuts are off. Returns the handler for keys the
+ * Escape closes the reader, + and − make the page bigger or smaller, and F
+ * fills the screen. The last three are off without single-key shortcuts. Returns the handler for keys the
  * book's page passes on, since its frame keeps
  * them from this document.
  */
@@ -171,7 +172,9 @@ export function createReaderKeys(keys: ReaderKeys): (key: string) => boolean {
             ? keys.larger
             : key === "-" || key === "_"
               ? keys.smaller
-              : undefined
+              : key.toLowerCase() === "f" && canFillScreen
+                ? toggleFullScreen
+                : undefined
     action?.()
     return action !== undefined
   }
@@ -386,7 +389,23 @@ export function TopBar(props: {
           <p class="truncate text-[13px] text-muted-foreground">{props.subtitle}</p>
         </Show>
       </div>
-      <div class="flex items-center">{props.children}</div>
+      <div class="flex items-center">
+        {props.children}
+        <Show when={canFillScreen}>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="size-10 px-0 [&_svg]:size-5"
+            aria-label={isFullScreen() ? "Exit full screen" : "Full screen"}
+            aria-keyshortcuts={singleKeys() ? "F" : undefined}
+            onClick={toggleFullScreen}
+          >
+            <Show when={isFullScreen()} fallback={<Expand />}>
+              <Shrink />
+            </Show>
+          </Button>
+        </Show>
+      </div>
     </header>
   )
 }
