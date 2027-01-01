@@ -1,10 +1,19 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
-import { Link, useParams, useSearch } from "@tanstack/solid-router"
-import { AlertCircle, ArrowUpDown } from "../../components/icons.tsx"
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/solid-router"
+import { AlertCircle, ArrowUpDown, Ellipsis } from "../../components/icons.tsx"
 import { Alert } from "../../components/ui/alert.tsx"
 import { Badge } from "../../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu.tsx"
 import {
   Select,
   SelectContent,
@@ -27,14 +36,25 @@ import { accountProblem, routeAccount } from "../shared/data.ts"
 import {
   type ChapterOrder,
   type RemoteChapter,
+  type RemoteRelease,
   type RemoteSeries,
   setReleaseGroup,
   siteChapters,
   siteSeries,
 } from "./api.ts"
-import { chapterPage, siteInfo } from "./data.ts"
+import { chapterPage, chaptersBefore, siteInfo } from "./data.ts"
 import { Follow } from "./Follow.tsx"
-import { chapterPosition, lastInSeries } from "./positions.ts"
+import {
+  type MarkedChapter,
+  type SiteSeriesRef,
+  chapterProgression,
+  lastInSeries,
+  markFinished,
+  markUnread,
+  saveOrder,
+  savedOrder,
+} from "./positions.ts"
+import { type ChapterRange, chapterRanges, rangeStart } from "./ranges.ts"
 import { SiteFailure } from "./SiteFailure.tsx"
 import { chapterTitle, statusLabel } from "./titles.ts"
 
@@ -120,8 +140,27 @@ interface GroupOption {
 
 function SeriesBody(props: { account: Account; extensionId: string; series: RemoteSeries }) {
   const server = accountKey(props.account)
+  const navigate = useNavigate()
   const [info] = createResource(() => siteInfo(props.account, props.extensionId))
-  const [order, setOrder] = createSignal<ChapterOrder>("asc")
+  const ref: SiteSeriesRef = {
+    server,
+    extensionId: props.extensionId,
+    seriesId: props.series.id,
+    seriesTitle: props.series.title,
+    coverUrl: props.series.coverUrl,
+    direction: props.series.readingDirection === "ttb" ? null : props.series.readingDirection,
+  }
+  // Where the list starts, after a jump into a long series.
+  const [listed, setListed] = createSignal<{ order: ChapterOrder; from: number }>({
+    order: savedOrder(),
+    from: 0,
+  })
+  const order = () => listed().order
+  const changeOrder = () => {
+    const next = order() === "asc" ? "desc" : "asc"
+    saveOrder(next)
+    setListed({ order: next, from: 0 })
+  }
   const [counts, setCounts] = createSignal<{ total: number; chapterCount: number | null }>()
   const [preferred, setPreferred] = createSignal<string | null>(null)
   // The group the server has, to go back to when choosing another fails.
@@ -131,13 +170,14 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
   const [expanded, setExpanded] = createSignal(false)
 
   const chapters = createPagedList(
-    () => ({ order: order(), picks: picks() }),
+    () => ({ ...listed(), picks: picks() }),
     (key, cursor, signal) =>
       chapterPage(
         props.account,
         props.extensionId,
         props.series.id,
         key.order,
+        key.from,
         cursor,
         signal,
         (page) => {
@@ -222,7 +262,50 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
     setPicks((n) => n + 1)
   }
 
-  const chapterLink = (chapter: RemoteChapter) => ({
+  const ranges = createMemo(() => {
+    const found = counts()
+    const all = found ? chapterRanges(found.total, found.chapterCount) : []
+    return order() === "asc" ? all : all.reverse()
+  })
+  const jump = (range: ChapterRange) =>
+    setListed({ order: order(), from: rangeStart(range, counts()!.total, order()) })
+  // The stretch just above the list, after a jump past it.
+  const above = () =>
+    listed().from > 0
+      ? ranges().findLast((range) => rangeStart(range, counts()!.total, order()) < listed().from)
+      : undefined
+
+  const [markFailed, setMarkFailed] = createSignal(false)
+  const markChapter = (chapter: RemoteChapter) => {
+    setMarkFailed(false)
+    // Marked past where you were, reading on starts after it.
+    const place = last()
+    const items = chapters.items()
+    const at = (id: string) => items.findIndex((item) => releaseIds(item).includes(id))
+    const opened = place ? at(place.chapterId) : -1
+    const beyond =
+      opened >= 0 && (order() === "asc" ? at(chapter.id) > opened : at(chapter.id) < opened)
+    markFinished(ref, [marked(chapter)], !place || beyond)
+  }
+  const markPrevious = async (chapter: RemoteChapter) => {
+    setMarkFailed(false)
+    try {
+      const before = await chaptersBefore(
+        props.account,
+        props.extensionId,
+        props.series.id,
+        chapter.id,
+      )
+      // You may already be at this chapter or past it.
+      const ids = new Set(before.flatMap(releaseIds))
+      const place = last()
+      markFinished(ref, before.map(marked), !place || ids.has(place.chapterId))
+    } catch {
+      setMarkFailed(true)
+    }
+  }
+
+  const chapterLink = (chapter: RemoteRelease) => ({
     to: "/chapter/$server/$extensionId" as const,
     params: { server, extensionId: props.extensionId },
     search: { series: props.series.id, chapter: chapter.id, title: chapterTitle(chapter) },
@@ -253,7 +336,8 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
       actions={
         <>
           <Switch>
-            <Match when={afterLast()}>
+            {/* A chapter just marked as unread leaves the one after it loaded. */}
+            <Match when={(last()?.progression ?? 0) >= 1 && afterLast()}>
               {(chapter) => (
                 <Link
                   {...chapterLink(chapter())}
@@ -359,11 +443,24 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
               <SelectContent />
             </Select>
           </Show>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setOrder((now) => (now === "asc" ? "desc" : "asc"))}
-          >
+          <Show when={ranges().length > 0}>
+            <DropdownMenu placement="bottom-end">
+              <DropdownMenuTrigger class={buttonVariants({ variant: "ghost", size: "sm" })}>
+                Go to
+                <span class="sr-only"> chapters</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent class="max-h-80 min-w-36 overflow-y-auto">
+                <For each={ranges()}>
+                  {(range) => (
+                    <DropdownMenuItem onSelect={() => jump(range)}>
+                      {rangeLabel(range)}
+                    </DropdownMenuItem>
+                  )}
+                </For>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Show>
+          <Button variant="ghost" size="sm" onClick={changeOrder}>
             <ArrowUpDown />
             {order() === "asc" ? "Oldest first" : "Newest first"}
           </Button>
@@ -374,6 +471,21 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
           <AlertCircle />
           <p>Couldn't save whose releases come first. Try again.</p>
         </Alert>
+      </Show>
+
+      <Show when={markFailed()}>
+        <Alert variant="destructive" class="mt-4">
+          <AlertCircle />
+          <p>Couldn't read the earlier chapters, so none were marked. Try again.</p>
+        </Alert>
+      </Show>
+
+      <Show when={above()}>
+        {(range) => (
+          <Button variant="secondary" size="sm" class="mt-4" onClick={() => jump(range())}>
+            Show chapters {rangeLabel(range())}
+          </Button>
+        )}
       </Show>
 
       <Switch>
@@ -394,11 +506,11 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
           <ul class="mt-3 divide-y border-y">
             <For each={chapters.items()}>
               {(chapter) => {
-                const place = () => chapterPosition(server, props.extensionId, chapter.id)
-                const finished = () => (place()?.progression ?? 0) >= 1
+                const progression = () => chapterProgression(ref, releaseIds(chapter))
+                const finished = () => (progression() ?? 0) >= 1
                 return (
-                  <li>
-                    <Link {...chapterLink(chapter)} class={cn(row, "group py-3 lg:py-2.5")}>
+                  <li class="relative">
+                    <Link {...chapterLink(chapter)} class={cn(row, "group py-3 pr-12 lg:py-2.5")}>
                       <span class="grid min-w-0 flex-1 gap-0.5">
                         <span
                           class={cn(
@@ -409,10 +521,10 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
                           {chapterTitle(chapter)}
                         </span>
                         <span class="truncate text-sm text-muted-foreground">
-                          {chapterDetail(chapter, place()?.progression)}
+                          {chapterDetail(chapter, progression())}
                         </span>
                       </span>
-                      <Show when={place() && !finished()}>
+                      <Show when={progression() !== undefined && !finished()}>
                         <span
                           class="size-2 shrink-0 rounded-full bg-link"
                           role="img"
@@ -420,6 +532,16 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
                         />
                       </Show>
                     </Link>
+                    <ChapterMenu
+                      chapter={chapter}
+                      finished={finished()}
+                      started={progression() !== undefined}
+                      first={chapter.id === first()?.id}
+                      finish={() => markChapter(chapter)}
+                      unread={() => markUnread(ref, releaseIds(chapter))}
+                      finishPrevious={() => void markPrevious(chapter)}
+                      open={(release) => void navigate(chapterLink(release))}
+                    />
                   </li>
                 )
               }}
@@ -454,13 +576,87 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
   )
 }
 
+/** What else can be done with a chapter: marking it, and reading another release of it. */
+function ChapterMenu(props: {
+  chapter: RemoteChapter
+  finished: boolean
+  started: boolean
+  /** Whether it's the series' first chapter, with none before it to mark. */
+  first: boolean
+  finish: () => void
+  unread: () => void
+  finishPrevious: () => void
+  open: (release: RemoteRelease) => void
+}) {
+  return (
+    <DropdownMenu placement="bottom-end">
+      <DropdownMenuTrigger
+        class={cn(
+          buttonVariants({ variant: "ghost", size: "sm" }),
+          "absolute top-1/2 right-0 size-10 -translate-y-1/2 px-0 text-muted-foreground lg:size-8 [&_svg]:size-[18px]",
+        )}
+      >
+        <Ellipsis />
+        <span class="sr-only">More for {chapterTitle(props.chapter)}</span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="max-h-96 max-w-72 overflow-y-auto">
+        <Show when={!props.finished}>
+          <DropdownMenuItem onSelect={props.finish}>Mark as finished</DropdownMenuItem>
+        </Show>
+        <Show when={props.started}>
+          <DropdownMenuItem onSelect={props.unread}>Mark as unread</DropdownMenuItem>
+        </Show>
+        <Show when={!props.first}>
+          <DropdownMenuItem onSelect={props.finishPrevious}>
+            Mark previous as finished
+          </DropdownMenuItem>
+        </Show>
+        <Show when={props.chapter.releases.length > 1}>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Read the release from</DropdownMenuLabel>
+            <For each={props.chapter.releases}>
+              {(release) => (
+                <DropdownMenuItem onSelect={() => props.open(release)}>
+                  <span class="min-w-0 truncate">{release.releaseGroup ?? "Unknown group"}</span>
+                  <span class="shrink-0 text-muted-foreground">
+                    {[release.official && "Official", publishedOn(release)]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </DropdownMenuItem>
+              )}
+            </For>
+          </DropdownMenuGroup>
+        </Show>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** Every release of a chapter. Read in any of them, the chapter is read. */
+function releaseIds(chapter: RemoteChapter): string[] {
+  return [...new Set([chapter.id, ...chapter.releases.map((release) => release.id)])]
+}
+
+function marked(chapter: RemoteChapter): MarkedChapter {
+  return { ids: releaseIds(chapter), title: chapterTitle(chapter) }
+}
+
+function rangeLabel(range: ChapterRange): string {
+  return range.first === range.last ? String(range.first) : `${range.first}–${range.last}`
+}
+
+function publishedOn(release: RemoteRelease): string | undefined {
+  const date = release.published ? new Date(release.published) : undefined
+  return date && !Number.isNaN(date.getTime())
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date)
+    : undefined
+}
+
 /** Who released a chapter, when, and how far you are into it. */
 function chapterDetail(chapter: RemoteChapter, progression: number | undefined): string {
-  const date = chapter.published ? new Date(chapter.published) : undefined
-  const when =
-    date && !Number.isNaN(date.getTime())
-      ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date)
-      : undefined
+  const when = publishedOn(chapter)
   const status =
     progression === undefined
       ? undefined

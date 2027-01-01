@@ -283,7 +283,9 @@ function sitePlace(opened: OpenedChapter, open: (chapter: RemoteChapter) => void
       for (const chapter of page.items) {
         entries.push({
           title: chapterTitle(chapter),
-          current: chapter.id === chapterId,
+          current:
+            chapter.id === chapterId ||
+            chapter.releases.some((release) => release.id === chapterId),
           open: () => open(chapter),
         })
       }
