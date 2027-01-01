@@ -16,7 +16,9 @@ export type ComicSettings = { spreads: Spreads }
 const comicKey = "chek.reader.comic"
 const directionKey = "chek.reader.directions"
 const modeKey = "chek.reader.modes"
-const guessKey = "chek.reader.guesses"
+// Named anew when what wrote it was wrong: "chek.reader.guesses" called
+// webtoons pages after they'd been opened in a wide window.
+const guessKey = "chek.reader.flows"
 
 function read<T>(key: string, fallback: T): T {
   try {
