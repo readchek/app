@@ -14,7 +14,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import page.chek.app.AppContainer
-import page.chek.app.data.api.ChekApi
 import page.chek.app.data.api.ChekClient
 import page.chek.app.data.api.ChekError
 import page.chek.app.data.api.Locator

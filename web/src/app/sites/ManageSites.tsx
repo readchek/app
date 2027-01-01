@@ -9,7 +9,8 @@ import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { announce, refocus } from "../../lib/announce.ts"
 import { type Account, host } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
-import { accountProblem, createRouteAccount } from "../shared/data.ts"
+import { SignedOut } from "../SignedOut.tsx"
+import { createRouteAccount } from "../shared/data.ts"
 import {
   type ContentFormat,
   availableExtensions,
@@ -59,7 +60,7 @@ export function ManageSites() {
       back={<Breadcrumbs trail={[{ label: "Sites", to: { to: "/sites" } }]} />}
       narrow
     >
-      <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
+      <Show when={account()} fallback={<SignedOut server={params().server} />}>
         {(current) => <SiteList account={current()} />}
       </Show>
     </Screen>

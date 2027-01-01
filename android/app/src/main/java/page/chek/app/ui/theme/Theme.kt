@@ -5,7 +5,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
@@ -16,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -46,8 +44,6 @@ val Bricolage = FontFamily(Font(R.font.bricolage_700, FontWeight.Bold))
 /** Colors Material doesn't have a slot for. */
 @Immutable
 data class ChekColors(
-    val butter: Color,
-    val onButter: Color,
     val success: Color,
     val link: Color,
     /** Behind the text of filled buttons and picked choices. The dark-mode accent is too light for text to sit on. */
@@ -56,7 +52,7 @@ data class ChekColors(
 )
 
 val LocalChekColors = staticCompositionLocalOf {
-    ChekColors(Brand.Butter, Brand.Ink, Color(0xFF1F7A4D), Brand.Blue, Brand.Blue, Brand.Paper)
+    ChekColors(Color(0xFF1F7A4D), Brand.Blue, Brand.Blue, Brand.Paper)
 }
 
 private fun lightScheme(t: AppTheme): ColorScheme = lightColorScheme(
@@ -201,9 +197,9 @@ fun ChekTheme(
     // The phone's own colors already pair a fill with text that reads on it.
     val fill = if (dark && !fromPhone) theme.darkFill else scheme.primary
     val extra = if (dark) {
-        ChekColors(Color(0xFFE4E99A), Brand.Ink, Color(0xFF6FD3A0), theme.dark, fill, scheme.onPrimary)
+        ChekColors(Color(0xFF6FD3A0), theme.dark, fill, scheme.onPrimary)
     } else {
-        ChekColors(Brand.Butter, Brand.Ink, Color(0xFF1F7A4D), theme.light, fill, scheme.onPrimary)
+        ChekColors(Color(0xFF1F7A4D), theme.light, fill, scheme.onPrimary)
     }
     // The bar icons follow the app's own light or dark choice, which the
     // window theme and enableEdgeToEdge can't see.
@@ -236,7 +232,3 @@ val ChekShapes = Shapes(
     large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(32.dp),
 )
-
-/** The style of a large screen title: Bricolage, like chek.page. */
-val TitleStyle: TextStyle
-    @Composable get() = MaterialTheme.typography.headlineMedium

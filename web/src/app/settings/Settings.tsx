@@ -17,6 +17,7 @@ import { cn } from "../../lib/cn.ts"
 import { clearFiles } from "../files.ts"
 import { clearImages } from "../images.ts"
 import { singleKeys, useSingleKeys } from "../keys.ts"
+import { SignInLink } from "../SignedOut.tsx"
 import {
   bookSettings,
   changeBookSettings,
@@ -100,13 +101,12 @@ export function Settings() {
                           </Show>
                         }
                       >
-                        <Link
-                          to="/sign-in"
-                          search={{ server: account.server }}
+                        <SignInLink
+                          server={account.server}
                           class={buttonVariants({ variant: "ghost", size: "sm" })}
                         >
                           Sign in again<span class="sr-only"> to {host(account.server)}</span>
-                        </Link>
+                        </SignInLink>
                       </Show>
                       <Button
                         variant="ghost"

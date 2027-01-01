@@ -39,10 +39,6 @@ final class ImagePipeline {
         return image
     }
 
-    func removeImage(for key: String) {
-        memory.removeObject(forKey: key as NSString)
-    }
-
     /// Where downloaded covers are kept between launches. Caches, since
     /// they can always be fetched again.
     nonisolated private static let diskFolder = URL.cachesDirectory.appending(path: "Covers", directoryHint: .isDirectory)

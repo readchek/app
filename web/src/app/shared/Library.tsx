@@ -10,8 +10,9 @@ import { coverPath, librarySeries, search } from "../client.ts"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { GridItem, GridPlaceholder, LongCoverGrid, matchCount } from "../Shelf.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { publicationTitle, seriesTitle, titleFromFileName } from "../titles.ts"
-import { readableLibraries, accountProblem, createRouteAccount } from "./data.ts"
+import { readableLibraries, createRouteAccount } from "./data.ts"
 
 const pageSize = 60
 
@@ -55,7 +56,7 @@ export function Library() {
       title={name() || (library.loading ? "" : "Library")}
       back={<Breadcrumbs trail={[{ label: "Shared", to: { to: "/shared" } }]} />}
     >
-      <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
+      <Show when={account()} fallback={<SignedOut server={params().server} />}>
         {(current) => (
           <>
             <TextField

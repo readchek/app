@@ -340,26 +340,11 @@ suspend fun ChekClient.setReleaseGroup(source: String, seriesId: String, group: 
     sendEmpty(request(url("api/v1/me/extensions/$source/release-group")).put(body.toString().toRequestBody(ChekClient.JSON)).build())
 }
 
-/** The images of a chapter read as pages, in order. Each [SourcePage.url] goes through [sourceImageUrl]. */
-suspend fun ChekClient.sourcePages(source: String, chapterId: String): List<SourcePage> =
-    get<ChekApi.Items<SourcePage>>("api/v1/me/extensions/$source/pages", mapOf("chapterId" to chapterId))
-        .items.sortedBy { it.index }
-
-/** How to read a chapter: its pages, or the file it is. */
+/** How to read a chapter: its pages in order, or the file it is. Each address goes through [sourceImageUrl]. */
 suspend fun ChekClient.sourceChapterContent(source: String, chapterId: String): SourceChapterContent {
     val content: SourceChapterContent = get("api/v1/me/extensions/$source/content", mapOf("chapterId" to chapterId))
     return content.copy(pages = content.pages?.sortedBy { it.index })
 }
-
-/**
- * The server path of a chapter that's one file (EPUB or PDF), to download
- * with [sourceImageUrl] and the bearer token. The contract has no HTML
- * content route: text chapters come as EPUB files. Throws
- * [ChekError.InvalidResponse] for a chapter read as pages; use
- * [sourcePages] for those.
- */
-suspend fun ChekClient.sourceContent(source: String, chapterId: String): String =
-    sourceChapterContent(source, chapterId).file?.url ?: throw ChekError.InvalidResponse
 
 /**
  * The URL of an image or file a source route returned, which is a path on
