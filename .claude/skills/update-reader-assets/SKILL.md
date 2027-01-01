@@ -8,7 +8,7 @@ description: Move the web, Android and iOS apps to a newer Chek Reader.
 2. **Android.** With chek-reader checked out beside this repository at the same
    commit, run in `android/`:
    `rsync -a --exclude '*.d.ts' --exclude pdf.js ../../chek-reader/Web/dist/ app/src/main/assets/reader/`
-   `host.html` and `host.js` are the app's own and stay. Check `git status` for
+   `host.html`, `host.css` and `host.js` are the app's own and stay. Check `git status` for
    files the new version no longer has, and delete them.
 3. **iOS.** Raise the package version in the Xcode project and update packages
    so `Package.resolved` changes. This needs a chek-reader release tag.

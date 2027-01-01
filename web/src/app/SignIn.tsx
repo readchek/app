@@ -18,7 +18,7 @@ import { Button, buttonVariants } from "../components/ui/button.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
 import { serverInfo } from "../admin/api.ts"
 import { createResource } from "../lib/resource.ts"
-import { addAccount } from "./accounts.ts"
+import { account, addAccount, host } from "./accounts.ts"
 import { Screen } from "./AppShell.tsx"
 
 function message(error: unknown): string {
@@ -107,23 +107,39 @@ function SignInForm() {
     }
   }
 
+  // A sign-in link that's waiting for a yes. Anyone can write a link that
+  // names any server, so nothing is asked of that server, and no account
+  // is added, until the person has seen its address and chosen to.
+  const [link, setLink] = createSignal<{ server: string; code: string }>()
+
   onMount(() => {
     // The iOS app's link carries a one-time code in the fragment. It's
     // taken out of the address at once, so it isn't left in history.
     const code = new URLSearchParams(location.hash.slice(1)).get("code")
     const server = search().server
-    if (!code || !server) return
+    // The demo has no other server to sign in to.
+    if (!code || !server || demo) return
     history.replaceState(history.state, "", location.pathname + location.search)
-    void run(async () => {
+    try {
+      setLink({ server: serverAddress(server), code })
+    } catch (failure) {
+      setError(message(failure))
+    }
+  })
+
+  const addLinked = async (linked: { server: string; code: string }) => {
+    await run(async () => {
       try {
-        return await openLink(serverAddress(server), code)
+        return await openLink(linked.server, linked.code)
       } catch (failure) {
         throw failure instanceof ApiError && failure.status === 400
           ? new Error("This link has expired or was already used. Sign in below instead.")
           : failure
       }
     })
-  })
+    // The code works once, so a link that failed gives way to the form.
+    setLink(undefined)
+  }
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
@@ -159,53 +175,94 @@ function SignInForm() {
   }
 
   return (
-    <div class="grid gap-8">
-      <form class="grid gap-4" onSubmit={submit}>
-        <Show when={!bundled}>
-          <TextField name="server" defaultValue={search().server ?? ""} required>
-            <TextFieldLabel>Server address</TextFieldLabel>
-            <TextFieldInput
-              placeholder="chek.example.com"
-              autocomplete="url"
-              inputmode="url"
-              autocapitalize="off"
-              spellcheck={false}
-            />
-          </TextField>
-        </Show>
-        <TextField name="name" required>
-          <TextFieldLabel>Name</TextFieldLabel>
-          <TextFieldInput autocomplete="username" autocapitalize="off" />
-        </TextField>
-        <TextField name="password" required>
-          <TextFieldLabel>Password</TextFieldLabel>
-          <TextFieldInput type="password" autocomplete="current-password" />
-        </TextField>
-        <Show when={error()}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{error()}</p>
-          </Alert>
-        </Show>
-        <Button
-          type="submit"
-          class="mt-2 w-full sm:w-auto sm:justify-self-start sm:px-8"
-          disabled={busy()}
-        >
-          <Show when={busy()}>
-            <Spinner />
+    <Show when={link()} fallback={form()}>
+      {(linked) => (
+        <section class="grid gap-4" aria-labelledby="add-linked-server">
+          <h2
+            id="add-linked-server"
+            class="text-[22px] leading-tight tracking-[-0.03em] [overflow-wrap:anywhere]"
+          >
+            Add {host(linked().server)}?
+          </h2>
+          <p class="text-[15px] leading-relaxed text-muted-foreground">
+            The link you opened signs you in to the Chek server at{" "}
+            <strong class="font-semibold text-foreground [overflow-wrap:anywhere]">
+              {host(linked().server)}
+            </strong>
+            . Its books and comics show beside yours, and it sees what you search for. Add it only
+            if you know this address.
+          </p>
+          <Show when={account(linked().server)}>
+            <p class="text-[15px] leading-relaxed text-muted-foreground">
+              You're already signed in to this server. Adding it again replaces that sign-in.
+            </p>
           </Show>
-          Sign in
-        </Button>
-        <p class="text-sm text-muted-foreground">
-          If you sign in to Chek with another service, set a password in the Chek app first.
-        </p>
-      </form>
-      <Show when={!bundled}>
-        <NewToChek />
-      </Show>
-    </div>
+          <div class="mt-2 flex flex-col gap-3 sm:flex-row">
+            <Button class="sm:px-8" disabled={busy()} onClick={() => void addLinked(linked())}>
+              <Show when={busy()}>
+                <Spinner />
+              </Show>
+              Add server
+            </Button>
+            <Button variant="outline" disabled={busy()} onClick={() => setLink(undefined)}>
+              Cancel
+            </Button>
+          </div>
+        </section>
+      )}
+    </Show>
   )
+
+  function form() {
+    return (
+      <div class="grid gap-8">
+        <form class="grid gap-4" onSubmit={submit}>
+          <Show when={!bundled}>
+            <TextField name="server" defaultValue={search().server ?? ""} required>
+              <TextFieldLabel>Server address</TextFieldLabel>
+              <TextFieldInput
+                placeholder="chek.example.com"
+                autocomplete="url"
+                inputmode="url"
+                autocapitalize="off"
+                spellcheck={false}
+              />
+            </TextField>
+          </Show>
+          <TextField name="name" required>
+            <TextFieldLabel>Name</TextFieldLabel>
+            <TextFieldInput autocomplete="username" autocapitalize="off" />
+          </TextField>
+          <TextField name="password" required>
+            <TextFieldLabel>Password</TextFieldLabel>
+            <TextFieldInput type="password" autocomplete="current-password" />
+          </TextField>
+          <Show when={error()}>
+            <Alert variant="destructive">
+              <AlertCircle />
+              <p>{error()}</p>
+            </Alert>
+          </Show>
+          <Button
+            type="submit"
+            class="mt-2 w-full sm:w-auto sm:justify-self-start sm:px-8"
+            disabled={busy()}
+          >
+            <Show when={busy()}>
+              <Spinner />
+            </Show>
+            Sign in
+          </Button>
+          <p class="text-sm text-muted-foreground">
+            If you sign in to Chek with another service, set a password in the Chek app first.
+          </p>
+        </form>
+        <Show when={!bundled}>
+          <NewToChek />
+        </Show>
+      </div>
+    )
+  }
 }
 
 /**

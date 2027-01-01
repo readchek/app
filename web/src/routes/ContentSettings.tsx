@@ -33,8 +33,18 @@ import {
 
 type Level = "everyone" | "teen" | "mature"
 
-const levels: { id: Level; title: string; detail: string; ratings: readonly Rating[] }[] = [
-  { id: "everyone", title: "Everyone", detail: "Safe series only.", ratings: ["safe"] },
+const levels: {
+  id: Level
+  title: string
+  detail: string
+  ratings: readonly Rating[]
+}[] = [
+  {
+    id: "everyone",
+    title: "Everyone",
+    detail: "Safe series only.",
+    ratings: ["safe"],
+  },
   {
     id: "teen",
     title: "Teen",
@@ -69,10 +79,19 @@ function isServer(address: string, server: string): boolean {
   }
 }
 
+/** A server's address as people read it, such as `chek.example.com`. */
+function withoutScheme(server: string): string {
+  return server.replace(/^https?:\/\//, "")
+}
+
 export function ContentSettings() {
   const search = useSearch({ from: "/settings/content" })
-  const [phase, setPhase] = createSignal<"opening" | "ready">("opening")
+  const [phase, setPhase] = createSignal<"opening" | "confirming" | "ready">("opening")
   const [notice, setNotice] = createSignal("")
+  // A sign-in link that's waiting for a yes. Anyone can write a link that
+  // names any server, so nothing is asked of that server, and this tab's
+  // session stays as it is, until the person has seen its address.
+  const [link, setLink] = createSignal<{ server: string; code: string }>()
 
   onMount(async () => {
     // The app's link carries a one-time code in the fragment. It's taken
@@ -83,18 +102,13 @@ export function ContentSettings() {
     const current = session()
     if (code && server) {
       try {
-        // The session here ends only once the link has opened a new one.
-        const opened = await openLink(serverAddress(server), code)
-        if (current) await forget()
-        remember(opened)
+        setLink({ server: serverAddress(server), code })
+        setPhase("confirming")
+        return
       } catch (error) {
         // Never leave another server's settings showing for this link.
         if (current && !isServer(server, current.server)) await forget()
-        setNotice(
-          error instanceof ApiError && error.status === 400
-            ? `This link has expired or was already used. Open it again from the Chek app${session() ? "" : ", or sign in below"}.`
-            : message(error),
-        )
+        setNotice(message(error))
       }
     } else if (current && server && !isServer(server, current.server)) {
       // Opened for a different server than the one this tab is signed in to.
@@ -102,6 +116,26 @@ export function ContentSettings() {
     }
     setPhase("ready")
   })
+
+  const openLinked = async (linked: { server: string; code: string }) => {
+    setPhase("opening")
+    const current = session()
+    try {
+      // The session here ends only once the link has opened a new one.
+      const opened = await openLink(linked.server, linked.code)
+      if (current) await forget()
+      remember(opened)
+    } catch (error) {
+      // Never leave another server's settings showing for this link.
+      if (current && current.server !== linked.server) await forget()
+      setNotice(
+        error instanceof ApiError && error.status === 400
+          ? `This link has expired or was already used. Open it again from the Chek app${session() ? "" : ", or sign in below"}.`
+          : message(error),
+      )
+    }
+    setPhase("ready")
+  }
 
   return (
     <Page title="Content" lead="Choose which series sources show you.">
@@ -111,6 +145,33 @@ export function ContentSettings() {
             <Spinner class="size-[18px] text-link" />
             Signing in…
           </p>
+        </Match>
+        <Match when={phase() === "confirming" && link()}>
+          {(linked) => (
+            <section class="grid gap-4" aria-labelledby="open-linked-server">
+              <h2
+                id="open-linked-server"
+                class="text-[22px] leading-tight tracking-[-0.03em] [overflow-wrap:anywhere]"
+              >
+                Sign in to {withoutScheme(linked().server)}?
+              </h2>
+              <p class="text-[15px] leading-relaxed text-muted-foreground">
+                The link you opened signs this tab in to the Chek server at{" "}
+                <strong class="font-semibold text-foreground [overflow-wrap:anywhere]">
+                  {withoutScheme(linked().server)}
+                </strong>
+                . Sign in only if you know this address.
+              </p>
+              <div class="mt-2 flex flex-col gap-3 sm:flex-row">
+                <Button class="sm:px-8" onClick={() => void openLinked(linked())}>
+                  Sign in
+                </Button>
+                <Button variant="outline" onClick={() => setPhase("ready")}>
+                  Cancel
+                </Button>
+              </div>
+            </section>
+          )}
         </Match>
         <Match when={session()}>
           {(current) => (

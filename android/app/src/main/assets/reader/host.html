@@ -4,22 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Chek Reader</title>
-<style>
-html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: transparent; }
-#book { position: absolute; inset: 0; }
-/* The end page, drawn as the native one is: plain type on the page's own color, at the leading edge and a little above the middle. It covers the last page, so it takes the page's color. */
-.chek-end { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 32px 80px; box-sizing: border-box; background: var(--chek-page, transparent); color: var(--chek-text, #1c1c1e); font: 16px/1.4 system-ui, sans-serif; }
-.chek-end-body { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.chek-end-label { font-size: 14px; line-height: 20px; letter-spacing: 0.25px; opacity: 0.6; }
-.chek-end strong { font-size: 22px; line-height: 28px; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-/* Material 3 buttons, as on the native end page: a pill that squares a little while pressed. */
-.chek-end button { font: 500 14px/20px system-ui, sans-serif; letter-spacing: 0.1px; min-height: 40px; border: 0; border-radius: 20px; -webkit-tap-highlight-color: transparent; transition: border-radius 200ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms linear; display: inline-flex; align-items: center; gap: 8px; }
-.chek-end button:active { border-radius: 8px; }
-.chek-end button svg { width: 18px; height: 18px; fill: currentColor; }
-.chek-read-on { margin-top: 12px; padding: 10px 16px 10px 24px; color: inherit; background: color-mix(in srgb, currentColor 10%, transparent); }
-.chek-read-on:active { background: color-mix(in srgb, currentColor 18%, transparent); }
-.chek-comments { margin-top: 4px; padding: 10px 12px 10px 0; color: inherit; opacity: 0.7; background: transparent; }
-</style>
+<link rel="stylesheet" href="host.css">
 <script type="module" src="host.js"></script>
 </head>
 <body><div id="book" tabindex="-1"></div></body>

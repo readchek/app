@@ -28,6 +28,9 @@ const screens: Record<string, string> = {
   "/settings/chek.test": "account settings",
   "/settings/content": "content settings",
   "/sign-in": "sign in",
+  // A link from the app stops to ask before it signs in.
+  "/sign-in?server=chek.test#code=one": "sign in from a link",
+  "/settings/content?server=chek.test#code=one": "content settings from a link",
   "/read/chek.test/1": "comic reader",
   "/read/chek.test/3": "book reader",
   [chapter]: "chapter reader",
@@ -170,7 +173,8 @@ test.concurrent("every screen has a title of its own", async () => {
   const titles: string[] = []
   for (const path of Object.keys(screens)) {
     // A reader is named after what it reads, as that book's own screen is.
-    if (path === "/search?q=night" || readers.includes(path)) continue
+    // A link's question is asked on the screen the link opens.
+    if (path === "/search?q=night" || path.includes("#code=") || readers.includes(path)) continue
     await on(path, {}, async (page) => void titles.push(await page.title()))
   }
   expect(titles.filter((title, index) => titles.indexOf(title) !== index)).toEqual([])
