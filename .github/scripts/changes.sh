@@ -7,7 +7,9 @@
 set -euo pipefail
 
 ios=false web=false android=false
-if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+# A pull request into another branch runs everything too: pointing it at main
+# later starts no new run, and what it was built on would go unchecked.
+if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
   # Both names of a renamed file count, since either side may have mattered.
   files=$(git diff --name-only --no-renames HEAD^1 HEAD)
 else
@@ -27,9 +29,4 @@ echo "ios=$ios"
 echo "web=$web"
 echo "web-browser=$web"
 echo "android-tests=$android"
-# On pull requests the Android release workflow builds the same APK.
-if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-  echo "android-build=false"
-else
-  echo "android-build=true"
-fi
+echo "android-build=$android"
