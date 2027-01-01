@@ -5,6 +5,8 @@ import { Alert } from "../../components/ui/alert.tsx"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../components/ui/dialog.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
 import { cn } from "../../lib/cn.ts"
+import type { Rights } from "../sites/api.ts"
+import { RightsNote, hasTerms } from "./RightsNote.tsx"
 
 /** Folds case and accents, so "etude" finds "Étude". */
 function folded(text: string): string {
@@ -68,6 +70,8 @@ export function ContentsDialog(props: {
   items: TocItem[]
   current: TocItem | undefined
   choose: (item: TocItem) => void
+  /** The terms it came with, shown under the list. */
+  rights?: Rights | null
   /** What the list is called, when it isn't a book's contents, such as a series' chapters. */
   title?: string
   /** Whether the entries are still being fetched. */
@@ -172,6 +176,9 @@ export function ContentsDialog(props: {
             )}
           </Show>
         </nav>
+        <Show when={hasTerms(props.rights) && props.rights}>
+          {(rights) => <RightsNote rights={rights()} />}
+        </Show>
       </DialogContent>
     </Dialog>
   )

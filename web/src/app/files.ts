@@ -3,6 +3,7 @@
 // again. The server's CORS doesn't let the browser revalidate, so a kept
 // file is used for a while and then fetched fresh.
 
+import { ApiError } from "../api.ts"
 import type { Account } from "./accounts.ts"
 
 const cacheName = "chek-files-1"
@@ -31,14 +32,16 @@ export async function loadFile(
     })
   } catch (error) {
     if (cached) return cached.blob()
-    throw error
+    if (error instanceof DOMException && error.name === "AbortError") throw error
+    throw new ApiError("Couldn't reach your Chek server. Check your connection.", 0)
   }
   if (!response.ok) {
     if (cached) return cached.blob()
-    throw new Error(
+    throw new ApiError(
       response.status === 404
         ? "The server no longer has this book's file."
         : `The server answered ${response.status} for this book's file.`,
+      response.status,
     )
   }
   const blob = await response.blob()
@@ -47,6 +50,13 @@ export async function loadFile(
     void cache.put(url, new Response(blob, { headers })).catch(() => {})
   }
   return blob
+}
+
+/** Forgets one kept file, such as one that wouldn't open, so the next try downloads it again. */
+export async function forgetFile(account: Account, path: string) {
+  if (typeof caches === "undefined") return
+  const cache = await caches.open(cacheName).catch(() => undefined)
+  await cache?.delete(`${account.server}${path}`).catch(() => false)
 }
 
 /** Forgets every kept file, such as when the last account signs out. */

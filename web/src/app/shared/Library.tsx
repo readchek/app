@@ -2,7 +2,9 @@ import { Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-
 import { createResource } from "../../lib/resource.ts"
 import { useParams } from "@tanstack/solid-router"
 import { AlertCircle, Search as SearchIcon } from "../../components/icons.tsx"
+import { ApiError } from "../../api.ts"
 import { Alert } from "../../components/ui/alert.tsx"
+import { Button } from "../../components/ui/button.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
 import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
@@ -85,8 +87,8 @@ export function Library() {
               when={query()}
               fallback={
                 <Switch>
-                  <Match when={series.state() === "failed"}>
-                    <Failure error={series.error()} />
+                  <Match when={series.state() === "failed" && series.items().length === 0}>
+                    <Failure error={series.error()} retry={series.retry} />
                   </Match>
                   <Match when={series.items().length === 0 && series.state() === "loading"}>
                     <GridPlaceholder />
@@ -129,14 +131,19 @@ export function Library() {
                         )
                       }}
                     </LongCoverGrid>
+                    <Show when={series.state() === "failed"}>
+                      <div class="mt-8">
+                        <Failure error={series.error()} retry={series.retry} />
+                      </div>
+                    </Show>
                     <div ref={series.sentinel} class="h-px" />
                   </Match>
                 </Switch>
               }
             >
               <Switch>
-                <Match when={found.state() === "failed"}>
-                  <Failure error={found.error()} />
+                <Match when={found.state() === "failed" && found.items().length === 0}>
+                  <Failure error={found.error()} retry={found.retry} />
                 </Match>
                 <Match when={found.items().length === 0 && found.state() === "loading"}>
                   <GridPlaceholder count={6} />
@@ -166,6 +173,11 @@ export function Library() {
                       />
                     )}
                   </LongCoverGrid>
+                  <Show when={found.state() === "failed"}>
+                    <div class="mt-8">
+                      <Failure error={found.error()} retry={found.retry} />
+                    </div>
+                  </Show>
                   <div ref={found.sentinel} class="h-px" />
                 </Match>
               </Switch>
@@ -177,13 +189,26 @@ export function Library() {
   )
 }
 
-export function Failure(props: { error: unknown }) {
+/**
+ * Why something didn't load. With `retry` it offers to try again, unless
+ * the server said that can't help: it's gone, or it needs a sign-in.
+ */
+export function Failure(props: { error: unknown; retry?: () => void }) {
+  const canHelp = () =>
+    !(props.error instanceof ApiError && [401, 403, 404].includes(props.error.status))
   return (
-    <Alert variant="destructive">
-      <AlertCircle />
-      <p>
-        {props.error instanceof Error ? props.error.message : "Something went wrong. Try again."}
-      </p>
-    </Alert>
+    <div class="grid gap-4">
+      <Alert variant="destructive">
+        <AlertCircle />
+        <p>
+          {props.error instanceof Error ? props.error.message : "Something went wrong. Try again."}
+        </p>
+      </Alert>
+      <Show when={props.retry && canHelp()}>
+        <Button variant="outline" class="justify-self-start" onClick={() => props.retry!()}>
+          Try again
+        </Button>
+      </Show>
+    </div>
   )
 }

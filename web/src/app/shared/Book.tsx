@@ -32,7 +32,7 @@ export function Book() {
     const found = accountByKey(params().server)
     return found && !found.expired ? found : undefined
   })
-  const [book] = createResource(
+  const [book, { refetch }] = createResource(
     () => account() && { account: account()!, id: Number(params().publicationId) },
     async ({ account, id }) => {
       const [detail, saved] = await Promise.all([publication(account, id), progress(account, id)])
@@ -71,7 +71,7 @@ export function Book() {
           <Failure error={accountProblem(params().server)} />
         </Match>
         <Match when={book.error}>
-          <Failure error={book.error} />
+          <Failure error={book.error} retry={() => void refetch()} />
         </Match>
         <Match when={book()}>
           {(loaded) => {

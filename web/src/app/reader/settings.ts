@@ -96,9 +96,9 @@ export type BookSettings = Omit<BookPreferences, "theme"> & {
 
 const bookKey = "chek.reader.book"
 
-const [book, setBook] = createSignal<BookSettings>(
-  read(bookKey, { ...defaultBookPreferences, theme: "automatic" }),
-)
+const bookDefaults: BookSettings = { ...defaultBookPreferences, theme: "automatic" }
+
+const [book, setBook] = createSignal<BookSettings>(read(bookKey, bookDefaults))
 
 export { book as bookSettings }
 
@@ -107,6 +107,13 @@ export function changeBookSettings(change: Partial<BookSettings>) {
   write(bookKey, next)
   setBook(next)
 }
+
+/** Whether any book setting has been changed. */
+export const bookSettingsChanged = () =>
+  Object.entries(bookDefaults).some(([name, value]) => book()[name as keyof BookSettings] !== value)
+
+/** Puts how books look back to how it started. */
+export const resetBookSettings = () => changeBookSettings(bookDefaults)
 
 // Readers' comments: whether to show them at all, and whose to hide, by
 // source. Both stay in this browser, as the iOS app keeps them per device.

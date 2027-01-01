@@ -46,7 +46,7 @@ export function Series() {
   })
   const seriesId = () => Number(params().seriesId)
 
-  const [info] = createResource(
+  const [info, { refetch }] = createResource(
     () => account() && { account: account()!, id: seriesId() },
     ({ account, id }) => getSeries(account, id),
   )
@@ -62,7 +62,7 @@ export function Series() {
     async ({ account, id }) => (await readableLibraries(account)).find((l) => l.id === id),
   )
   // The book of it you read last and haven't finished, wherever it is in the series.
-  const [reading] = createResource(
+  const [reading, { refetch: askReading }] = createResource(
     () => account(),
     async (current) => {
       const page = await continueReading(current, { limit: 200 })
@@ -102,7 +102,7 @@ export function Series() {
       setAsking((count) => count - 1)
     }
   }
-  createEffect(() => {
+  const askUnknown = () => {
     const current = account()
     const unknown = books
       .items()
@@ -111,7 +111,8 @@ export function Series() {
     if (!current || unknown.length === 0) return
     for (const book of unknown) asked.add(book.id)
     void untrack(() => askPlaces(current, unknown))
-  })
+  }
+  createEffect(askUnknown)
 
   // The book you're partway through, or else the one after the last you
   // finished, as in the iOS app. Undefined while that isn't known yet.
@@ -161,7 +162,7 @@ export function Series() {
           <Failure error={accountProblem(params().server)} />
         </Match>
         <Match when={info.error}>
-          <Failure error={info.error} />
+          <Failure error={info.error} retry={() => void refetch()} />
         </Match>
         <Match when={info()}>
           {(found) => (
@@ -198,6 +199,12 @@ export function Series() {
                       <Match when={reading.error || placesFailed()}>
                         <Failure
                           error={new Error("Your place in this series couldn't be loaded.")}
+                          retry={() => {
+                            setPlacesFailed(false)
+                            asked.clear()
+                            void askReading()
+                            askUnknown()
+                          }}
                         />
                       </Match>
                       <Match when={books.items().length > 0 || books.state() === "loading"}>
@@ -224,8 +231,8 @@ export function Series() {
               <Show when={account()}>
                 {(current) => (
                   <Switch>
-                    <Match when={books.state() === "failed"}>
-                      <Failure error={books.error()} />
+                    <Match when={books.state() === "failed" && books.items().length === 0}>
+                      <Failure error={books.error()} retry={books.retry} />
                     </Match>
                     <Match when={true}>
                       <ul class="divide-y border-y">
@@ -289,6 +296,11 @@ export function Series() {
                               </div>
                             )}
                           </For>
+                        </div>
+                      </Show>
+                      <Show when={books.state() === "failed"}>
+                        <div class="mt-4">
+                          <Failure error={books.error()} retry={books.retry} />
                         </div>
                       </Show>
                       <div ref={books.sentinel} class="h-px" />

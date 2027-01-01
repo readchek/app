@@ -25,7 +25,7 @@ export function Site() {
       return undefined
     }
   })
-  const [info] = createResource(
+  const [info, { refetch }] = createResource(
     () => account() && { account: account()!, id: params().extensionId },
     ({ account, id }) => siteInfo(account, id),
   )
@@ -83,7 +83,7 @@ export function Site() {
             </TextField>
             <Switch>
               <Match when={info.error}>
-                <Failure error={info.error} />
+                <Failure error={info.error} retry={() => void refetch()} />
               </Match>
               <Match when={series.state() === "failed" && series.items().length === 0}>
                 <SiteFailure

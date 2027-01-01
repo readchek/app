@@ -230,8 +230,8 @@ function Results(props: {
         </h2>
       </Show>
       <Switch>
-        <Match when={found.state() === "failed"}>
-          <Failure error={found.error()} />
+        <Match when={found.state() === "failed" && shown().length === 0}>
+          <Failure error={found.error()} retry={found.retry} />
         </Match>
         <Match when={shown().length === 0 && found.state() === "loading"}>
           <GridPlaceholder count={6} />
@@ -261,6 +261,11 @@ function Results(props: {
               />
             )}
           </LongCoverGrid>
+          <Show when={found.state() === "failed"}>
+            <div class="mt-8">
+              <Failure error={found.error()} retry={found.retry} />
+            </div>
+          </Show>
           <div ref={found.sentinel} class="h-px" />
         </Match>
       </Switch>
