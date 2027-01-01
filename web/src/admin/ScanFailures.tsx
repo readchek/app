@@ -40,7 +40,9 @@ export function ScanFailures(props: { library: Library; class?: string }) {
   const wanted = createMemo(() =>
     open() ? `${props.library.id} ${props.library.scan.finishedAt ?? ""}` : undefined,
   )
-  const [first] = createResource(wanted, () => call(scanFailures(session, props.library.id)))
+  const [first, { refetch }] = createResource(wanted, () =>
+    call(scanFailures(session, props.library.id)),
+  )
   const [loaded, setLoaded] = createSignal<LoadedFailures>()
   const [more, setMore] = createSignal<{ busy: boolean; error?: string }>({ busy: false })
 
@@ -91,7 +93,7 @@ export function ScanFailures(props: { library: Library; class?: string }) {
               </DialogHeader>
               <Switch>
                 <Match when={first.error}>
-                  <Failure error={first.error} />
+                  <Failure error={first.error} retry={() => void refetch()} />
                 </Match>
                 <Match when={loaded()?.items.length === 0}>
                   <p class="text-[15px] text-muted-foreground">

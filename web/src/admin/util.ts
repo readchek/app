@@ -6,7 +6,7 @@ export async function call<T>(pending: Promise<T>): Promise<T> {
   try {
     return await pending
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) await forget()
+    if (error instanceof ApiError && error.status === 401) await forget(true)
     throw error
   }
 }

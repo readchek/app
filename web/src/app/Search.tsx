@@ -30,6 +30,7 @@ import {
 } from "./Shelf.tsx"
 import { clearRecentSearches, keepRecentSearch, recentSearches } from "./searches.ts"
 import { openSearch } from "./SearchPalette.tsx"
+import { SignedOutServers } from "./SignedOut.tsx"
 import { readableLibraries } from "./shared/data.ts"
 import { type InstalledExtension, installedExtensions, searchSite } from "./sites/api.ts"
 import { publicationTitle, seriesTitle } from "./titles.ts"
@@ -102,6 +103,7 @@ export function Search() {
         </Button>
       }
     >
+      <SignedOutServers />
       <div class="flex flex-wrap items-end gap-3">
         <Select<Place>
           class="min-w-44"

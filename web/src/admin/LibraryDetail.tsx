@@ -227,7 +227,7 @@ export function LibraryDetail() {
     <Switch>
       <Match when={shown.error}>
         <Heading title="Library" />
-        <Failure error={shown.error} />
+        <Failure error={shown.error} retry={() => void refetch()} />
       </Match>
       <Match when={shown.latest}>
         {(current) => (
