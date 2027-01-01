@@ -22,6 +22,7 @@ import { Book } from "./app/shared/Book.tsx"
 import { Library } from "./app/shared/Library.tsx"
 import { Series } from "./app/shared/Series.tsx"
 import { Shared } from "./app/shared/Shared.tsx"
+import { Following } from "./app/sites/Following.tsx"
 import { ManageSites } from "./app/sites/ManageSites.tsx"
 import { Site } from "./app/sites/Site.tsx"
 import { SiteSeries } from "./app/sites/SiteSeries.tsx"
@@ -88,6 +89,12 @@ const book = createRoute({
   getParentRoute: () => app,
   path: "/shared/$server/books/$publicationId",
   component: Book,
+})
+
+const following = createRoute({
+  getParentRoute: () => app,
+  path: "/following",
+  component: Following,
 })
 
 const sites = createRoute({ getParentRoute: () => app, path: "/sites", component: Sites })
@@ -255,6 +262,7 @@ const router = createRouter({
   routeTree: root.addChildren([
     app.addChildren([
       home,
+      following,
       shared,
       library,
       series,

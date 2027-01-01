@@ -26,6 +26,7 @@ const chapter =
 
 const screens: Record<string, string> = {
   "/": "home",
+  "/following": "following",
   "/shared": "shared libraries",
   "/shared/chek.test/libraries/1": "library",
   "/shared/chek.test/series/1": "series",

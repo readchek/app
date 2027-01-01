@@ -168,6 +168,12 @@ export const Shrink = () => (
   </svg>
 )
 
+export const Check = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </svg>
+)
+
 export const Minus = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
     <path d="M5 12h14" />
