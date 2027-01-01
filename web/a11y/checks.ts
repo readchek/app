@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, test as bunTest, expect } from "bun:test"
 import type { Browser, Page, Route } from "playwright-core"
-import { type Options, launch, open } from "./browser.ts"
+import { type Options, launch, launchLimit, open } from "./browser.ts"
 import { reading } from "./server.ts"
 
 // CI splits the checks over several machines: SHARD=2/3 runs every third one,
@@ -65,7 +65,7 @@ let axe: string
 beforeAll(async () => {
   browser = await launch()
   axe = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir)).text()
-})
+}, launchLimit)
 afterAll(() => browser?.close())
 
 /** Runs `check` on `path` once the screen has settled. */
