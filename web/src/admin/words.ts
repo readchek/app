@@ -65,3 +65,8 @@ export function uploadPath(folder: string, file: { name: string; webkitRelativeP
     .filter(Boolean)
     .join("/")
 }
+
+/** Whether a server's address means the computer it's typed on, so it's no use to anyone else. */
+export function onlyHere(server: string): boolean {
+  return /^(localhost|127\.[\d.]+|\[::1\])$/.test(new URL(server).hostname)
+}
