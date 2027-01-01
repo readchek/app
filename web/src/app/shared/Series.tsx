@@ -187,7 +187,7 @@ export function Series() {
               }
               heading={
                 <>
-                  <h1 class="text-[30px] leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[40px]">
+                  <h1 class="text-[30px] max-[359px]:text-[24px] leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[40px]">
                     {title()}
                   </h1>
                   <p class="mt-2 text-[15px] text-muted-foreground">

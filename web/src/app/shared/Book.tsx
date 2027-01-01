@@ -112,7 +112,7 @@ export function Book() {
                 }
                 heading={
                   <>
-                    <h1 class="text-[30px] leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[40px]">
+                    <h1 class="text-[30px] max-[359px]:text-[24px] leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[40px]">
                       {publicationTitle(detail())}
                     </h1>
                     <Show when={authors().length > 0}>

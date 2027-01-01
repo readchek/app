@@ -35,25 +35,33 @@ export function Cover(props: { account: Account; path?: string; title: string; c
     const path = props.path
     if (!path || !frame || !key || kept) return
     let live = true
+    const load = () =>
+      loadImage(props.account, path).then(
+        (blob) => {
+          if (!live) return
+          const url = URL.createObjectURL(blob)
+          remember(key, url)
+          setSrc(url)
+        },
+        () => {
+          if (!live) return
+          setPhase("missing")
+          // One that failed for want of a connection comes once it's back.
+          addEventListener("online", load, { once: true })
+        },
+      )
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return
         observer.disconnect()
-        loadImage(props.account, path).then(
-          (blob) => {
-            if (!live) return
-            const url = URL.createObjectURL(blob)
-            remember(key, url)
-            setSrc(url)
-          },
-          () => live && setPhase("missing"),
-        )
+        void load()
       },
       { rootMargin: "300px" },
     )
     observer.observe(frame)
     onCleanup(() => {
       live = false
+      removeEventListener("online", load)
       observer.disconnect()
     })
   })
