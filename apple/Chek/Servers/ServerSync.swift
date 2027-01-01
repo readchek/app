@@ -346,7 +346,7 @@ final class ServerSync {
         guard let remote = try? await servers.request(publication.server, { client throws(ChekError) in
             try await client.progress(of: publication.id)
         }) else { return }
-        switch Self.answer(toServer: remote, local: state.savedLocation, localRevision: state.revision) {
+        switch Self.answer(toServer: remote, local: state.savedLocation, localRevision: state.revision, unsent: state.needsUpload) {
         case .nothing:
             break
         case .adopt:
@@ -357,6 +357,11 @@ final class ServerSync {
             try? context.save()
         case .ask(let other):
             prompts[publication.ref] = other
+        case .startOver:
+            state.location = nil
+            state.progress = nil
+            state.revision = remote.revision
+            try? context.save()
         case .sendMine:
             state.revision = remote.revision
             state.needsUpload = true
@@ -375,13 +380,19 @@ final class ServerSync {
         case catchUp
         /// Another device is somewhere else; you choose.
         case ask(OtherDevicePosition)
+        /// It was marked as unread elsewhere; forget the place here.
+        case startOver
         /// The server has no place though this device has one, such as
         /// after the server was restored from a backup; send it again.
         case sendMine
     }
 
-    static func answer(toServer remote: ChekAPI.Progress, local: Locator?, localRevision: Int64) -> OpeningAnswer {
+    /// `unsent` says the place here was read since it was last uploaded.
+    static func answer(toServer remote: ChekAPI.Progress, local: Locator?, localRevision: Int64, unsent: Bool = false) -> OpeningAnswer {
         guard let theirs = remote.locator else {
+            // Marking a publication as unread takes its place away and counts
+            // the revision up. A server that lost its places has a lower one.
+            if local != nil, !unsent, localRevision > 0, remote.revision > localRevision { return .startOver }
             // A device that never uploaded (revision 0) sends its place the
             // usual way, when a page turns.
             return local != nil && localRevision > 0 ? .sendMine : .nothing

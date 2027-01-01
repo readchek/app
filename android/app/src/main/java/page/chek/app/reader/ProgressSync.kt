@@ -33,6 +33,17 @@ fun conflictAnswer(current: ChekApi.Progress, sent: Locator, unanswered: Locator
     return ConflictAnswer.Ask(OtherDevicePosition(theirs, current.device, current.updatedAt, current.revision))
 }
 
+/**
+ * Whether the publication was marked as unread elsewhere since this device
+ * last saved [here]. The server then has no place, but has counted past the
+ * revision known here. One that lost its places, as after a restore from a
+ * backup, hasn't. A place still waiting to be sent was read here, so it stays.
+ */
+fun wasMarkedUnread(remote: ChekApi.Progress, here: SavedPosition?): Boolean {
+    val known = here?.revision ?: 0
+    return here != null && !here.unsent && remote.locator == null && known > 0 && remote.revision > known
+}
+
 /** Whether two places are on about the same page, so moving between them isn't worth asking about. */
 fun Locator.isNear(other: Locator): Boolean {
     val mine = locations.totalProgression

@@ -22,6 +22,7 @@ import page.chek.app.reader.conflictAnswer
 import page.chek.app.reader.isWorthSendingAgain
 import page.chek.app.reader.sendPlace
 import page.chek.app.reader.sent
+import page.chek.app.reader.wasMarkedUnread
 import java.io.IOException
 
 /** Keeping a place in step with the server: what a refused save means, and what's sent later. */
@@ -53,6 +54,19 @@ class ProgressSyncTest {
 
     @Test fun aConflictWithNoPlaceSendsAgain() {
         assertEquals(ConflictAnswer.SendAgain, conflictAnswer(ChekApi.Progress(0), page(12)))
+    }
+
+    @Test fun aBookMarkedUnreadElsewhereLosesItsPlaceHere() {
+        val here = SavedPosition(page(12), 0.06, revision = 3)
+        assertTrue(wasMarkedUnread(ChekApi.Progress(4), here))
+        // Lost by the server, as after a restore from a backup: this place goes again.
+        assertFalse(wasMarkedUnread(ChekApi.Progress(0), here))
+        assertFalse(wasMarkedUnread(ChekApi.Progress(3), here))
+        // Read here since, offline, or never sent.
+        assertFalse(wasMarkedUnread(ChekApi.Progress(4), here.copy(unsent = true)))
+        assertFalse(wasMarkedUnread(ChekApi.Progress(4), here.copy(revision = null)))
+        assertFalse(wasMarkedUnread(ChekApi.Progress(4, page(90)), here))
+        assertFalse(wasMarkedUnread(ChekApi.Progress(4), null))
     }
 
     @Test fun aConflictWithThisDevicesOwnUnansweredSaveSendsAgain() {
