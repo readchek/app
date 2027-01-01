@@ -10,6 +10,7 @@ import {
   searchSite,
   siteChapters,
 } from "./api.ts"
+import { chapterPageSize } from "./ranges.ts"
 
 /** An installed extension, with what it needs beyond plain requests from its repository's index. */
 export type SiteInfo = InstalledExtension & { capabilities: string[] }
@@ -44,11 +45,38 @@ export async function siteSeriesPage(
   return { items: answer.items, nextCursor: answer.hasMore ? String(page + 1) : undefined }
 }
 
+/** Every chapter before the one `chapterId` names, in reading order, a server page at a time. */
+export async function chaptersBefore(
+  account: Account,
+  id: string,
+  seriesId: string,
+  chapterId: string,
+): Promise<RemoteChapter[]> {
+  const before: RemoteChapter[] = []
+  let offset: number | null = 0
+  // A bound, so a server that keeps answering can't keep this going for ever.
+  for (let pages = 0; offset !== null && pages < 100; pages++) {
+    const page: Awaited<ReturnType<typeof siteChapters>> = await siteChapters(account, id, {
+      seriesId,
+      order: "asc",
+      offset,
+      limit: 200,
+    })
+    const at = page.items.findIndex((chapter) => chapter.id === chapterId)
+    if (at >= 0) return [...before, ...page.items.slice(0, at)]
+    before.push(...page.items)
+    offset = page.nextOffset
+  }
+  throw new Error("The site no longer lists this chapter.")
+}
+
 export async function chapterPage(
   account: Account,
   id: string,
   seriesId: string,
   order: ChapterOrder,
+  /** Where the list starts, in releases from the end `order` names. */
+  from: number,
   cursor: string | undefined,
   signal: AbortSignal,
   told: (page: {
@@ -60,7 +88,7 @@ export async function chapterPage(
   const answer = await siteChapters(
     account,
     id,
-    { seriesId, order, offset: cursor ? Number(cursor) : 0, limit: 100 },
+    { seriesId, order, offset: cursor ? Number(cursor) : from, limit: chapterPageSize },
     signal,
   )
   told(answer)

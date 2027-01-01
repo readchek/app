@@ -16,7 +16,8 @@ export type SitePosition = {
   /** The series' cover as a path on the server, for Continue Reading. */
   coverUrl: string | null
   direction: "ltr" | "rtl" | null
-  locator: Locator
+  /** Null for a chapter marked as finished without being opened. */
+  locator: Locator | null
   /** How far through the chapter, from 0 to 1. */
   progression: number
   openedAt: string
@@ -72,6 +73,123 @@ export function savePosition(position: SitePosition) {
     // Storage can be refused; the place lasts until the tab closes.
   }
   setPositions(next)
+}
+
+// Chapters marked as finished without being opened, by series. Marking a
+// long series means hundreds at once, so only their ids are kept.
+const finishedKey = "chek.siteFinished"
+
+function storedFinished(): Record<string, string[]> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(finishedKey) ?? "{}")
+    return value && typeof value === "object" ? (value as Record<string, string[]>) : {}
+  } catch {
+    return {}
+  }
+}
+
+const [finished, setFinished] = createSignal(storedFinished())
+
+window.addEventListener("storage", (event) => {
+  if (event.key === finishedKey) setFinished(storedFinished())
+})
+
+function write(storage: string, value: unknown) {
+  try {
+    localStorage.setItem(storage, JSON.stringify(value))
+  } catch {
+    // Storage can be refused; the change lasts until the tab closes.
+  }
+}
+
+/** A series on a site, as positions name it. */
+export type SiteSeriesRef = Pick<
+  SitePosition,
+  "server" | "extensionId" | "seriesId" | "seriesTitle" | "coverUrl" | "direction"
+>
+
+/** A chapter to mark: the id of every release of it, and its title. */
+export type MarkedChapter = { ids: string[]; title: string }
+
+function seriesKey(series: SiteSeriesRef) {
+  return key(series.server, series.extensionId, series.seriesId)
+}
+
+/** How far through a chapter you are, in whichever release you read it, or undefined when it's new. */
+export function chapterProgression(series: SiteSeriesRef, ids: string[]): number | undefined {
+  const places = ids.flatMap((id) => {
+    const place = chapterPosition(series.server, series.extensionId, id)
+    return place ? [place.progression] : []
+  })
+  if (places.length > 0) return Math.max(...places)
+  const marked = finished()[seriesKey(series)]
+  return marked && ids.some((id) => marked.includes(id)) ? 1 : undefined
+}
+
+/**
+ * Marks chapters, in reading order, as finished. `upTo` says that they're
+ * all you've read of the series, so reading on starts after the last one.
+ */
+export function markFinished(series: SiteSeriesRef, chapters: MarkedChapter[], upTo: boolean) {
+  const places = { ...positions() }
+  const marked = new Set(finished()[seriesKey(series)])
+  for (const chapter of chapters) {
+    const opened = chapter.ids
+      .map((id) => key(series.server, series.extensionId, id))
+      .filter((id) => places[id])
+    for (const id of opened) places[id] = { ...places[id]!, progression: 1 }
+    if (opened.length === 0) marked.add(chapter.ids[0]!)
+  }
+  const last = chapters[chapters.length - 1]
+  if (upTo && last) {
+    const id = key(series.server, series.extensionId, last.ids[0]!)
+    places[id] = {
+      ...series,
+      chapterId: last.ids[0]!,
+      chapterTitle: last.title,
+      locator: null,
+      ...places[id],
+      progression: 1,
+      openedAt: new Date().toISOString(),
+    }
+  }
+  write(storageKey, places)
+  setPositions(places)
+  const all = { ...finished(), [seriesKey(series)]: [...marked] }
+  write(finishedKey, all)
+  setFinished(all)
+}
+
+/** Clears your place in a chapter, so it reads as new. */
+export function markUnread(series: SiteSeriesRef, ids: string[]) {
+  const places = { ...positions() }
+  for (const id of ids) delete places[key(series.server, series.extensionId, id)]
+  write(storageKey, places)
+  setPositions(places)
+  const { [seriesKey(series)]: marked = [], ...others } = finished()
+  const left = marked.filter((id) => !ids.includes(id))
+  const all = left.length > 0 ? { ...others, [seriesKey(series)]: left } : others
+  write(finishedKey, all)
+  setFinished(all)
+}
+
+// Which end of a series its chapters are listed from, on this device.
+const orderKey = "chek.siteChapterOrder"
+
+export function savedOrder(): "asc" | "desc" {
+  try {
+    return localStorage.getItem(orderKey) === "desc" ? "desc" : "asc"
+  } catch {
+    return "asc"
+  }
+}
+
+export function saveOrder(order: "asc" | "desc") {
+  try {
+    localStorage.setItem(orderKey, order)
+  } catch {
+    // Storage can be refused; the order lasts until the screen closes.
+  }
 }
 
 /** The chapter of a series you opened last, if any. */

@@ -37,7 +37,7 @@ type Site = {
   chapters: Record<
     string,
     {
-      items: { id: string }[]
+      items: { id: string; releases?: { id: string }[] }[]
       chapterCount: number | null
       preferredGroup: string | null
     }
@@ -360,7 +360,10 @@ async function site(
       if (params.get("order") === "desc") items = [...items].reverse()
       const after = params.get("after")
       if (after) {
-        const at = items.findIndex((item) => item.id === after)
+        const at = items.findIndex(
+          (item) =>
+            item.id === after || item.releases?.some((release) => release.id === after) === true,
+        )
         // As the server does, rather than starting the list over.
         if (at < 0) return error(404, "not_found", "the source has no such chapter")
         items = items.slice(at + 1)
