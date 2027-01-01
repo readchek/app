@@ -11,8 +11,9 @@ import {
   untrack,
 } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
+import { createTask } from "../../lib/task.ts"
 import { Link, useParams } from "@tanstack/solid-router"
-import { Failure } from "../../components/Notice.tsx"
+import { Failure, StatusNotice } from "../../components/Notice.tsx"
 import { Info } from "../../components/icons.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
@@ -36,6 +37,8 @@ import { SignedOut } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, titleFromFileName } from "../titles.ts"
 import { readableLibraries } from "./data.ts"
+import { MarkMenu } from "./MarkMenu.tsx"
+import { isFinished as isFinishedPlace, markBook, markSeries } from "./marks.ts"
 import { readOn } from "./next.ts"
 
 /** A series: its cover and title, the button that picks up where you are, and its books. */
@@ -74,8 +77,14 @@ export function Series() {
   }
   const progressOf = (publication: PublicationSummary) =>
     account() && placeOf(account()!, publication.id)
-  const isFinished = (publication: PublicationSummary) =>
-    (progressOf(publication)?.locator?.locations?.totalProgression ?? 0) >= 1
+  const isFinished = (publication: PublicationSummary) => isFinishedPlace(progressOf(publication))
+
+  const marking = createTask()
+  const mark = (change: () => Promise<void>) =>
+    marking.run(async () => {
+      await change()
+      await askReading()
+    })
 
   // Older servers' lists leave out where you are, so it's asked for a book
   // at a time. Continue Reading can't stand in: it leaves finished books out.
@@ -189,43 +198,72 @@ export function Series() {
                 </>
               }
               actions={
-                <Show
-                  // Without knowing where you are, a button would start you over.
-                  when={!reading.error && !placesFailed() && nextUp()}
-                  fallback={
-                    <Switch>
-                      <Match when={reading.error || placesFailed()}>
-                        <Failure
-                          error={new Error("Your place in this series couldn't be loaded.")}
-                          retry={() => {
-                            setPlacesFailed(false)
-                            asked.clear()
-                            void askReading()
-                            askUnknown()
-                          }}
-                        />
-                      </Match>
-                      <Match when={books.items().length > 0 || books.state() === "loading"}>
-                        <Skeleton class="h-11 w-full rounded-full sm:w-48" />
-                      </Match>
-                    </Switch>
-                  }
-                >
-                  {(next) => (
-                    <Link
-                      to="/read/$server/$publicationId"
-                      params={{
-                        server: accountKey(account()!),
-                        publicationId: String(next().book.id),
-                      }}
-                      class={buttonVariants({ class: "w-full sm:w-auto sm:px-8" })}
-                    >
-                      <span class="truncate">{next().label}</span>
-                    </Link>
-                  )}
-                </Show>
+                <div class="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+                  <Show
+                    // Without knowing where you are, a button would start you over.
+                    when={!reading.error && !placesFailed() && nextUp()}
+                    fallback={
+                      <Switch>
+                        <Match when={reading.error || placesFailed()}>
+                          <Failure
+                            error={new Error("Your place in this series couldn't be loaded.")}
+                            retry={() => {
+                              setPlacesFailed(false)
+                              asked.clear()
+                              void askReading()
+                              askUnknown()
+                            }}
+                          />
+                        </Match>
+                        <Match when={books.items().length > 0 || books.state() === "loading"}>
+                          <Skeleton class="h-11 w-full rounded-full sm:w-48" />
+                        </Match>
+                      </Switch>
+                    }
+                  >
+                    {(next) => (
+                      <Link
+                        to="/read/$server/$publicationId"
+                        params={{
+                          server: accountKey(account()!),
+                          publicationId: String(next().book.id),
+                        }}
+                        class={buttonVariants({ class: "w-full sm:w-auto sm:px-8" })}
+                      >
+                        <span class="truncate">{next().label}</span>
+                      </Link>
+                    )}
+                  </Show>
+                  <Show when={books.items().length > 0}>
+                    <MarkMenu
+                      title={title()}
+                      all
+                      canFinish={books.state() !== "done" || !books.items().every(isFinished)}
+                      canUnread={
+                        books.state() !== "done" ||
+                        books.items().some((book) => progressOf(book)?.locator)
+                      }
+                      disabled={marking.busy()}
+                      onMark={(as) =>
+                        void mark(() =>
+                          markSeries(
+                            account()!,
+                            seriesId(),
+                            books.items().map((book) => book.id),
+                            as,
+                          ),
+                        )
+                      }
+                    />
+                  </Show>
+                </div>
               }
             >
+              <Show when={marking.status()}>
+                <div class="mb-4">
+                  <StatusNotice status={marking.status()} />
+                </div>
+              </Show>
               <Show when={account()}>
                 {(current) => (
                   <Switch>
@@ -277,6 +315,14 @@ export function Series() {
                               >
                                 <Info />
                               </Link>
+                              <MarkMenu
+                                title={publicationTitle(book)}
+                                canFinish={!isFinished(book)}
+                                canUnread={Boolean(progressOf(book)?.locator)}
+                                disabled={marking.busy()}
+                                onMark={(as) => void mark(() => markBook(current(), book.id, as))}
+                                class="-ms-2"
+                              />
                             </li>
                           )}
                         </For>
