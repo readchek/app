@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createMemo, untrack } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
+import { Failure } from "../components/Notice.tsx"
 import { AlertCircle } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
 import { buttonVariants } from "../components/ui/button.tsx"
@@ -16,7 +17,6 @@ import {
 import { Cover } from "./Cover.tsx"
 import { Screen } from "./AppShell.tsx"
 import { type Destination, Shelf, ShelfItem, ShelfPlaceholder } from "./Shelf.tsx"
-import { Failure } from "./shared/Library.tsx"
 import { remember, remembered } from "./snapshot.ts"
 import {
   type InstalledExtension,
@@ -196,7 +196,11 @@ function RecentlyAdded(props: { account: Account; showHost: boolean }) {
       <Match when={added.error && !before}>
         <section class="mb-10">
           <h2 class="mb-3 text-[22px] leading-tight tracking-[-0.03em]">Recently Added</h2>
-          <Failure error={added.error} retry={() => void refetch()} />
+          <Failure
+            error={added.error}
+            otherwise="Couldn't load this server's books."
+            retry={() => void refetch()}
+          />
         </section>
       </Match>
       <Match when={(added.error ? undefined : added.latest) ?? before}>

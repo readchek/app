@@ -1,8 +1,8 @@
 import { For, Match, Show, Switch } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
-import { AlertCircle, Books, ChevronRight } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
+import { Failure } from "../../components/Notice.tsx"
+import { Books, ChevronRight } from "../../components/icons.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { type Account, accountKey, accounts, host } from "../accounts.ts"
@@ -34,12 +34,7 @@ function ServerLibraries(props: { account: Account; showHost: boolean }) {
       </Show>
       <Switch>
         <Match when={list.error}>
-          <Alert variant="destructive" class="mt-3">
-            <AlertCircle />
-            <p>
-              {list.error instanceof Error ? list.error.message : "Couldn't load its libraries."}
-            </p>
-          </Alert>
+          <Failure class="mt-3" error={list.error} otherwise="Couldn't load its libraries." />
         </Match>
         <Match when={list()}>
           {(libraries) => (

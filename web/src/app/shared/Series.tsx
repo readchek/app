@@ -12,6 +12,7 @@ import {
 } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link, useParams } from "@tanstack/solid-router"
+import { Failure } from "../../components/Notice.tsx"
 import { Info } from "../../components/icons.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
@@ -34,7 +35,6 @@ import { Loading } from "../Shelf.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, titleFromFileName } from "../titles.ts"
 import { accountProblem, readableLibraries } from "./data.ts"
-import { Failure } from "./Library.tsx"
 import { readOn } from "./next.ts"
 
 /** A series: its cover and title, the button that picks up where you are, and its books. */

@@ -1,15 +1,15 @@
 import { For, Match, Switch, createEffect, createMemo, onCleanup } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
-import { AlertCircle, ChevronRight, Spinner } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
+import { Failure } from "../components/Notice.tsx"
+import { ChevronRight, Spinner } from "../components/icons.tsx"
 import { Badge } from "../components/ui/badge.tsx"
 import { buttonVariants } from "../components/ui/button.tsx"
-import { Skeleton } from "../components/ui/skeleton.tsx"
 import { Heading, adminSession } from "./AdminShell.tsx"
 import { ScanFailures } from "./ScanFailures.tsx"
 import { type Library, libraries } from "./api.ts"
-import { ago, call, message } from "./util.ts"
+import { LoadingRows } from "./parts.tsx"
+import { ago, call } from "./util.ts"
 
 /** Scans report only when asked, so lists ask again this often while one runs. */
 export const SCAN_POLL_MS = 2000
@@ -70,10 +70,7 @@ export function Libraries() {
       </Heading>
       <Switch>
         <Match when={list.error}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{message(list.error)}</p>
-          </Alert>
+          <Failure error={list.error} />
         </Match>
         <Match when={list()?.length === 0}>
           <div class="grid justify-items-start gap-4 border-y py-8">
@@ -127,19 +124,7 @@ export function Libraries() {
           )}
         </Match>
         <Match when={true}>
-          <div aria-busy="true" class="divide-y border-y">
-            <p class="sr-only" role="status">
-              Loading…
-            </p>
-            <For each={[0, 1, 2]}>
-              {() => (
-                <div class="grid gap-2 py-4">
-                  <Skeleton class="h-4 w-32" />
-                  <Skeleton class="h-4 w-56" />
-                </div>
-              )}
-            </For>
-          </div>
+          <LoadingRows widths={["w-32", "w-56"]} />
         </Match>
       </Switch>
     </>

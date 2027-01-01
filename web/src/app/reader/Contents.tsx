@@ -1,7 +1,7 @@
 import { For, type JSX, Show, createMemo, createSignal } from "solid-js"
 import type { TocItem } from "@readchek/reader"
-import { AlertCircle, Search, Spinner } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
+import { Failure } from "../../components/Notice.tsx"
+import { Search, Spinner } from "../../components/icons.tsx"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../components/ui/dialog.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
 import { cn } from "../../lib/cn.ts"
@@ -109,12 +109,7 @@ export function ContentsDialog(props: {
           </p>
         </Show>
         <Show when={props.error}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>
-              {props.error instanceof Error ? props.error.message : "The list couldn't be loaded."}
-            </p>
-          </Alert>
+          <Failure error={props.error} otherwise="The list couldn't be loaded." />
         </Show>
         {/* Short contents don't need finding in. */}
         <Show when={all().length > 8}>
