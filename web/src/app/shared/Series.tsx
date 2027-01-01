@@ -32,7 +32,7 @@ import {
 import { Cover } from "../Cover.tsx"
 import { placeOf } from "../known.ts"
 import { createPagedList } from "../paged.ts"
-import { Loading } from "../Shelf.tsx"
+import { ListEnd, Loading } from "../Shelf.tsx"
 import { SignedOut } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, titleFromFileName } from "../titles.ts"
@@ -342,12 +342,7 @@ export function Series() {
                           </For>
                         </div>
                       </Show>
-                      <Show when={books.state() === "failed"}>
-                        <div class="mt-4">
-                          <Failure error={books.error()} retry={books.retry} />
-                        </div>
-                      </Show>
-                      <div ref={books.sentinel} class="h-px" />
+                      <ListEnd list={books} class="mt-4" />
                     </Match>
                   </Switch>
                 )}
