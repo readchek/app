@@ -1,6 +1,7 @@
 import { Match, Show, Switch, createSignal, onMount } from "solid-js"
-import { useNavigate, useSearch } from "@tanstack/solid-router"
+import { useNavigate, useParams, useRouter, useSearch } from "@tanstack/solid-router"
 import { message } from "../lib/message.ts"
+import { NameAndPassword, ServerAddress } from "../components/SignInFields.tsx"
 import { BusyButton } from "../components/BusyButton.tsx"
 import { StatusNotice } from "../components/Notice.tsx"
 import {
@@ -17,11 +18,10 @@ import {
 import { Page } from "../components/Page.tsx"
 import { Spinner } from "../components/icons.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
-import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
 import { serverInfo } from "../admin/api.ts"
 import { createResource } from "../lib/resource.ts"
 import { createTask } from "../lib/task.ts"
-import { account, addAccount, host } from "./accounts.ts"
+import { account, accountByKey, addAccount, host } from "./accounts.ts"
 import { Screen } from "./AppShell.tsx"
 
 /** Fails after `ms`, for racing against a request that may never answer. */
@@ -89,13 +89,26 @@ export function AddServer() {
 
 function SignInForm() {
   const search = useSearch({ strict: false }) as () => { server?: string }
+  const params = useParams({ strict: false }) as () => { server?: string }
   const navigate = useNavigate()
+  const router = useRouter()
   const { busy, status, setStatus, run } = createTask()
+
+  // Back to what was being opened: the screen that asked for the sign-in,
+  // or the one this form stands in for while there's no account.
+  const finish = () => {
+    const { server } = params()
+    if (history.state?.signInFrom) {
+      router.history.back()
+    } else if (location.pathname === "/sign-in" || (server && !accountByKey(server))) {
+      void navigate({ to: "/" })
+    }
+  }
 
   const enter = (signingIn: () => Promise<Session>) =>
     run(async () => {
       addAccount(await signingIn())
-      void navigate({ to: "/" })
+      finish()
     })
 
   // A sign-in link that's waiting for a yes. Anyone can write a link that
@@ -201,25 +214,9 @@ function SignInForm() {
       <div class="grid gap-8">
         <form class="grid gap-4" onSubmit={submit}>
           <Show when={!bundled}>
-            <TextField name="server" defaultValue={search().server ?? ""} required>
-              <TextFieldLabel>Server address</TextFieldLabel>
-              <TextFieldInput
-                placeholder="chek.example.com"
-                autocomplete="url"
-                inputmode="url"
-                autocapitalize="off"
-                spellcheck={false}
-              />
-            </TextField>
+            <ServerAddress value={search().server ?? params().server ?? ""} />
           </Show>
-          <TextField name="name" required>
-            <TextFieldLabel>Name</TextFieldLabel>
-            <TextFieldInput autocomplete="username" autocapitalize="off" />
-          </TextField>
-          <TextField name="password" required>
-            <TextFieldLabel>Password</TextFieldLabel>
-            <TextFieldInput type="password" autocomplete="current-password" />
-          </TextField>
+          <NameAndPassword />
           <StatusNotice status={status()} />
           <BusyButton
             type="submit"

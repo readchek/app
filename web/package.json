@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@kobalte/core": "0.13.14",
-    "@readchek/reader": "github:readchek/chek-reader#9bb3222b745f945b0539d90e0a6c0ea2ad781f5c",
+    "@readchek/reader": "github:readchek/chek-reader#0eaf15863446936f9d80b10b13d53bd95a5732eb",
     "@tanstack/solid-router": "1.170.43",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",

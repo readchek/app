@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
+import { For, Match, Show, Switch, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link, useParams } from "@tanstack/solid-router"
 import { Failure } from "../../components/Notice.tsx"
@@ -9,7 +9,8 @@ import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { announce, refocus } from "../../lib/announce.ts"
 import { type Account, host } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
-import { accountProblem, routeAccount } from "../shared/data.ts"
+import { SignedOut } from "../SignedOut.tsx"
+import { createRouteAccount } from "../shared/data.ts"
 import {
   type ContentFormat,
   availableExtensions,
@@ -50,13 +51,7 @@ const formatNames: Record<ContentFormat, string> = {
 /** The sites your server's repositories offer, to add, update or remove. */
 export function ManageSites() {
   const params = useParams({ from: "/app/sites/$server/manage" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createRouteAccount(() => params().server)
 
   return (
     <Screen
@@ -65,7 +60,7 @@ export function ManageSites() {
       back={<Breadcrumbs trail={[{ label: "Sites", to: { to: "/sites" } }]} />}
       narrow
     >
-      <Show when={account()} fallback={<Failure error={accountProblem(params().server)} />}>
+      <Show when={account()} fallback={<SignedOut server={params().server} />}>
         {(current) => <SiteList account={current()} />}
       </Show>
     </Screen>

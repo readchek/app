@@ -83,7 +83,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import page.chek.app.LocalApp
 import page.chek.app.data.api.asChekError
-import page.chek.app.data.servers.DemoMode
 import page.chek.app.data.servers.ServerAccount
 import page.chek.app.library.library
 import page.chek.app.nav.LocalRouter

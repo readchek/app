@@ -44,13 +44,16 @@ jobs:
           # The pull request merged into its base, and that base.
           fetch-depth: 2
       - id: changes
+        # Named, because only then does a failing script fail the step
+        # rather than being hidden by `tee`.
+        shell: bash
         run: .github/scripts/changes.sh | tee -a "$GITHUB_OUTPUT"
 
   ios:
     name: iOS app
     needs: changes
     if: needs.changes.outputs.ios == 'true'
-    runs-on: ${{ vars.SELF_HOSTED_MAC == 'true' && github.event.pull_request.head.repo.fork != true && fromJSON('["self-hosted","chek-mac"]') || 'xcode-27' }}
+    runs-on: ${{ vars.SELF_HOSTED_MAC == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","chek-mac"]') || 'xcode-27' }}
     # Under two minutes on the Mac and ten on GitHub's runners. A stuck run
     # stops here instead of holding the Mac for GitHub's six-hour limit.
     timeout-minutes: 25
@@ -183,7 +186,7 @@ jobs:
   # dealt out over three machines. Each builds the app itself, which takes
   # seconds, rather than waiting for the job above to hand its build over.
   web-browser:
-    name: Web app in a browser (${{ matrix.shard }}/3)
+    name: Web app in a browser (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.web-browser == 'true'
     runs-on: ubuntu-latest
@@ -205,7 +208,7 @@ jobs:
       - run: bun run build
       - run: bun run test:a11y
         env:
-          SHARD: ${{ matrix.shard }}/3
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The Android app's tests run on the Java machine, with no phone or emulator.
   android-tests:
@@ -224,8 +227,9 @@ jobs:
           cache: tests
       - run: ./gradlew :app:testDebugUnitTest
 
-  # The release build, signed with a throwaway debug key. Pull requests get
-  # theirs from the Android release workflow, which also keeps the APK.
+  # The release build, signed with a throwaway debug key. The Android release
+  # workflow builds the same for pull requests, to keep the APK, but "All
+  # checks" can't wait for a job in another workflow.
   android-build:
     name: Android release build
     needs: changes

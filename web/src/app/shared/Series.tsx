@@ -18,7 +18,7 @@ import { Info } from "../../components/icons.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { cn } from "../../lib/cn.ts"
-import { type Account, accountByKey, accountKey } from "../accounts.ts"
+import { type Account, accountKey } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen, row } from "../AppShell.tsx"
 import {
   type PublicationSummary,
@@ -32,10 +32,11 @@ import {
 import { Cover } from "../Cover.tsx"
 import { placeOf } from "../known.ts"
 import { createPagedList } from "../paged.ts"
-import { Loading } from "../Shelf.tsx"
+import { ListEnd, Loading } from "../Shelf.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, titleFromFileName } from "../titles.ts"
-import { accountProblem, readableLibraries } from "./data.ts"
+import { readableLibraries, createRouteAccount } from "./data.ts"
 import { MarkMenu } from "./MarkMenu.tsx"
 import { isFinished as isFinishedPlace, markBook, markSeries } from "./marks.ts"
 import { readOn } from "./next.ts"
@@ -43,10 +44,7 @@ import { readOn } from "./next.ts"
 /** A series: its cover and title, the button that picks up where you are, and its books. */
 export function Series() {
   const params = useParams({ from: "/app/shared/$server/series/$seriesId" })
-  const account = createMemo(() => {
-    const found = accountByKey(params().server)
-    return found && !found.expired ? found : undefined
-  })
+  const account = createRouteAccount(() => params().server)
   const seriesId = () => Number(params().seriesId)
 
   const [info, { refetch }] = createResource(
@@ -168,7 +166,7 @@ export function Series() {
     <Screen title="" back={<Breadcrumbs trail={trail()} />} detail>
       <Switch>
         <Match when={!account()}>
-          <Failure error={accountProblem(params().server)} />
+          <SignedOut server={params().server} />
         </Match>
         <Match when={info.error}>
           <Failure error={info.error} retry={() => void refetch()} />
@@ -189,7 +187,7 @@ export function Series() {
               }
               heading={
                 <>
-                  <h1 class="text-[30px] leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[40px]">
+                  <h1 class="text-[30px] max-[359px]:text-[24px] leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[40px]">
                     {title()}
                   </h1>
                   <p class="mt-2 text-[15px] text-muted-foreground">
@@ -344,12 +342,7 @@ export function Series() {
                           </For>
                         </div>
                       </Show>
-                      <Show when={books.state() === "failed"}>
-                        <div class="mt-4">
-                          <Failure error={books.error()} retry={books.retry} />
-                        </div>
-                      </Show>
-                      <div ref={books.sentinel} class="h-px" />
+                      <ListEnd list={books} class="mt-4" />
                     </Match>
                   </Switch>
                 )}

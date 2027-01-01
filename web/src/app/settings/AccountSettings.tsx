@@ -12,6 +12,7 @@ import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { ContentRatingsForm } from "../../routes/ContentSettings.tsx"
 import { type Account, accountByKey, expire, host } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import {
   type DeviceSession,
   changePassword,
@@ -45,11 +46,8 @@ export function AccountSettings() {
       narrow
     >
       <Switch>
-        <Match when={!account()}>
-          <Failure error="You're not signed in to this server. Add it in Settings." />
-        </Match>
-        <Match when={account()?.expired}>
-          <Failure error="This server signed you out. Sign in again from Settings to change your account." />
+        <Match when={!account() || account()?.expired}>
+          <SignedOut server={params().server} />
         </Match>
         <Match when={account()} keyed>
           {(current) => (
@@ -163,7 +161,7 @@ function Devices(props: { account: Account }) {
     >
       <Switch>
         <Match when={list.error}>
-          <Failure error={list.error} />
+          <Failure error={list.error} retry={() => void refetch()} />
         </Match>
         <Match when={list()}>
           <>

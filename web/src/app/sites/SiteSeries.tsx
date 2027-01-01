@@ -1,8 +1,8 @@
-import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, untrack } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/solid-router"
 import { Failure } from "../../components/Notice.tsx"
-import { ArrowUpDown, Ellipsis } from "../../components/icons.tsx"
+import { ArrowUpDown, Bookmark, Check, Ellipsis } from "../../components/icons.tsx"
 import { Badge } from "../../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import {
@@ -29,9 +29,10 @@ import { Breadcrumbs, Screen, row } from "../AppShell.tsx"
 import { Cover } from "../Cover.tsx"
 import { createPagedList } from "../paged.ts"
 import { paragraphs } from "../shared/Book.tsx"
+import { SignedOut } from "../SignedOut.tsx"
 import { Detail, DetailPlaceholder } from "../shared/Series.tsx"
 import { useTitle } from "../title.ts"
-import { accountProblem, routeAccount } from "../shared/data.ts"
+import { createRouteAccount } from "../shared/data.ts"
 import {
   type ChapterOrder,
   type RemoteChapter,
@@ -42,10 +43,11 @@ import {
   siteSeries,
 } from "./api.ts"
 import { chapterPage, chaptersBefore, siteInfo } from "./data.ts"
-import { Follow } from "./Follow.tsx"
+import { AddToLibrary } from "./AddToLibrary.tsx"
+import { follow, followed, sawSeries, seriesRef, unfollow } from "./follows.ts"
+import { releaseIds } from "./newChapters.ts"
 import {
   type MarkedChapter,
-  type SiteSeriesRef,
   chapterProgression,
   lastInSeries,
   markFinished,
@@ -55,19 +57,13 @@ import {
 } from "./positions.ts"
 import { type ChapterRange, chapterRanges, rangeStart } from "./ranges.ts"
 import { SiteFailure } from "./SiteFailure.tsx"
-import { chapterTitle, statusLabel } from "./titles.ts"
+import { chapterTitle, publishedOn, statusLabel } from "./titles.ts"
 
 /** A series on a site: what the site says about it, the button that picks up where you are, and its chapters. */
 export function SiteSeries() {
   const params = useParams({ from: "/app/sites/$server/$extensionId/series" })
   const search = useSearch({ from: "/app/sites/$server/$extensionId/series" })
-  const account = createMemo(() => {
-    try {
-      return routeAccount(params().server)
-    } catch {
-      return undefined
-    }
-  })
+  const account = createRouteAccount(() => params().server)
   const extensionId = () => params().extensionId
   const seriesId = () => search().id
 
@@ -107,7 +103,7 @@ export function SiteSeries() {
     >
       <Switch>
         <Match when={!account()}>
-          <Failure error={accountProblem(params().server)} />
+          <SignedOut server={params().server} />
         </Match>
         <Match when={series.error}>
           <SiteFailure
@@ -141,14 +137,9 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
   const server = accountKey(props.account)
   const navigate = useNavigate()
   const [info] = createResource(() => siteInfo(props.account, props.extensionId))
-  const ref: SiteSeriesRef = {
-    server,
-    extensionId: props.extensionId,
-    seriesId: props.series.id,
-    seriesTitle: props.series.title,
-    coverUrl: props.series.coverUrl,
-    direction: props.series.readingDirection === "ttb" ? null : props.series.readingDirection,
-  }
+  const ref = seriesRef(props.account, props.extensionId, props.series)
+  // What was new when the screen opened stays marked while you look at it.
+  const fresh = new Set(followed(ref)?.unseen.flatMap((chapter) => chapter.ids))
   // Where the list starts, after a jump into a long series.
   const [listed, setListed] = createSignal<{ order: ChapterOrder; from: number }>({
     order: savedOrder(),
@@ -199,6 +190,13 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
         })
       ).items[0],
   )
+
+  // Opening the series is seeing its chapters: none are new from here.
+  createEffect(() => {
+    const total = counts()?.total
+    if (total !== undefined) untrack(() => sawSeries(ref, total))
+  })
+  const toggleFollow = () => (followed(ref) ? unfollow(ref) : follow(ref, counts()?.total ?? null))
 
   const last = () => lastInSeries(server, props.extensionId, props.series.id)
   // Once the chapter you opened last is finished, reading on means the
@@ -321,7 +319,7 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
       }
       heading={
         <>
-          <h1 class="text-[30px] leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[40px]">
+          <h1 class="text-[30px] max-[359px]:text-[24px] leading-[1.05] tracking-[-0.04em] [overflow-wrap:anywhere] sm:text-[40px]">
             {props.series.title}
           </h1>
           <Show when={authors().length > 0}>
@@ -373,8 +371,18 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
               )}
             </Match>
           </Switch>
+          <Button variant="outline" class="w-full sm:w-auto" onClick={toggleFollow}>
+            <Show when={followed(ref)} fallback={<Bookmark />}>
+              <Check />
+            </Show>
+            {followed(ref) ? "Following" : "Follow"}
+          </Button>
           <Show when={props.account.user.role === "admin" && !props.account.user.demo}>
-            <Follow account={props.account} extensionId={props.extensionId} series={props.series} />
+            <AddToLibrary
+              account={props.account}
+              extensionId={props.extensionId}
+              series={props.series}
+            />
           </Show>
         </>
       }
@@ -504,9 +512,13 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
               {(chapter) => {
                 const progression = () => chapterProgression(ref, releaseIds(chapter))
                 const finished = () => (progression() ?? 0) >= 1
+                const isNew = releaseIds(chapter).some((id) => fresh.has(id))
                 return (
                   <li class="relative">
-                    <Link {...chapterLink(chapter)} class={cn(row, "group py-3 pr-12 lg:py-2.5")}>
+                    <Link
+                      {...chapterLink(chapter)}
+                      class={cn(row, "group py-3 pr-12 lg:py-2.5 lg:pr-12")}
+                    >
                       <span class="grid min-w-0 flex-1 gap-0.5">
                         <span
                           class={cn(
@@ -520,6 +532,9 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
                           {chapterDetail(chapter, progression())}
                         </span>
                       </span>
+                      <Show when={isNew && progression() === undefined}>
+                        <Badge>New</Badge>
+                      </Show>
                       <Show when={progression() !== undefined && !finished()}>
                         <span
                           class="size-2 shrink-0 rounded-full bg-link"
@@ -630,24 +645,12 @@ function ChapterMenu(props: {
   )
 }
 
-/** Every release of a chapter. Read in any of them, the chapter is read. */
-function releaseIds(chapter: RemoteChapter): string[] {
-  return [...new Set([chapter.id, ...chapter.releases.map((release) => release.id)])]
-}
-
 function marked(chapter: RemoteChapter): MarkedChapter {
   return { ids: releaseIds(chapter), title: chapterTitle(chapter) }
 }
 
 function rangeLabel(range: ChapterRange): string {
   return range.first === range.last ? String(range.first) : `${range.first}–${range.last}`
-}
-
-function publishedOn(release: RemoteRelease): string | undefined {
-  const date = release.published ? new Date(release.published) : undefined
-  return date && !Number.isNaN(date.getTime())
-    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date)
-    : undefined
 }
 
 /** Who released a chapter, when, and how far you are into it. */

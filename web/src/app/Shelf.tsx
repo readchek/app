@@ -15,8 +15,10 @@ import {
 import { Link } from "@tanstack/solid-router"
 import { cn } from "../lib/cn.ts"
 import { ChevronLeft, ChevronRight } from "../components/icons.tsx"
+import { Failure } from "../components/Notice.tsx"
 import { Button } from "../components/ui/button.tsx"
 import { Skeleton } from "../components/ui/skeleton.tsx"
+import type { createPagedList } from "./paged.ts"
 import { type GridLayout, gridLayout } from "./window.ts"
 
 /**
@@ -553,5 +555,22 @@ export function ShelfPlaceholder(props: { featured?: boolean }) {
         </For>
       </div>
     </div>
+  )
+}
+
+/** The end of a list loaded a page at a time: loads more as it nears the screen, and says so when that fails. */
+export function ListEnd(props: {
+  list: Pick<ReturnType<typeof createPagedList>, "state" | "error" | "retry" | "sentinel">
+  class?: string
+}) {
+  return (
+    <>
+      <Show when={props.list.state() === "failed"}>
+        <div class={props.class ?? "mt-8"}>
+          <Failure error={props.list.error()} retry={props.list.retry} />
+        </div>
+      </Show>
+      <div ref={props.list.sentinel} class="h-px" />
+    </>
   )
 }

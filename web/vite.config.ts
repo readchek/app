@@ -69,11 +69,10 @@ const readerFrame = new Map(
   ),
 )
 
-// pdf.js's worker, and the character maps and standard fonts it fetches
-// for PDFs that don't embed their fonts.
+// The character maps and standard fonts pdf.js fetches for PDFs that don't
+// embed their fonts.
 const pdfjs = packageDirectory("pdfjs-dist")
 const pdfFiles = new Map([
-  ["pdf.worker.min.mjs", join(pdfjs, "build/pdf.worker.min.mjs")],
   ...[...filesIn(join(pdfjs, "cmaps"))].map(([name, path]) => [`cmaps/${name}`, path] as const),
   ...[...filesIn(join(pdfjs, "standard_fonts"))].map(
     ([name, path]) => [`standard_fonts/${name}`, path] as const,

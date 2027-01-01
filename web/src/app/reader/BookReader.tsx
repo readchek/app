@@ -110,6 +110,8 @@ export function BookReader(props: { book: BookSource }) {
       {
         location: (place) => {
           setLocation(place)
+          // A page is on screen again, so what stopped the last one is over.
+          setFailure(undefined)
           reading.stir()
           setScrub(undefined)
           if (lastPage !== undefined && lastPage !== place.position) controls.read()

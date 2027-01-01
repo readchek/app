@@ -26,3 +26,22 @@ test("refuses an address that is also shell text", () => {
     expect(() => serverAddress(typed), typed).toThrow()
   }
 })
+
+test("sends a server without https to its own address, from a page that can't reach it", () => {
+  const before = globalThis.location
+  Object.defineProperty(globalThis, "location", {
+    value: { protocol: "https:" },
+    configurable: true,
+  })
+  try {
+    for (const typed of ["192.168.1.20:8080", "10.0.0.5:8080", "http://chek.example:8080"]) {
+      const address = `http://${typed.replace("http://", "")}`
+      expect(() => serverAddress(typed), typed).toThrow(`open ${address} in this browser`)
+    }
+    for (const typed of ["https://192.168.1.20", "172.66.0.1", "10.example.com"]) {
+      expect(serverAddress(typed)).toBe(`https://${typed.replace("https://", "")}`)
+    }
+  } finally {
+    Object.defineProperty(globalThis, "location", { value: before, configurable: true })
+  }
+})

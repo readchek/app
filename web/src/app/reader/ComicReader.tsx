@@ -11,7 +11,7 @@ import {
 } from "@readchek/reader"
 import { Choice } from "../../components/Choice.tsx"
 import type { Account } from "../accounts.ts"
-import { loadImage } from "../images.ts"
+import { loadImage, loadImageSize } from "../images.ts"
 import { ContentsDialog } from "./Contents.tsx"
 import { stillShows } from "./places.ts"
 import { hasTerms } from "./RightsNote.tsx"
@@ -57,6 +57,7 @@ export function serverPages(account: Account, paths: string[]): PageSource {
   return {
     count: paths.length,
     load: (index) => loadImage(account, paths[index]!),
+    size: (index, signal) => loadImageSize(account, paths[index]!, signal),
   }
 }
 

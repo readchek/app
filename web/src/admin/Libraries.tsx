@@ -70,7 +70,7 @@ export function Libraries() {
       </Heading>
       <Switch>
         <Match when={list.error}>
-          <Failure error={list.error} />
+          <Failure error={list.error} retry={() => void refetch()} />
         </Match>
         <Match when={list()?.length === 0}>
           <div class="grid justify-items-start gap-4 border-y py-8">

@@ -77,6 +77,7 @@ import page.chek.app.shared.ServerLibraryScreen
 import page.chek.app.shared.SharedScreen
 import page.chek.app.shared.SignInScreen
 import page.chek.app.sources.ExtensionsScreen
+import page.chek.app.sources.KeepSitesCurrent
 import page.chek.app.sources.SourceScreen
 import page.chek.app.sources.SourceSeriesScreen
 import page.chek.app.sources.UpdatesScreen
@@ -122,6 +123,7 @@ fun AppRoot() {
                     }
                 }
             }
+            KeepSitesCurrent(app.siteUpdates, app.servers)
             Box(Modifier.fillMaxSize()) {
                 val entry by nav.currentBackStackEntryAsState()
                 val newChapters by app.newChapterCount().collectAsStateWithLifecycle()

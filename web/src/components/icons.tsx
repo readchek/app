@@ -29,13 +29,6 @@ export const Lock = () => (
   </svg>
 )
 
-export const Phone = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
-    <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
-    <path d="M10.5 18.5h3" />
-  </svg>
-)
-
 export const ArrowUpRight = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
     <path d="M7 17 17 7M8 7h9v9" />
@@ -160,6 +153,24 @@ export const ArrowUpDown = () => (
 export const ListBullet = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
     <path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" />
+  </svg>
+)
+
+export const Expand = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
+    <path d="M14.5 4.5h5v5M19.5 4.5l-6 6M9.5 19.5h-5v-5M4.5 19.5l6-6" />
+  </svg>
+)
+
+export const Shrink = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
+    <path d="M18.5 10.5h-5v-5M13.5 10.5l6-6M5.5 13.5h5v5M10.5 13.5l-6 6" />
+  </svg>
+)
+
+export const Check = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
   </svg>
 )
 

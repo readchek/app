@@ -36,7 +36,7 @@ export function NewUser() {
 export function EditUser() {
   const session = adminSession()
   const params = useParams({ from: "/admin/users/$userId" })
-  const [found] = createResource(
+  const [found, { refetch }] = createResource(
     () => Number(params().userId),
     async (id) => {
       const user = (await call(users(session))).find((u) => u.id === id)
@@ -48,7 +48,7 @@ export function EditUser() {
     <Switch>
       <Match when={found.error}>
         <Heading title="Person" />
-        <Failure error={found.error} />
+        <Failure error={found.error} retry={() => void refetch()} />
       </Match>
       <Match when={found()}>{(user) => <UserForm user={user()} />}</Match>
       <Match when={true}>

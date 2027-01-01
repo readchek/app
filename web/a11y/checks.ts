@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, test as bunTest, expect } from "bun:test"
 import type { Browser, Page, Route } from "playwright-core"
-import { type Options, launch, open } from "./browser.ts"
+import { type Options, launch, launchLimit, open } from "./browser.ts"
 import { reading } from "./server.ts"
 
 // CI splits the checks over several machines: SHARD=2/3 runs every third one,
@@ -26,6 +26,7 @@ const chapter =
 
 const screens: Record<string, string> = {
   "/": "home",
+  "/following": "following",
   "/shared": "shared libraries",
   "/shared/chek.test/libraries/1": "library",
   "/shared/chek.test/series/1": "series",
@@ -64,7 +65,7 @@ let axe: string
 beforeAll(async () => {
   browser = await launch()
   axe = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir)).text()
-})
+}, launchLimit)
 afterAll(() => browser?.close())
 
 /** Runs `check` on `path` once the screen has settled. */
@@ -475,13 +476,67 @@ for (const [path, name] of Object.entries(screens)) {
         const fail = (route: Route) => route.fulfill({ status: 500, json: {} })
         await page.route(url, fail)
         await page.reload({ waitUntil: "networkidle" })
-        // What the router puts in place of a screen that threw.
-        if (await page.getByText("Show Error").count()) broken.push(url)
+        // What's put in place of a screen that threw.
+        if (await page.getByRole("heading", { name: "Couldn't open this" }).count())
+          broken.push(url)
         await page.unroute(url, fail)
       }
       expect(broken).toEqual([])
     }))
 }
+
+test.concurrent("a reader whose code can't be fetched says so, and opens once it can be", () =>
+  on("/shared/chek.test/books/1", {}, async (page) => {
+    await page.route(/assets\/Reader-.*\.js/, (route) => route.abort())
+    // Kept across the reload that the router tries first.
+    await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { value: false }))
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: /^(Read|Continue)/ })
+      .first()
+      .click()
+    await page.getByText("You're offline.").waitFor()
+    expect(await violations(page)).toEqual([])
+    await page.unroute(/assets\/Reader-.*\.js/)
+    await page.evaluate(() => dispatchEvent(new Event("online")))
+    await page.getByRole("slider", { name: "Page" }).waitFor()
+  }))
+
+for (const path of ["/", "/shared", "/sites", "/search?q=night"]) {
+  test.concurrent(`a sign-in that ended is said, with the way back in: ${path}`, () =>
+    on(path, {}, async (page) => {
+      await page.route("https://chek.test/api/**", (route) =>
+        route.request().method() === "OPTIONS"
+          ? route.fallback()
+          : route.fulfill({
+              status: 401,
+              headers: { "access-control-allow-origin": "*" },
+              json: {},
+            }),
+      )
+      await page.reload()
+      await page.getByText("You were signed out of chek.test.").waitFor()
+      await page.getByRole("link", { name: "Sign in again" }).click()
+      await page.getByLabel(/Password/).waitFor()
+    }))
+}
+
+test.concurrent("an admin whose sign-in ended is asked for it again, for the same server", () =>
+  on("/admin/libraries", {}, async (page) => {
+    await page.route(/api\/v1\/libraries/, (route) =>
+      route.request().method() === "OPTIONS"
+        ? route.fallback()
+        : route.fulfill({
+            status: 401,
+            headers: { "access-control-allow-origin": "*" },
+            json: {},
+          }),
+    )
+    await page.reload()
+    await page.getByText("You were signed out.").waitFor()
+    await page.getByLabel(/Password/).waitFor()
+    expect(await violations(page)).toEqual([])
+  }))
 
 test.concurrent("a screen named like the last one is announced at once", () =>
   on("/shared/chek.test/series/2", {}, async (page) => {

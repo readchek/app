@@ -17,6 +17,7 @@ import { cn } from "../../lib/cn.ts"
 import { clearFiles } from "../files.ts"
 import { clearImages } from "../images.ts"
 import { singleKeys, useSingleKeys } from "../keys.ts"
+import { SignInLink } from "../SignedOut.tsx"
 import {
   bookSettings,
   changeBookSettings,
@@ -100,13 +101,12 @@ export function Settings() {
                           </Show>
                         }
                       >
-                        <Link
-                          to="/sign-in"
-                          search={{ server: account.server }}
+                        <SignInLink
+                          server={account.server}
                           class={buttonVariants({ variant: "ghost", size: "sm" })}
                         >
                           Sign in again<span class="sr-only"> to {host(account.server)}</span>
-                        </Link>
+                        </SignInLink>
                       </Show>
                       <Button
                         variant="ghost"
@@ -175,8 +175,8 @@ export function Settings() {
               <span class="grid min-w-0 gap-0.5">
                 <ToggleLabel class="text-[15px]">Single-key shortcuts</ToggleLabel>
                 <ToggleDescription>
-                  / opens search, and + and − change a page's size. Turn them off if you control
-                  Chek with your voice.
+                  / opens search, + and − change a page's size, and F fills the screen. Turn them
+                  off if you control Chek with your voice.
                 </ToggleDescription>
               </span>
               <ToggleControl class="mt-0.5">

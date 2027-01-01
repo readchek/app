@@ -1,11 +1,12 @@
 import { For, type JSX, Match, Show, Switch, createSignal } from "solid-js"
+import { NameAndPassword } from "../components/SignInFields.tsx"
 import { BusyButton } from "../components/BusyButton.tsx"
 import { Failure, StatusNotice } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
 import { Link, Outlet, useNavigate, useSearch } from "@tanstack/solid-router"
 import { ApiError, type Session, bundled, serverAddress, signIn } from "../api.ts"
 import { addAccount } from "../app/accounts.ts"
-import { forget, remember, session } from "../session.ts"
+import { endedOn, forget, remember, session } from "../session.ts"
 import { Wordmark } from "../components/Wordmark.tsx"
 import { Lock, Spinner } from "../components/icons.tsx"
 import { Alert } from "../components/ui/alert.tsx"
@@ -176,7 +177,7 @@ export function AdminShell() {
 function Welcome() {
   const search = useSearch({ strict: false }) as () => { server?: string }
   const here = bundled ? location.origin : undefined
-  const [server, setServer] = createSignal<string | undefined>(here)
+  const [server, setServer] = createSignal<string | undefined>(here ?? endedOn())
   const [info, { refetch }] = createResource(server, serverInfo)
   const [error, setError] = createSignal("")
 
@@ -288,14 +289,10 @@ function SignIn(props: { server: string; info: ServerInfo; onChange?: () => void
         </Show>
       </p>
       <form class="grid gap-4" onSubmit={submit}>
-        <TextField name="name" required>
-          <TextFieldLabel>Name</TextFieldLabel>
-          <TextFieldInput autocomplete="username" autocapitalize="off" />
-        </TextField>
-        <TextField name="password" required>
-          <TextFieldLabel>Password</TextFieldLabel>
-          <TextFieldInput type="password" autocomplete="current-password" />
-        </TextField>
+        <Show when={endedOn() === props.server && !status()}>
+          <Failure error="You were signed out. Sign in again to carry on." />
+        </Show>
+        <NameAndPassword />
         <StatusNotice status={status()} />
         <BusyButton
           type="submit"

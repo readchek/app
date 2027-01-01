@@ -1,9 +1,13 @@
 package page.chek.app.sources
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import page.chek.app.AppContainer
 import page.chek.app.data.api.InstalledExtension
 import page.chek.app.data.api.extensionRepositories
@@ -16,9 +20,10 @@ import page.chek.app.data.servers.withSession
 
 /**
  * Keeps the sites added to each library current without anyone having to
- * look: whenever Sites opens, and at most every six hours otherwise, it has
- * the server read its repositories again and installs new versions when
- * automatic updates are on for that library, as they are unless turned off.
+ * look: whenever Sites opens, and at most every six hours when the app
+ * does, it has the server read its repositories again and installs new
+ * versions when automatic updates are on for that library, as they are
+ * unless turned off.
  */
 class SiteUpdates(context: Context, private val servers: ServerStore, private val formats: SourceFormats) {
     private val prefs = context.getSharedPreferences("sites.autoUpdate", Context.MODE_PRIVATE)
@@ -28,6 +33,7 @@ class SiteUpdates(context: Context, private val servers: ServerStore, private va
     private val _checking = MutableStateFlow<Set<String>>(emptySet())
     val checking: StateFlow<Set<String>> = _checking.asStateFlow()
     private val lastCheck = mutableMapOf<String, Long>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     fun isAutomatic(account: String): Boolean = prefs.getBoolean(account, true)
 
@@ -36,8 +42,15 @@ class SiteUpdates(context: Context, private val servers: ServerStore, private va
         if (isOn) check(account, force = true)
     }
 
-    suspend fun checkAll() {
-        servers.accounts.value.filter { servers.isSignedIn(it.id) }.forEach { check(it.id, force = false) }
+    /**
+     * Checks every signed-in library that hasn't been checked lately. It
+     * goes on when the screen that asked is gone, since one cut short
+     * wouldn't be tried again for hours.
+     */
+    fun startCheckingAll() {
+        scope.launch {
+            servers.accounts.value.filter { servers.isSignedIn(it.id) }.forEach { check(it.id, force = false) }
+        }
     }
 
     suspend fun check(account: String, force: Boolean) {

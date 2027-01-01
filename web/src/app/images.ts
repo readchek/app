@@ -6,6 +6,7 @@
 // from one can't open as a page; see imageType.ts.
 
 import type { Account } from "./accounts.ts"
+import { pictureSize } from "@readchek/reader"
 import { typedImage } from "./imageType.ts"
 
 const cacheName = "chek-images-1"
@@ -82,6 +83,53 @@ export function loadImage(account: Account, path: string): Promise<Blob> {
     inFlight.set(key, pending)
   }
   return pending
+}
+
+// Far enough into a picture's file for its size, past a color profile or a thumbnail.
+const sizeWithin = 256 * 1024
+
+/**
+ * An image's size in pixels, from the start of its file: the rest isn't
+ * downloaded. Undefined when the start doesn't say.
+ */
+export async function loadImageSize(
+  account: Account,
+  path: string,
+  signal: AbortSignal,
+): Promise<{ width: number; height: number } | undefined> {
+  const url = imageURL(account, path)
+  if (!url) return undefined
+  const cached = await (await openCache())?.match(url)
+  if (cached) {
+    const head = (await cached.blob()).slice(0, sizeWithin)
+    return pictureSize(new Uint8Array(await head.arrayBuffer()))
+  }
+  const enough = new AbortController()
+  const stop = () => enough.abort()
+  signal.addEventListener("abort", stop, { once: true })
+  try {
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${account.token}` },
+      signal: enough.signal,
+    })
+    const reader = response.ok ? response.body?.getReader() : undefined
+    if (!reader) return undefined
+    let bytes = new Uint8Array()
+    while (bytes.length < sizeWithin) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const longer = new Uint8Array(bytes.length + value.length)
+      longer.set(bytes)
+      longer.set(value, bytes.length)
+      bytes = longer
+      const size = pictureSize(bytes)
+      if (size) return size
+    }
+    return undefined
+  } finally {
+    signal.removeEventListener("abort", stop)
+    stop()
+  }
 }
 
 /** An image that changes each time it's asked for, such as a frame of the server's browser. It isn't kept. */

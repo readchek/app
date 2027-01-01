@@ -26,9 +26,11 @@ import {
   ShelfItem,
   ShelfPlaceholder,
   matchCount,
+  ListEnd,
 } from "./Shelf.tsx"
 import { clearRecentSearches, keepRecentSearch, recentSearches } from "./searches.ts"
 import { openSearch } from "./SearchPalette.tsx"
+import { SignedOutServers } from "./SignedOut.tsx"
 import { readableLibraries } from "./shared/data.ts"
 import { type InstalledExtension, installedExtensions, searchSite } from "./sites/api.ts"
 import { publicationTitle, seriesTitle } from "./titles.ts"
@@ -97,10 +99,11 @@ export function Search() {
       actions={
         <Button variant="outline" size="sm" onClick={() => openSearch(query())}>
           <SearchIcon />
-          Search again
+          {query() ? "Search again" : "Search"}
         </Button>
       }
     >
+      <SignedOutServers />
       <div class="flex flex-wrap items-end gap-3">
         <Select<Place>
           class="min-w-44"
@@ -261,12 +264,7 @@ function Results(props: {
               />
             )}
           </LongCoverGrid>
-          <Show when={found.state() === "failed"}>
-            <div class="mt-8">
-              <Failure error={found.error()} retry={found.retry} />
-            </div>
-          </Show>
-          <div ref={found.sentinel} class="h-px" />
+          <ListEnd list={found} />
         </Match>
       </Switch>
     </section>
