@@ -27,7 +27,7 @@ import {
 import { Choice } from "../../components/Choice.tsx"
 import { cn } from "../../lib/cn.ts"
 import type { Account } from "../accounts.ts"
-import { loadImage } from "../images.ts"
+import { loadImage, loadImageSize } from "../images.ts"
 import {
   type CommentSource,
   CommentSettings,
@@ -110,6 +110,7 @@ export function serverPages(account: Account, paths: string[]): PageSource {
   return {
     count: paths.length,
     load: (index) => loadImage(account, paths[index]!),
+    size: (index, signal) => loadImageSize(account, paths[index]!, signal),
   }
 }
 

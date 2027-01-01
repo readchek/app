@@ -1,9 +1,10 @@
 import { Match, Show, Switch } from "solid-js"
 import { ApiError } from "../../api.ts"
 import { createResource } from "../../lib/resource.ts"
-import { DrmError, Epub, type Publication, TextBook } from "@readchek/reader"
+import { DrmError, Epub, type Publication, TextBook, comicPageIndex } from "@readchek/reader"
 import type { PdfDocument } from "@readchek/reader/pdf"
 import { Link, useNavigate, useParams } from "@tanstack/solid-router"
+import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { AlertCircle, Spinner } from "../../components/icons.tsx"
 import { Alert } from "../../components/ui/alert.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
@@ -44,10 +45,28 @@ export function Reader() {
         : undefined
     },
     async ({ account, id }) => {
+      // Asked for together, since each answer is a trip to a server that can
+      // be far away. Books that aren't comics answer with no pages.
+      const pagesAsked = pages(account, id)
+      const savedAsked = progress(account, id)
+      // A publication that can't be opened says why itself.
+      pagesAsked.catch(() => {})
+      savedAsked.catch(() => {})
+      // The page a comic opens at is asked for as soon as it's known, not
+      // after everything else has answered. The reader then finds it on its way.
+      void Promise.all([pagesAsked, savedAsked]).then(
+        ([list, { locator }]) => {
+          const finished = (locator?.locations?.totalProgression ?? 0) >= 1
+          const first = finished ? 0 : (comicPageIndex(locator, list.length) ?? 0)
+          const page = list[first]
+          if (page) loadImage(account, pagePath(id, page.index)).catch(() => {})
+        },
+        () => {},
+      )
       const detail = await publication(account, id)
       const [pageList, saved, beside, book] = await Promise.all([
-        comicFormats.includes(detail.format) ? pages(account, id) : Promise.resolve([]),
-        progress(account, id),
+        comicFormats.includes(detail.format) ? pagesAsked : [],
+        savedAsked,
         // What's either side of it in its series. Reading goes on without.
         besideInSeries(account, detail).catch(() => ({ previous: undefined, next: undefined })),
         // Named as the iOS app names its download, since a text file's
@@ -280,8 +299,10 @@ export type OpenedFile =
   | { kind: "book"; publication: Publication }
   | { kind: "pdf"; pdf: PdfDocument }
 
+const loadPdf = () => import("@readchek/reader/pdf")
+
 const pdfFiles = {
-  worker: `${import.meta.env.BASE_URL}pdfjs/pdf.worker.min.mjs`,
+  worker: pdfWorker,
   cMaps: `${import.meta.env.BASE_URL}pdfjs/cmaps/`,
   standardFonts: `${import.meta.env.BASE_URL}pdfjs/standard_fonts/`,
 }
@@ -305,12 +326,13 @@ export async function openBook(
           ? async (file) => ({ kind: "book", publication: await TextBook.markdown(file, fileName) })
           : format === "pdf"
             ? async (file) => {
-                // pdf.js loads only when a PDF opens.
-                const { PdfDocument } = await import("@readchek/reader/pdf")
+                const { PdfDocument } = await loadPdf()
                 return { kind: "pdf", pdf: await PdfDocument.open(file, pdfFiles) }
               }
             : undefined
   if (!open) return undefined
+  // pdf.js loads only when a PDF opens, while its file does.
+  if (format === "pdf") loadPdf().catch(() => {})
   const file = await loadFile(account, path)
   try {
     return await open(file)
