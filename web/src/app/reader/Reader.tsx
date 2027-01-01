@@ -1,4 +1,4 @@
-import { type JSX, Match, type Resource, Show, Switch } from "solid-js"
+import { type JSX, Match, type Resource, Show, Switch, onCleanup } from "solid-js"
 import { ApiError } from "../../api.ts"
 import { message } from "../../lib/message.ts"
 import { createResource } from "../../lib/resource.ts"
@@ -27,6 +27,7 @@ import { useTitle } from "../title.ts"
 import { publicationTitle, seriesTitle } from "../titles.ts"
 import { type BookSource, BookReader } from "./BookReader.tsx"
 import { loadImage } from "../images.ts"
+import { leaveFullScreen } from "./fullscreen.ts"
 import { mainId } from "../ScreenFocus.tsx"
 import { type ComicBook, ComicReader, type SeriesEntry, serverPages } from "./ComicReader.tsx"
 import { type Opening, opening, serverPositions } from "./unsent.ts"
@@ -271,6 +272,7 @@ export function ReadingScreen<T extends object>(props: {
   children: (opened: T) => JSX.Element
 }) {
   const said = () => words[props.unit]
+  onCleanup(leaveFullScreen)
   return (
     <main
       id={mainId}

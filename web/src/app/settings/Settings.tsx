@@ -175,8 +175,8 @@ export function Settings() {
               <span class="grid min-w-0 gap-0.5">
                 <ToggleLabel class="text-[15px]">Single-key shortcuts</ToggleLabel>
                 <ToggleDescription>
-                  / opens search, and + and − change a page's size. Turn them off if you control
-                  Chek with your voice.
+                  / opens search, + and − change a page's size, and F fills the screen. Turn them
+                  off if you control Chek with your voice.
                 </ToggleDescription>
               </span>
               <ToggleControl class="mt-0.5">
