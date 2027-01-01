@@ -1,7 +1,6 @@
 import type { JSX } from "solid-js"
 import { Link } from "@tanstack/solid-router"
-import { AlertCircle } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
+import { Failure } from "../components/Notice.tsx"
 import { buttonVariants } from "../components/ui/button.tsx"
 import { accountByKey } from "./accounts.ts"
 
@@ -34,14 +33,13 @@ export function SignInLink(props: {
 export function SignedOut(props: { server: string }) {
   return (
     <div class="grid gap-4">
-      <Alert variant="destructive">
-        <AlertCircle />
-        <p>
-          {accountByKey(props.server)
+      <Failure
+        error={
+          accountByKey(props.server)
             ? `You were signed out of ${props.server}.`
-            : `You're not signed in to ${props.server}.`}
-        </p>
-      </Alert>
+            : `You're not signed in to ${props.server}.`
+        }
+      />
       <SignInLink server={props.server} class={buttonVariants({ class: "justify-self-start" })}>
         Sign in
       </SignInLink>

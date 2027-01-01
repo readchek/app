@@ -1,10 +1,8 @@
 import { Match, Show, Switch, createMemo, createSignal, onCleanup } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { useParams } from "@tanstack/solid-router"
-import { AlertCircle, Search as SearchIcon } from "../../components/icons.tsx"
-import { ApiError } from "../../api.ts"
-import { Alert } from "../../components/ui/alert.tsx"
-import { Button } from "../../components/ui/button.tsx"
+import { Failure } from "../../components/Notice.tsx"
+import { Search as SearchIcon } from "../../components/icons.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
 import { accountKey, usableAccount } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
@@ -173,29 +171,5 @@ export function Library() {
         )}
       </Show>
     </Screen>
-  )
-}
-
-/**
- * Why something didn't load. With `retry` it offers to try again, unless
- * the server said that can't help: it's gone, or it needs a sign-in.
- */
-export function Failure(props: { error: unknown; retry?: () => void }) {
-  const canHelp = () =>
-    !(props.error instanceof ApiError && [401, 403, 404].includes(props.error.status))
-  return (
-    <div class="grid gap-4">
-      <Alert variant="destructive">
-        <AlertCircle />
-        <p>
-          {props.error instanceof Error ? props.error.message : "Something went wrong. Try again."}
-        </p>
-      </Alert>
-      <Show when={props.retry && canHelp()}>
-        <Button variant="outline" class="justify-self-start" onClick={() => props.retry!()}>
-          Try again
-        </Button>
-      </Show>
-    </div>
   )
 }

@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link, useParams } from "@tanstack/solid-router"
+import { Failure } from "../../components/Notice.tsx"
 import { Spinner } from "../../components/icons.tsx"
 import { Badge } from "../../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
@@ -9,7 +10,6 @@ import { announce, refocus } from "../../lib/announce.ts"
 import { type Account, host, usableAccount } from "../accounts.ts"
 import { Breadcrumbs, Screen } from "../AppShell.tsx"
 import { SignedOut } from "../SignedOut.tsx"
-import { Failure } from "../shared/Library.tsx"
 import {
   type ContentFormat,
   availableExtensions,

@@ -1,15 +1,15 @@
 import { For, Match, Switch } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
-import { AlertCircle, ChevronRight } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
+import { Failure } from "../components/Notice.tsx"
+import { ChevronRight } from "../components/icons.tsx"
 import { Badge } from "../components/ui/badge.tsx"
 import { buttonVariants } from "../components/ui/button.tsx"
-import { Skeleton } from "../components/ui/skeleton.tsx"
 import type { User } from "../api.ts"
 import { Heading, adminSession } from "./AdminShell.tsx"
 import { libraries, users } from "./api.ts"
-import { call, count, message } from "./util.ts"
+import { LoadingRows } from "./parts.tsx"
+import { call, count } from "./util.ts"
 
 export function Users() {
   const session = adminSession()
@@ -38,10 +38,7 @@ export function Users() {
       </Heading>
       <Switch>
         <Match when={people.error}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{message(people.error)}</p>
-          </Alert>
+          <Failure error={people.error} />
         </Match>
         <Match when={people()}>
           {(items) => (
@@ -75,19 +72,7 @@ export function Users() {
           )}
         </Match>
         <Match when={true}>
-          <div aria-busy="true" class="divide-y border-y">
-            <p class="sr-only" role="status">
-              Loading…
-            </p>
-            <For each={[0, 1, 2]}>
-              {() => (
-                <div class="grid gap-2 py-4">
-                  <Skeleton class="h-4 w-28" />
-                  <Skeleton class="h-4 w-44" />
-                </div>
-              )}
-            </For>
-          </div>
+          <LoadingRows widths={["w-28", "w-44"]} />
         </Match>
       </Switch>
     </>

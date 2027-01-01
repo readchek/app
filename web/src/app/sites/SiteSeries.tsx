@@ -1,8 +1,8 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/solid-router"
-import { AlertCircle, ArrowUpDown, Ellipsis } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
+import { Failure } from "../../components/Notice.tsx"
+import { ArrowUpDown, Ellipsis } from "../../components/icons.tsx"
 import { Badge } from "../../components/ui/badge.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import {
@@ -460,17 +460,14 @@ function SeriesBody(props: { account: Account; extensionId: string; series: Remo
         </div>
       </div>
       <Show when={groupFailed()}>
-        <Alert variant="destructive" class="mt-4">
-          <AlertCircle />
-          <p>Couldn't save whose releases come first. Try again.</p>
-        </Alert>
+        <Failure class="mt-4" error="Couldn't save whose releases come first. Try again." />
       </Show>
 
       <Show when={markFailed()}>
-        <Alert variant="destructive" class="mt-4">
-          <AlertCircle />
-          <p>Couldn't read the earlier chapters, so none were marked. Try again.</p>
-        </Alert>
+        <Failure
+          class="mt-4"
+          error="Couldn't read the earlier chapters, so none were marked. Try again."
+        />
       </Show>
 
       <Show when={above()}>

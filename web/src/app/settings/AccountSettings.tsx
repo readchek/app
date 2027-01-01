@@ -1,8 +1,10 @@
 import { For, type JSX, Match, Show, Switch, createSignal } from "solid-js"
+import { message } from "../../lib/message.ts"
+import { BusyButton } from "../../components/BusyButton.tsx"
+import { Failure, StatusNotice } from "../../components/Notice.tsx"
 import { createResource } from "../../lib/resource.ts"
+import { createTask } from "../../lib/task.ts"
 import { useNavigate, useParams } from "@tanstack/solid-router"
-import { AlertCircle, CheckCircle, Spinner } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
 import { Badge } from "../../components/ui/badge.tsx"
 import { Button } from "../../components/ui/button.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../../components/ui/text-field.tsx"
@@ -21,9 +23,6 @@ import {
 } from "./api.ts"
 import { Connect } from "./Connect.tsx"
 import { signOutOf } from "./Settings.tsx"
-
-const message = (error: unknown) =>
-  error instanceof Error ? error.message : "Something went wrong. Try again."
 
 /** One server's account: which series sites show, where you're signed in, and your password. */
 export function AccountSettings() {
@@ -162,10 +161,7 @@ function Devices(props: { account: Account }) {
     >
       <Switch>
         <Match when={list.error}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{message(list.error)}</p>
-          </Alert>
+          <Failure error={list.error} />
         </Match>
         <Match when={list()}>
           <>
@@ -187,18 +183,16 @@ function Devices(props: { account: Account }) {
                       </p>
                     </div>
                     <Show when={!session.current && !props.account.user.demo}>
-                      <Button
+                      <BusyButton
                         variant="ghost"
                         size="sm"
                         class="text-destructive"
                         disabled={ending() !== undefined}
                         onClick={() => void end(session)}
+                        busy={ending() === session.id}
                       >
-                        <Show when={ending() === session.id}>
-                          <Spinner />
-                        </Show>
                         Sign out<span class="sr-only"> {session.device ?? "Unnamed device"}</span>
-                      </Button>
+                      </BusyButton>
                     </Show>
                   </li>
                 )}
@@ -211,18 +205,16 @@ function Devices(props: { account: Account }) {
                 </Button>
               </Show>
               <Show when={others().length > 1 && !props.account.user.demo}>
-                <Button
+                <BusyButton
                   variant="outline"
                   size="sm"
                   class="text-destructive"
                   disabled={ending() !== undefined}
                   onClick={() => void endOthers()}
+                  busy={ending() === -1}
                 >
-                  <Show when={ending() === -1}>
-                    <Spinner />
-                  </Show>
                   Sign out every other device
-                </Button>
+                </BusyButton>
               </Show>
             </div>
           </>
@@ -235,10 +227,7 @@ function Devices(props: { account: Account }) {
         </Match>
       </Switch>
       <Show when={failure()}>
-        <Alert variant="destructive" class="mt-4">
-          <AlertCircle />
-          <p>{failure()}</p>
-        </Alert>
+        <Failure class="mt-4" error={failure()} />
       </Show>
     </Section>
   )
@@ -246,33 +235,26 @@ function Devices(props: { account: Account }) {
 
 /** Changing the password, which signs every other device out. */
 function Password(props: { account: Account }) {
-  const [busy, setBusy] = createSignal(false)
-  const [status, setStatus] = createSignal<{ text: string; saved: boolean }>()
+  const { busy, status, setStatus, run } = createTask()
 
-  const submit = async (event: SubmitEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const form = event.currentTarget as HTMLFormElement
     const data = new FormData(form)
     const current = String(data.get("current") ?? "")
     const next = String(data.get("new") ?? "")
     if (next !== String(data.get("confirm") ?? "")) {
-      setStatus({ text: "The new passwords don't match.", saved: false })
+      setStatus({ text: "The new passwords don't match.", ok: false })
       return
     }
-    setBusy(true)
-    setStatus(undefined)
-    try {
+    void run(async () => {
       await changePassword(props.account, current || undefined, next)
       form.reset()
       setStatus({
         text: "Your password is changed, and your other devices are signed out.",
-        saved: true,
+        ok: true,
       })
-    } catch (error) {
-      setStatus({ text: message(error), saved: false })
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -294,23 +276,10 @@ function Password(props: { account: Account }) {
           At least 8 characters. If you've only signed in with another service, leave the current
           password empty.
         </p>
-        <Show when={status()}>
-          {(shown) => (
-            <Alert
-              variant={shown().saved ? "success" : "destructive"}
-              role={shown().saved ? "status" : "alert"}
-            >
-              {shown().saved ? <CheckCircle /> : <AlertCircle />}
-              <p>{shown().text}</p>
-            </Alert>
-          )}
-        </Show>
-        <Button type="submit" class="w-full sm:w-auto sm:justify-self-start" disabled={busy()}>
-          <Show when={busy()}>
-            <Spinner />
-          </Show>
+        <StatusNotice status={status()} />
+        <BusyButton type="submit" class="w-full sm:w-auto sm:justify-self-start" busy={busy()}>
           Change password
-        </Button>
+        </BusyButton>
       </form>
     </Section>
   )
@@ -355,10 +324,7 @@ function Identities(props: { account: Account }) {
           </For>
         </ul>
         <Show when={failure()}>
-          <Alert variant="destructive" class="mt-4">
-            <AlertCircle />
-            <p>{failure()}</p>
-          </Alert>
+          <Failure class="mt-4" error={failure()} />
         </Show>
       </Section>
     </Show>

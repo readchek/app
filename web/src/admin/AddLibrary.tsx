@@ -1,9 +1,11 @@
 import { Match, Show, Switch, createSignal } from "solid-js"
 import { createResource } from "../lib/resource.ts"
 import { Link, useNavigate, useSearch } from "@tanstack/solid-router"
-import { AlertCircle, Spinner } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
-import { Button, buttonVariants } from "../components/ui/button.tsx"
+import { message } from "../lib/message.ts"
+import { createTask } from "../lib/task.ts"
+import { BusyButton } from "../components/BusyButton.tsx"
+import { StatusNotice } from "../components/Notice.tsx"
+import { buttonVariants } from "../components/ui/button.tsx"
 import { Checkbox, CheckboxLabel } from "../components/ui/checkbox.tsx"
 import {
   TextField,
@@ -27,7 +29,7 @@ import {
   sourceSettings,
 } from "./SourceFields.tsx"
 import { type NewLibrary, addLibrary, libraries } from "./api.ts"
-import { call, message } from "./util.ts"
+import { call } from "./util.ts"
 import { folderError, overlapping } from "./words.ts"
 
 type Kind = "folder" | SourceType
@@ -40,8 +42,7 @@ export function AddLibrary() {
   const [name, setName] = createSignal("")
   const [path, setPath] = createSignal("")
   const [writeProgress, setWriteProgress] = createSignal(true)
-  const [error, setError] = createSignal("")
-  const [busy, setBusy] = createSignal(false)
+  const { busy, status, setStatus, run } = createTask()
 
   // Only for a note beside the folder, so a failure is left unsaid.
   const [existing] = createResource(() => call(libraries(session)).catch(() => []))
@@ -56,25 +57,20 @@ export function AddLibrary() {
       : { name: name().trim(), ...sourceSettings(type, form, writeProgress()) }
   }
 
-  const submit = async (event: SubmitEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault()
-    setBusy(true)
-    setError("")
-    try {
-      const added = await call(
-        addLibrary(session, library(new FormData(event.currentTarget as HTMLFormElement))),
-      )
+    const asked = library(new FormData(event.currentTarget as HTMLFormElement))
+    void run(async () => {
+      const added = await call(addLibrary(session, asked)).catch((failure) => {
+        throw kind() === "folder"
+          ? new Error(folderError(message(failure), path().trim()))
+          : failure
+      })
       void navigate({
         to: "/admin/libraries/$libraryId",
         params: { libraryId: String(added.id) },
       })
-    } catch (failure) {
-      setError(
-        kind() === "folder" ? folderError(message(failure), path().trim()) : message(failure),
-      )
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -96,7 +92,7 @@ export function AddLibrary() {
           disabled={busy()}
           onChange={(value) => {
             setKind(value as Kind)
-            setError("")
+            setStatus(undefined)
           }}
         >
           <RadioGroupLabel class="mb-1">Where your library is</RadioGroupLabel>
@@ -160,19 +156,11 @@ export function AddLibrary() {
           </Show>
         </div>
 
-        <Show when={error()}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{error()}</p>
-          </Alert>
-        </Show>
+        <StatusNotice status={status()} />
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Button type="submit" class="w-full sm:w-auto sm:px-8" disabled={busy()}>
-            <Show when={busy()}>
-              <Spinner />
-            </Show>
+          <BusyButton type="submit" class="w-full sm:w-auto sm:px-8" busy={busy()}>
             {kind() === "folder" ? "Add library" : `Connect to ${source()}`}
-          </Button>
+          </BusyButton>
           <Link
             to="/admin/libraries"
             class={buttonVariants({ variant: "ghost", class: "w-full sm:w-auto" })}

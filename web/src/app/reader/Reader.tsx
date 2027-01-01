@@ -4,8 +4,8 @@ import { createResource } from "../../lib/resource.ts"
 import { DrmError, Epub, type Publication, TextBook } from "@readchek/reader"
 import type { PdfDocument } from "@readchek/reader/pdf"
 import { Link, useNavigate, useParams } from "@tanstack/solid-router"
-import { AlertCircle, Spinner } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
+import { Failure } from "../../components/Notice.tsx"
+import { Spinner } from "../../components/icons.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import { type Account, accountByKey, accountKey } from "../accounts.ts"
 import {
@@ -342,10 +342,7 @@ export function Message(props: {
   createReaderKeys({ close: useCloseReader() })
   return (
     <div class="mx-auto flex h-full max-w-md flex-col items-start justify-center gap-6 px-6">
-      <Alert variant="destructive">
-        <AlertCircle />
-        <p>{props.text}</p>
-      </Alert>
+      <Failure error={props.text} />
       <div class="flex flex-wrap gap-3">
         <Show when={props.retry}>
           {(retry) => <Button onClick={() => retry()()}>Try again</Button>}

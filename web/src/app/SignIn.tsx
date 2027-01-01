@@ -1,5 +1,8 @@
 import { Match, Show, Switch, createSignal, onMount } from "solid-js"
 import { useNavigate, useParams, useRouter, useSearch } from "@tanstack/solid-router"
+import { message } from "../lib/message.ts"
+import { BusyButton } from "../components/BusyButton.tsx"
+import { StatusNotice } from "../components/Notice.tsx"
 import {
   ApiError,
   type Session,
@@ -12,18 +15,14 @@ import {
   signInToDemo,
 } from "../api.ts"
 import { Page } from "../components/Page.tsx"
-import { AlertCircle, Spinner } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
+import { Spinner } from "../components/icons.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
 import { serverInfo } from "../admin/api.ts"
 import { createResource } from "../lib/resource.ts"
+import { createTask } from "../lib/task.ts"
 import { account, accountByKey, addAccount, host } from "./accounts.ts"
 import { Screen } from "./AppShell.tsx"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Something went wrong. Try again."
-}
 
 /** Fails after `ms`, for racing against a request that may never answer. */
 export function late<T>(ms: number): Promise<T> {
@@ -93,8 +92,7 @@ function SignInForm() {
   const params = useParams({ strict: false }) as () => { server?: string }
   const navigate = useNavigate()
   const router = useRouter()
-  const [error, setError] = createSignal("")
-  const [busy, setBusy] = createSignal(false)
+  const { busy, status, setStatus, run } = createTask()
 
   // Back to what was being opened: the screen that asked for the sign-in,
   // or the one this form stands in for while there's no account.
@@ -107,18 +105,11 @@ function SignInForm() {
     }
   }
 
-  const run = async (signingIn: () => Promise<Session>) => {
-    setBusy(true)
-    setError("")
-    try {
+  const enter = (signingIn: () => Promise<Session>) =>
+    run(async () => {
       addAccount(await signingIn())
       finish()
-    } catch (failure) {
-      setError(message(failure))
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
 
   // A sign-in link that's waiting for a yes. Anyone can write a link that
   // names any server, so nothing is asked of that server, and no account
@@ -136,12 +127,12 @@ function SignInForm() {
     try {
       setLink({ server: serverAddress(server), code })
     } catch (failure) {
-      setError(message(failure))
+      setStatus({ text: message(failure), ok: false })
     }
   })
 
   const addLinked = async (linked: { server: string; code: string }) => {
-    await run(async () => {
+    await enter(async () => {
       try {
         return await openLink(linked.server, linked.code)
       } catch (failure) {
@@ -157,7 +148,7 @@ function SignInForm() {
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const form = new FormData(event.currentTarget as HTMLFormElement)
-    void run(() =>
+    void enter(() =>
       signIn(
         bundled ? location.origin : serverAddress(String(form.get("server"))),
         String(form.get("name")).trim(),
@@ -170,16 +161,11 @@ function SignInForm() {
   if (demo) {
     return (
       <div class="grid gap-4">
-        <Show when={error()}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{error()}</p>
-          </Alert>
-        </Show>
+        <StatusNotice status={status()} />
         <Button
           class="w-full sm:w-auto sm:justify-self-start sm:px-8"
           disabled={busy()}
-          onClick={() => void run(signInToDemo)}
+          onClick={() => void enter(signInToDemo)}
         >
           Open the demo
         </Button>
@@ -211,12 +197,9 @@ function SignInForm() {
             </p>
           </Show>
           <div class="mt-2 flex flex-col gap-3 sm:flex-row">
-            <Button class="sm:px-8" disabled={busy()} onClick={() => void addLinked(linked())}>
-              <Show when={busy()}>
-                <Spinner />
-              </Show>
+            <BusyButton class="sm:px-8" onClick={() => void addLinked(linked())} busy={busy()}>
               Add server
-            </Button>
+            </BusyButton>
             <Button variant="outline" disabled={busy()} onClick={() => setLink(undefined)}>
               Cancel
             </Button>
@@ -254,22 +237,14 @@ function SignInForm() {
             <TextFieldLabel>Password</TextFieldLabel>
             <TextFieldInput type="password" autocomplete="current-password" />
           </TextField>
-          <Show when={error()}>
-            <Alert variant="destructive">
-              <AlertCircle />
-              <p>{error()}</p>
-            </Alert>
-          </Show>
-          <Button
+          <StatusNotice status={status()} />
+          <BusyButton
             type="submit"
             class="mt-2 w-full sm:w-auto sm:justify-self-start sm:px-8"
-            disabled={busy()}
+            busy={busy()}
           >
-            <Show when={busy()}>
-              <Spinner />
-            </Show>
             Sign in
-          </Button>
+          </BusyButton>
           <p class="text-sm text-muted-foreground">
             If you sign in to Chek with another service, set a password in the Chek app first.
           </p>

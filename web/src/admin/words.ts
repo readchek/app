@@ -1,8 +1,9 @@
 // Sentences the admin panel builds, kept apart from its screens so they can be tested.
 
 import { ApiError } from "../api.ts"
+import { message } from "../lib/message.ts"
 import type { Library, LibraryContents } from "./api.ts"
-import { count, message } from "./util.ts"
+import { count } from "./util.ts"
 
 /**
  * The server's answer to a folder it can't open, said for someone who

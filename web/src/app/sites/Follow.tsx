@@ -1,8 +1,8 @@
 import { Match, Show, Switch, createSignal } from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link } from "@tanstack/solid-router"
-import { AlertCircle, Bookmark, Spinner } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
+import { Failure } from "../../components/Notice.tsx"
+import { Bookmark, Spinner } from "../../components/icons.tsx"
 import { Button, buttonVariants } from "../../components/ui/button.tsx"
 import {
   Dialog,
@@ -127,10 +127,7 @@ export function Follow(props: { account: Account; extensionId: string; series: R
                   </DialogDescription>
                 </DialogHeader>
                 <Show when={error()}>
-                  <Alert variant="destructive">
-                    <AlertCircle />
-                    <p>{error()}</p>
-                  </Alert>
+                  <Failure error={error()} />
                 </Show>
                 <Switch>
                   <Match when={loaded().libraries.length > 1}>
