@@ -1,6 +1,6 @@
 {
   "What changed": 20,
-  "iOS app": 90,
+  "iOS app": { "chek-mac": 90, "xcode-27": 600 },
   "Web app": 30,
   "Web app in a browser": 90,
   "Android tests": 240,
