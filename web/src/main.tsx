@@ -196,7 +196,8 @@ const adminHome = createRoute({
   getParentRoute: () => admin,
   path: "/",
   beforeLoad: () => {
-    throw redirect({ to: "/admin/libraries", replace: true })
+    // The hash can hold a new server's setup token.
+    throw redirect({ to: "/admin/libraries", replace: true, hash: true })
   },
 })
 

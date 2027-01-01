@@ -316,6 +316,8 @@ function SignIn(props: { server: string; info: ServerInfo; onChange?: () => void
 function SetUp(props: { server: string }) {
   const navigate = useNavigate()
   const { busy, status, setStatus, run } = createTask()
+  // The link a new server logs brings its token along.
+  const token = new URLSearchParams(location.hash.slice(1)).get("setup") ?? ""
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault()
@@ -349,7 +351,7 @@ function SetUp(props: { server: string }) {
         lead={<>Claim {new URL(props.server).host} by making its first admin account.</>}
       />
       <form class="grid gap-4" onSubmit={submit}>
-        <TextField name="token" required>
+        <TextField name="token" defaultValue={token} required>
           <TextFieldLabel>Setup token</TextFieldLabel>
           <TextFieldInput
             autocomplete="off"
