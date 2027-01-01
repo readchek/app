@@ -11,7 +11,8 @@ let view
 let afterEnd
 let commentsLabel = null
 // A place asked for while the book is still opening, such as the server's, wins over the one it opened with.
-let pendingPlace = null
+// Null is the beginning, and undefined that nothing was asked for.
+let pendingPlace
 
 /** One source chapter's HTML, read as a book of one document. */
 class HtmlChapter {
@@ -89,7 +90,7 @@ function endElement(text, title, toward) {
 async function open(config) {
     view?.destroy()
     view = undefined
-    pendingPlace = null
+    pendingPlace = undefined
     try {
         const response = await fetch(config.url)
         if (!response.ok) throw new Error(`The file couldn't be read (${response.status}).`)
@@ -115,8 +116,8 @@ async function open(config) {
         const start = config.atEnd && last
             ? { href: last.href, type: last.type, locations: { progression: 1 } }
             : (config.start?.locations?.totalProgression ?? 0) >= 1 ? null : config.start ?? null
-        const place = pendingPlace ?? start
-        pendingPlace = null
+        const place = pendingPlace === undefined ? start : pendingPlace
+        pendingPlace = undefined
         view = new BookView(element, book, {
             location: (place) => send("location", {
                 locator: place.locator,
@@ -175,7 +176,10 @@ window.chek = {
         pendingPlace = locator
     },
     goToHref: (href) => view?.goToHref(href),
-    goToProgression: (total) => view?.goToProgression(total),
+    goToProgression: (total) => {
+        if (view) return view.goToProgression(total)
+        if (total === 0) pendingPlace = null
+    },
     chapterAt: (total) => send("chapterAt", { total, title: view?.chapterAt(total)?.title ?? null }),
     setPreferences: (preferences, background) => {
         setPageColors(background, preferences?.theme)

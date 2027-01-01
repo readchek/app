@@ -1,4 +1,4 @@
-// A ZIP reader over a Blob, enough for EPUB: it reads the central
+// A ZIP reader over a file's bytes, enough for EPUB: it reads the central
 // directory, then each entry on demand, inflating with the browser's own
 // DecompressionStream. Sizes and offsets come from the file, so each one is
 // checked against the archive and the limits before it's used.
@@ -10,19 +10,22 @@ const endSignature = 0x06054b50;
 const centralSignature = 0x02014b50;
 const localSignature = 0x04034b50;
 export class ZipArchive {
-    blob;
+    file;
     entries;
     limits;
-    constructor(blob, entries, limits) {
-        this.blob = blob;
+    constructor(file, entries, limits) {
+        this.file = file;
         this.entries = entries;
         this.limits = limits;
     }
     /** Reads the archive's directory. */
-    static async open(blob, limits = defaultZipLimits) {
+    static async open(source, limits = defaultZipLimits) {
+        const file = source instanceof Blob
+            ? { size: source.size, read: async (start, end) => source.slice(start, end) }
+            : source;
         // The end record sits in the last 22 bytes plus a comment of up to 64 KiB.
-        const tailStart = Math.max(0, blob.size - 22 - 0xffff);
-        const tail = new DataView(await blob.slice(tailStart).arrayBuffer());
+        const tailStart = Math.max(0, file.size - 22 - 0xffff);
+        const tail = new DataView(await (await file.read(tailStart, file.size)).arrayBuffer());
         let end = -1;
         for (let index = tail.byteLength - 22; index >= 0; index -= 1) {
             if (tail.getUint32(index, true) === endSignature) {
@@ -42,10 +45,13 @@ export class ZipArchive {
         if (count > limits.entries) {
             throw new ZipError(`The archive lists ${count} entries, more than the limit of ${limits.entries}.`);
         }
-        if (directoryOffset + directorySize > blob.size) {
+        if (directoryOffset + directorySize > file.size) {
             throw new ZipError("The archive's directory points past its end.");
         }
-        const directory = new DataView(await blob.slice(directoryOffset, directoryOffset + directorySize).arrayBuffer());
+        // The tail usually holds the whole directory already.
+        const directory = directoryOffset >= tailStart
+            ? new DataView(tail.buffer, directoryOffset - tailStart, directorySize)
+            : new DataView(await (await file.read(directoryOffset, directoryOffset + directorySize)).arrayBuffer());
         const decoder = new TextDecoder();
         const entries = new Map();
         let at = 0;
@@ -65,12 +71,12 @@ export class ZipArchive {
                 throw new ZipError("The archive's directory is damaged.");
             }
             const name = decoder.decode(new Uint8Array(directory.buffer, directory.byteOffset + at + 46, nameLength));
-            if (!name.endsWith("/") && offset < blob.size) {
+            if (!name.endsWith("/") && offset < file.size) {
                 entries.set(name, { method, compressedSize, size, offset });
             }
             at = nameEnd + extraLength + commentLength;
         }
-        return new ZipArchive(blob, entries, limits);
+        return new ZipArchive(file, entries, limits);
     }
     /** Every entry's path, in the order the directory lists them. */
     get paths() {
@@ -92,18 +98,24 @@ export class ZipArchive {
         if (entry.size > this.limits.entrySize) {
             throw new ZipError(`${path} is larger than the limit of ${this.limits.entrySize} bytes.`);
         }
-        const header = new DataView(await this.blob.slice(entry.offset, entry.offset + 30).arrayBuffer());
+        // The local header's name and extra field can differ in length from
+        // the directory's, so the data's start is read from it. Reading the
+        // data along with it, with room for a usual header, saves a trip
+        // when the file is still on a server.
+        const guess = Math.min(entry.offset + 30 + path.length * 3 + 64 + entry.compressedSize, this.file.size);
+        const piece = await this.file.read(entry.offset, guess);
+        const header = new DataView(await piece.slice(0, 30).arrayBuffer());
         if (header.byteLength < 30 || header.getUint32(0, true) !== localSignature) {
             throw new ZipError(`The archive's entry ${path} is damaged.`);
         }
-        // The local header's name and extra field can differ in length from
-        // the directory's, so the data's start is read from it.
         const start = entry.offset + 30 + header.getUint16(26, true) + header.getUint16(28, true);
         const end = start + entry.compressedSize;
-        if (end > this.blob.size) {
+        if (end > this.file.size) {
             throw new ZipError(`The archive's entry ${path} runs past its end.`);
         }
-        const data = this.blob.slice(start, end);
+        const data = end <= guess
+            ? piece.slice(start - entry.offset, end - entry.offset)
+            : await this.file.read(start, end);
         if (entry.method === 0) {
             // A stored entry is as long as its data, whatever size the directory gives.
             if (data.size > this.limits.entrySize) {
@@ -114,34 +126,43 @@ export class ZipArchive {
         if (entry.method !== 8) {
             throw new ZipError(`${path} uses a compression method the reader can't read.`);
         }
-        const stream = data.stream().pipeThrough(new DecompressionStream("deflate-raw"));
-        const chunks = [];
-        let total = 0;
-        const reader = stream.getReader();
-        for (;;) {
-            let chunk;
-            try {
-                chunk = await reader.read();
-            }
-            catch {
-                // Damaged or cut-short data: the stream fails with the
-                // runtime's own error, which says nothing about the entry.
-                throw new ZipError(`The archive's entry ${path} is damaged and can't be inflated.`);
-            }
-            if (chunk.done) {
-                break;
-            }
-            total += chunk.value.byteLength;
-            // The directory's size can lie; the inflated bytes can't.
-            if (total > this.limits.entrySize) {
-                await reader.cancel().catch(() => undefined);
-                throw new ZipError(`${path} inflates past the limit of ${this.limits.entrySize} bytes.`);
-            }
-            chunks.push(chunk.value);
-        }
+        const chunks = await inflate(data, "deflate-raw", this.limits.entrySize, `The archive's entry ${path}`);
         return new Blob(chunks, { type });
     }
     async text(path) {
         return (await this.read(path)).text();
     }
+}
+/** Inflates `data`, stopping as soon as it passes `limit`. `name` is what it is, for errors. */
+async function inflate(data, format, limit, name) {
+    const chunks = [];
+    let total = 0;
+    const reader = data.stream().pipeThrough(new DecompressionStream(format)).getReader();
+    for (;;) {
+        let chunk;
+        try {
+            chunk = await reader.read();
+        }
+        catch {
+            // Damaged or cut-short data: the stream fails with the
+            // runtime's own error, which says nothing about what it was.
+            throw new ZipError(`${name} is damaged and can't be inflated.`);
+        }
+        if (chunk.done) {
+            return chunks;
+        }
+        total += chunk.value.byteLength;
+        // The size a file gives can lie; the inflated bytes can't.
+        if (total > limit) {
+            await reader.cancel().catch(() => undefined);
+            throw new ZipError(`${name} inflates past the limit of ${limit} bytes.`);
+        }
+        chunks.push(chunk.value);
+    }
+}
+/** Inflates zlib data, such as an embedded font's, that should come to `size` bytes. */
+export async function inflateZlib(data, size) {
+    const blob = new Blob([data]);
+    const chunks = await inflate(blob, "deflate", size, "The data");
+    return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }

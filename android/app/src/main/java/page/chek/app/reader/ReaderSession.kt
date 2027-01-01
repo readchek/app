@@ -268,9 +268,13 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
         val remoteRevision = remote.revision
         val remoteLocator = remote.locator
         if (remoteLocator == null) {
+            revision = remoteRevision
+            if (wasMarkedUnread(remote, here)) {
+                startOver()
+                return
+            }
             // The server has no place. One that went up from here before was
             // lost there, as after a restore from a backup, so it goes again.
-            revision = remoteRevision
             if (here != null && (here.revision ?: 0) > 0) saveToServer(here.locator, immediately = true)
             return
         }
@@ -329,6 +333,17 @@ class ReaderSession(val item: ReadingItem, private val app: AppContainer, privat
                 chapter = item.chapter,
             ),
         )
+    }
+
+    /** Forgets this device's place, and goes to the beginning. */
+    private fun startOver() {
+        localSave?.cancel()
+        serverSave?.cancel()
+        keptPlace = null
+        app.progress.remove(item.ref.storageKey)
+        // Both: a view that opens later reads start.
+        start = null
+        navigator?.goToProgression(0.0)
     }
 
     fun keepThisDevice() {

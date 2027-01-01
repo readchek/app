@@ -78,6 +78,13 @@ struct ProgressSyncTests {
         #expect(ServerSync.answer(toServer: server(0, at: nil, device: nil), local: page(12), localRevision: 3) == .sendMine)
     }
 
+    /// Marking it as unread took the place away and counted the revision up.
+    @Test func openingWhatWasMarkedUnreadElsewhereStartsOver() {
+        #expect(ServerSync.answer(toServer: server(4, at: nil), local: page(12), localRevision: 3) == .startOver)
+        // Read here since, offline: that place is newer.
+        #expect(ServerSync.answer(toServer: server(4, at: nil), local: page(12), localRevision: 3, unsent: true) == .sendMine)
+    }
+
     /// A place read offline and never uploaded goes up the usual way.
     @Test func openingWithAPlaceNeverUploadedLeavesItToTheUsualUpload() {
         #expect(ServerSync.answer(toServer: server(0, at: nil, device: nil), local: page(12), localRevision: 0) == .nothing)

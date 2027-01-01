@@ -434,8 +434,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/readchek/chek-reader";
 			requirement = {
-				kind = upToNextMinorVersion;
-				minimumVersion = 0.4.0;
+				kind = revision;
+				revision = b46a1880b7d69e4969203b45fc40286add2225ad;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
