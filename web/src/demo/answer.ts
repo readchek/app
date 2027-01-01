@@ -240,13 +240,20 @@ export async function answer(request: Request, backend: Backend): Promise<Respon
       return series ? json(series) : missing()
     }
     if (parts[0] === "series" && parts[2] === "publications") {
-      const ids = catalog.seriesPublications[parts[1]!]
-      return ids
-        ? paged(
-            ids.map((id) => publications[id]),
-            url,
-          )
-        : missing()
+      const listed = catalog.seriesPublications[parts[1]!]
+      if (!listed) return missing()
+      const ids = url.searchParams.get("order") === "desc" ? [...listed].reverse() : listed
+      // The last publication of a page is the cursor for the next, so any
+      // of them finds what's beside it.
+      const cursor = url.searchParams.get("cursor")
+      const at = ids.findIndex((id) => String(id) === cursor)
+      const limit = Number(url.searchParams.get("limit") ?? 50) || 50
+      const items = cursor !== null && at < 0 ? [] : ids.slice(at + 1, at + 1 + limit)
+      const last = items[items.length - 1]
+      return json({
+        items: items.map((id) => publications[id]),
+        ...(last !== undefined && last !== ids[ids.length - 1] ? { nextCursor: String(last) } : {}),
+      })
     }
     if (parts[0] === "publications") {
       const id = parts[1]!

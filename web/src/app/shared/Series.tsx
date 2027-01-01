@@ -1,27 +1,41 @@
-import { For, type JSX, Match, Show, Switch, createMemo } from "solid-js"
+import {
+  For,
+  type JSX,
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  untrack,
+} from "solid-js"
 import { createResource } from "../../lib/resource.ts"
 import { Link, useParams } from "@tanstack/solid-router"
 import { Info } from "../../components/icons.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { Skeleton } from "../../components/ui/skeleton.tsx"
 import { cn } from "../../lib/cn.ts"
-import { accountByKey, accountKey } from "../accounts.ts"
+import { type Account, accountByKey, accountKey } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen, row } from "../AppShell.tsx"
 import {
   type PublicationSummary,
   comicFormats,
   continueReading,
   coverPath,
+  progress,
   series as getSeries,
   seriesPublications,
 } from "../client.ts"
 import { Cover } from "../Cover.tsx"
+import { placeOf } from "../known.ts"
 import { createPagedList } from "../paged.ts"
 import { Loading } from "../Shelf.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, titleFromFileName } from "../titles.ts"
 import { accountProblem, readableLibraries } from "./data.ts"
 import { Failure } from "./Library.tsx"
+import { readOn } from "./next.ts"
 
 /** A series: its cover and title, the button that picks up where you are, and its books. */
 export function Series() {
@@ -47,7 +61,7 @@ export function Series() {
     () => account() && info() && { account: account()!, id: info()!.libraryId },
     async ({ account, id }) => (await readableLibraries(account)).find((l) => l.id === id),
   )
-  // Where you are in the series, from what you're reading on the server.
+  // The book of it you read last and haven't finished, wherever it is in the series.
   const [reading] = createResource(
     () => account(),
     async (current) => {
@@ -61,8 +75,65 @@ export function Series() {
     return raw.includes(" ") ? raw : titleFromFileName(raw)
   }
   const progressOf = (publication: PublicationSummary) =>
-    reading()?.find((item) => item.publication.id === publication.id)?.progress
-  const nextUp = () => reading()?.[0]?.publication ?? books.items()[0]
+    account() && placeOf(account()!, publication.id)
+  const isFinished = (publication: PublicationSummary) =>
+    (progressOf(publication)?.locator?.locations?.totalProgression ?? 0) >= 1
+
+  // Older servers' lists leave out where you are, so it's asked for a book
+  // at a time. Continue Reading can't stand in: it leaves finished books out.
+  const asked = new Set<number>()
+  const [asking, setAsking] = createSignal(0)
+  const [placesFailed, setPlacesFailed] = createSignal(false)
+  const leaving = new AbortController()
+  onCleanup(() => leaving.abort())
+  const askPlaces = async (current: Account, wanted: PublicationSummary[]) => {
+    setAsking((count) => count + 1)
+    const next = async () => {
+      for (let book = wanted.shift(); book; book = wanted.shift()) {
+        await progress(current, book.id, leaving.signal)
+      }
+    }
+    try {
+      await Promise.all([next(), next(), next(), next(), next(), next()])
+    } catch {
+      wanted.length = 0
+      if (!leaving.signal.aborted) setPlacesFailed(true)
+    } finally {
+      setAsking((count) => count - 1)
+    }
+  }
+  createEffect(() => {
+    const current = account()
+    const unknown = books
+      .items()
+      .filter((book) => book.progress === undefined && !asked.has(book.id))
+      .filter((book) => !untrack(() => progressOf(book)))
+    if (!current || unknown.length === 0) return
+    for (const book of unknown) asked.add(book.id)
+    void untrack(() => askPlaces(current, unknown))
+  })
+
+  // The book you're partway through, or else the one after the last you
+  // finished, as in the iOS app. Undefined while that isn't known yet.
+  const nextUp = createMemo((): { book: PublicationSummary; label: string } | undefined => {
+    const started = reading()?.[0]?.publication
+    if (started) return { book: started, label: `Continue ${publicationTitle(started)}` }
+    if (reading.loading || asking() > 0) return undefined
+    const next = readOn(books.items(), isFinished, books.state() === "done")
+    if (!next) return undefined
+    const labels = {
+      start: "Start Reading",
+      next: `Read ${publicationTitle(next.book)}`,
+      again: "Read Again",
+    }
+    return { book: next.book, label: labels[next.why] }
+  })
+  // Every book so far is finished, so what's next is further down the list.
+  createEffect(() => {
+    const items = books.items()
+    if (books.state() !== "idle" || reading.loading || reading()?.length || asking() > 0) return
+    if (items.length > 0 && isFinished(items[items.length - 1]!)) void books.more()
+  })
   useTitle(() => (!account() || info.error ? "Series didn't open" : title()))
 
   const trail = (): Crumb[] => {
@@ -121,20 +192,30 @@ export function Series() {
               actions={
                 <Show
                   // Without knowing where you are, a button would start you over.
-                  when={!reading.error && nextUp()}
+                  when={!reading.error && !placesFailed() && nextUp()}
                   fallback={
-                    <Show when={reading.error}>
-                      <Failure error={new Error("Your place in this series couldn't be loaded.")} />
-                    </Show>
+                    <Switch>
+                      <Match when={reading.error || placesFailed()}>
+                        <Failure
+                          error={new Error("Your place in this series couldn't be loaded.")}
+                        />
+                      </Match>
+                      <Match when={books.items().length > 0 || books.state() === "loading"}>
+                        <Skeleton class="h-11 w-full rounded-full sm:w-48" />
+                      </Match>
+                    </Switch>
                   }
                 >
                   {(next) => (
                     <Link
                       to="/read/$server/$publicationId"
-                      params={{ server: accountKey(account()!), publicationId: String(next().id) }}
+                      params={{
+                        server: accountKey(account()!),
+                        publicationId: String(next().book.id),
+                      }}
                       class={buttonVariants({ class: "w-full sm:w-auto sm:px-8" })}
                     >
-                      {reading()?.length ? `Continue ${publicationTitle(next())}` : "Start Reading"}
+                      <span class="truncate">{next().label}</span>
                     </Link>
                   )}
                 </Show>

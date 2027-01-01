@@ -44,14 +44,11 @@ export function Reader() {
     },
     async ({ account, id }) => {
       const detail = await publication(account, id)
-      const [pageList, saved, series, book] = await Promise.all([
+      const [pageList, saved, beside, book] = await Promise.all([
         comicFormats.includes(detail.format) ? pages(account, id) : Promise.resolve([]),
         progress(account, id),
-        // The rest of its series, for what's either side of it. Reading goes on without.
-        seriesPublications(account, detail.series.id, { limit: 200 }).then(
-          (list) => list.items,
-          () => [],
-        ),
+        // What's either side of it in its series. Reading goes on without.
+        besideInSeries(account, detail).catch(() => ({ previous: undefined, next: undefined })),
         // Named as the iOS app names its download, since a text file's
         // name can become its title, and so the size of its pages.
         openBook(
@@ -61,7 +58,7 @@ export function Reader() {
           `${id}.${detail.format}`,
         ),
       ])
-      return { account, detail, pages: pageList, place: opening(account, id, saved), series, book }
+      return { account, detail, pages: pageList, place: opening(account, id, saved), beside, book }
     },
   )
 
@@ -137,16 +134,36 @@ type Opened = {
   pages: PageInfo[]
   /** Where it opens: the server's place, or one left unsent in this browser. */
   place: Opening
-  /** Its series' publications, in reading order; empty when they couldn't be asked for. */
-  series: PublicationSummary[]
+  /** What's either side of it in its series; nothing when that couldn't be asked for. */
+  beside: Beside
+}
+
+type Beside = { previous?: PublicationSummary; next?: PublicationSummary }
+
+/** The publications either side of one in its series, however long the series is. */
+async function besideInSeries(account: Account, detail: PublicationDetail): Promise<Beside> {
+  const ask = async (order: "asc" | "desc") =>
+    (
+      await seriesPublications(account, detail.series.id, {
+        cursor: String(detail.id),
+        limit: 1,
+        order,
+      })
+    ).items[0]
+  const [next, previous] = await Promise.all([ask("asc"), ask("desc")])
+  // A server from before `order` answers both with what's next, or with
+  // nothing at the series' end, so there the list itself says.
+  if (next?.id !== previous?.id) return { previous, next }
+  const { items } = await seriesPublications(account, detail.series.id, { limit: 200 })
+  const index = items.findIndex((item) => item.id === detail.id)
+  return index < 0 ? { next } : { previous: items[index - 1], next: items[index + 1] }
 }
 
 /** What's either side of a publication in its series, when it has company there. */
 function seriesNeighbors(opened: Opened, open: (id: number) => void): Neighbors | undefined {
-  const { account, detail, series } = opened
-  const index = series.findIndex((item) => item.id === detail.id)
+  const { account, beside } = opened
   // A book alone in its series has nothing to go on to or back to.
-  if (index < 0 || series.length < 2) return undefined
+  if (!beside.previous && !beside.next) return undefined
   const neighbor = (item: PublicationSummary | undefined): Neighbor | undefined =>
     item && {
       title: publicationTitle(item),
@@ -165,8 +182,8 @@ function seriesNeighbors(opened: Opened, open: (id: number) => void): Neighbors 
       },
     }
   return {
-    previous: neighbor(series[index - 1]),
-    next: neighbor(series[index + 1]),
+    previous: neighbor(beside.previous),
+    next: neighbor(beside.next),
     ending: "last",
     unit: "book",
   }
@@ -174,13 +191,26 @@ function seriesNeighbors(opened: Opened, open: (id: number) => void): Neighbors 
 
 /** A publication's series, for moving around it from the reader. */
 function seriesEntries(opened: Opened, open: (id: number) => void) {
-  if (opened.series.length < 2) return undefined
-  return async (): Promise<SeriesEntry[]> =>
-    opened.series.map((item) => ({
-      title: publicationTitle(item),
-      current: item.id === opened.detail.id,
-      open: () => open(item.id),
-    }))
+  const { account, detail, beside } = opened
+  if (!beside.previous && !beside.next) return undefined
+  return async (): Promise<SeriesEntry[]> => {
+    const entries: SeriesEntry[] = []
+    let cursor: string | undefined
+    // A bound, so a server that keeps answering can't keep this going for ever.
+    for (let pages = 0; pages < 50; pages++) {
+      const page = await seriesPublications(account, detail.series.id, { cursor, limit: 200 })
+      for (const item of page.items) {
+        entries.push({
+          title: publicationTitle(item),
+          current: item.id === detail.id,
+          open: () => open(item.id),
+        })
+      }
+      cursor = page.nextCursor
+      if (!cursor) break
+    }
+    return entries
+  }
 }
 
 /** A publication's pages, read with its place kept on the server. */
