@@ -1,23 +1,23 @@
-import { Show, createSignal } from "solid-js"
+import { BusyButton } from "../components/BusyButton.tsx"
+import { StatusNotice } from "../components/Notice.tsx"
 import { createResource } from "../lib/resource.ts"
+import { createTask } from "../lib/task.ts"
 import { bundled } from "../api.ts"
 import { forget } from "../session.ts"
-import { AlertCircle, ArrowUpRight, CheckCircle, Spinner } from "../components/icons.tsx"
-import { Alert } from "../components/ui/alert.tsx"
+import { ArrowUpRight } from "../components/icons.tsx"
 import { Button, buttonVariants } from "../components/ui/button.tsx"
 import { TextField, TextFieldInput, TextFieldLabel } from "../components/ui/text-field.tsx"
 import { Heading, adminSession } from "./AdminShell.tsx"
-import { Section } from "./LibraryDetail.tsx"
 import { changePassword, serverInfo } from "./api.ts"
-import { call, message } from "./util.ts"
+import { Section } from "./parts.tsx"
+import { call } from "./util.ts"
 
 export function Settings() {
   const session = adminSession()
   const [info] = createResource(() => serverInfo(session.server))
-  const [status, setStatus] = createSignal<{ text: string; ok: boolean }>()
-  const [busy, setBusy] = createSignal(false)
+  const { busy, status, setStatus, run } = createTask()
 
-  const submit = async (event: SubmitEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault()
     const element = event.currentTarget as HTMLFormElement
     const form = new FormData(element)
@@ -26,17 +26,11 @@ export function Settings() {
       setStatus({ text: "The new passwords don't match.", ok: false })
       return
     }
-    setBusy(true)
-    setStatus(undefined)
-    try {
+    void run(async () => {
       await call(changePassword(session, String(form.get("current")), next))
       element.reset()
       setStatus({ text: "Changed. Your other devices were signed out.", ok: true })
-    } catch (failure) {
-      setStatus({ text: message(failure), ok: false })
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -85,28 +79,15 @@ export function Settings() {
               <TextFieldLabel>New password again</TextFieldLabel>
               <TextFieldInput type="password" autocomplete="new-password" />
             </TextField>
-            <Show when={status()}>
-              {(shown) => (
-                <Alert
-                  variant={shown().ok ? "success" : "destructive"}
-                  role={shown().ok ? "status" : "alert"}
-                >
-                  {shown().ok ? <CheckCircle /> : <AlertCircle />}
-                  <p>{shown().text}</p>
-                </Alert>
-              )}
-            </Show>
-            <Button
+            <StatusNotice status={status()} />
+            <BusyButton
               type="submit"
               variant="outline"
               class="mt-2 w-full sm:w-auto sm:justify-self-start sm:px-8"
-              disabled={busy()}
+              busy={busy()}
             >
-              <Show when={busy()}>
-                <Spinner />
-              </Show>
               Change password
-            </Button>
+            </BusyButton>
           </form>
         </Section>
 

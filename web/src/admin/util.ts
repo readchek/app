@@ -1,10 +1,6 @@
 import { ApiError } from "../api.ts"
 import { forget } from "../session.ts"
 
-export function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Something went wrong. Try again."
-}
-
 /** Waits for an API call, and signs this tab out when the server no longer knows its session. */
 export async function call<T>(pending: Promise<T>): Promise<T> {
   try {

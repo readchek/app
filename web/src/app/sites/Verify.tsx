@@ -1,6 +1,6 @@
 import { Show, createSignal, onCleanup } from "solid-js"
-import { AlertCircle, Spinner } from "../../components/icons.tsx"
-import { Alert } from "../../components/ui/alert.tsx"
+import { Failure } from "../../components/Notice.tsx"
+import { Spinner } from "../../components/icons.tsx"
 import { Button } from "../../components/ui/button.tsx"
 import {
   Dialog,
@@ -161,10 +161,7 @@ export function Verify(props: {
         </DialogHeader>
 
         <Show when={error()}>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <p>{error()}</p>
-          </Alert>
+          <Failure error={error()} />
         </Show>
 
         <Show
