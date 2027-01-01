@@ -222,13 +222,25 @@ export type Series = {
   coverPublicationId: number | null
 }
 
+export const seriesSorts = ["title", "added", "read"] as const
+export type SeriesSort = (typeof seriesSorts)[number]
+
 export function librarySeries(
   account: Account,
   libraryId: number,
-  options: { cursor?: string; limit?: number } = {},
+  options: { sort?: SeriesSort; from?: string; cursor?: string; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<Page<Series>> {
   return get(account, `/api/v1/libraries/${libraryId}/series${query(options)}`, signal)
+}
+
+/**
+ * The letters a library's series start with, for `from` above. Servers up to
+ * 0.7.0 answer 404, and list series only by title from the first one.
+ */
+export async function seriesLetters(account: Account, libraryId: number): Promise<string[]> {
+  const path = `/api/v1/libraries/${libraryId}/series/letters`
+  return (await get<Page<string>>(account, path)).items
 }
 
 export function series(account: Account, id: number, signal?: AbortSignal): Promise<Series> {

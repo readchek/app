@@ -94,6 +94,32 @@ function paged<T>(items: T[], url: URL, fallback = 50): Response {
   })
 }
 
+/** The letter a title is listed under; `#` is all that sorts before A. */
+function letterOf(title: string): string {
+  const first = [...title.toLowerCase()][0] ?? ""
+  return first < "a" ? "#" : first.toUpperCase()
+}
+
+/** A library's series, which the snapshot has by title, in the order asked for. */
+function arranged(series: Series[], asked: URLSearchParams, { catalog, positions }: Backend) {
+  const sort = asked.get("sort")
+  if (sort !== "added" && sort !== "read") {
+    const from = asked.get("from")?.toLowerCase()
+    if (!from || from === "#") return series
+    return series.filter((one) => one.title.toLowerCase() >= from)
+  }
+  const books =
+    sort === "added"
+      ? catalog.recent
+      : Object.entries(positions.all())
+          .filter(([, progress]) => progress.locator)
+          .sort(([, a], [, b]) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
+          .map(([id]) => Number(id))
+  const first = new Set(books.map((id) => catalog.publications[id]?.series.id))
+  const placed = [...first].flatMap((id) => series.find((one) => one.id === id) ?? [])
+  return [...placed, ...series.filter((one) => !first.has(one.id))]
+}
+
 function file(backend: Backend, request: Request, path: string): Promise<Response> {
   const stored = backend.catalog.files[path]
   return stored ? backend.file(stored.name, request) : Promise.resolve(missing())
@@ -224,10 +250,15 @@ export async function answer(request: Request, backend: Backend): Promise<Respon
 
     if (parts[0] === "libraries" && parts[2] === "series" && parts.length === 3) {
       const id = Number(parts[1])
-      return paged(
-        catalog.series.filter((series) => series.libraryId === id),
-        url,
-      )
+      const series = catalog.series.filter((series) => series.libraryId === id)
+      return paged(arranged(series, url.searchParams, backend), url)
+    }
+    if (parts[0] === "libraries" && parts[2] === "series" && parts[3] === "letters") {
+      const id = Number(parts[1])
+      const letters = catalog.series
+        .filter((series) => series.libraryId === id)
+        .map((series) => letterOf(series.title))
+      return json({ items: [...new Set(letters)] })
     }
     // Every file in the demo's libraries reads, so a scan left none out.
     if (parts[0] === "libraries" && parts[2] === "scan" && parts[3] === "failures") {

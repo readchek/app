@@ -95,3 +95,39 @@ test("finds what's either side of a book by its id, as the server does", async (
   expect(await ids("?limit=1&cursor=5&order=desc")).toEqual([[7], undefined])
   expect(await ids("?limit=1&cursor=7&order=desc")).toEqual([[], undefined])
 })
+
+test("sorts a library's series and starts them at a letter, as the server does", async () => {
+  const series = ["7 Seas", "Ash", "Moss"].map((title, index) => ({
+    id: index + 1,
+    libraryId: 1,
+    title,
+  }))
+  const library = {
+    ...backend,
+    catalog: {
+      series,
+      recent: [30, 20, 31],
+      publications: Object.fromEntries(
+        [10, 20, 30, 31].map((id) => [id, { id, series: { id: Math.floor(id / 10) } }]),
+      ),
+    } as unknown as Catalog,
+    positions: {
+      all: () => ({ 20: { revision: 1, locator: {}, device: null, updatedAt: "2027-01-01" } }),
+      save: () => {},
+    },
+  } as unknown as Parameters<typeof answer>[1]
+  const ask = async (path: string) => {
+    const response = await answer(
+      new Request(`https://demo.test/api/v1/libraries/1/series${path}`),
+      library,
+    )
+    return ((await response.json()) as { items: ({ title: string } | string)[] }).items.map(
+      (item) => (typeof item === "string" ? item : item.title),
+    )
+  }
+  expect(await ask("/letters")).toEqual(["#", "A", "M"])
+  expect(await ask("")).toEqual(["7 Seas", "Ash", "Moss"])
+  expect(await ask("?from=M")).toEqual(["Moss"])
+  expect(await ask("?sort=added")).toEqual(["Moss", "Ash", "7 Seas"])
+  expect(await ask("?sort=read")).toEqual(["Ash", "7 Seas", "Moss"])
+})
