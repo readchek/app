@@ -30,6 +30,20 @@ export async function openFile(account: Account, path: string): Promise<Blob | A
   )
 }
 
+/** Saves a file from the account's server to the person's own downloads, as `name`. */
+export async function saveFile(account: Account, path: string, name: string) {
+  const answer = await ask(account, path)
+  // Not kept here as well: it's theirs now, and a comic can be huge.
+  const file = answer instanceof Blob ? answer : await answer.blob().catch(() => undefined)
+  if (!file) throw unreachable()
+  const link = document.createElement("a")
+  link.href = URL.createObjectURL(file)
+  link.download = name
+  link.click()
+  // Browsers that ask where to save it read the address only after that.
+  setTimeout(() => URL.revokeObjectURL(link.href), 10 * 60 * 1000)
+}
+
 /** The kept copy of a file, or the server's answer with a new one. */
 async function ask(account: Account, path: string): Promise<Blob | Response> {
   const url = `${account.server}${path}`

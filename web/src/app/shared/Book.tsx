@@ -3,11 +3,13 @@ import { createResource } from "../../lib/resource.ts"
 import { createTask } from "../../lib/task.ts"
 import { Link, useParams } from "@tanstack/solid-router"
 import { Failure, StatusNotice } from "../../components/Notice.tsx"
+import { Spinner } from "../../components/icons.tsx"
 import { buttonVariants } from "../../components/ui/button.tsx"
 import { accountKey } from "../accounts.ts"
 import { Breadcrumbs, type Crumb, Screen } from "../AppShell.tsx"
-import { coverPath, progress, publication } from "../client.ts"
+import { type PublicationDetail, coverPath, progress, publication } from "../client.ts"
 import { Cover } from "../Cover.tsx"
+import { saveFile } from "../files.ts"
 import { SignedOut } from "../SignedOut.tsx"
 import { useTitle } from "../title.ts"
 import { progressCaption, publicationTitle, seriesTitle } from "../titles.ts"
@@ -47,6 +49,16 @@ export function Book() {
       await markBook(account()!, Number(params().publicationId), as)
       await refetch()
     })
+
+  const saving = createTask()
+  // A comic whose pages come from a site or another server has no file, and
+  // the demo has only what its books need to open.
+  const canSave = (detail: PublicationDetail) =>
+    detail.available && detail.format !== "remote" && !account()?.user.demo
+  const save = (detail: PublicationDetail) =>
+    saving.run(() =>
+      saveFile(account()!, `/api/v1/publications/${detail.id}/file`, downloadName(detail)),
+    )
 
   useTitle(() => {
     if (!account() || book.error) return "Book didn't open"
@@ -136,8 +148,9 @@ export function Book() {
                       title={publicationTitle(detail())}
                       canFinish={!isFinished(loaded().saved)}
                       canUnread={Boolean(loaded().saved.locator)}
-                      disabled={marking.busy()}
+                      disabled={marking.busy() || saving.busy()}
                       onMark={(as) => void mark(as)}
+                      onDownload={canSave(detail()) ? () => void save(detail()) : undefined}
                     />
                   </div>
                 }
@@ -145,6 +158,17 @@ export function Book() {
                 <Show when={marking.status()}>
                   <div class="mb-4">
                     <StatusNotice status={marking.status()} />
+                  </div>
+                </Show>
+                <Show when={saving.busy()}>
+                  <p role="status" class="mb-4 flex items-center gap-2.5 text-[15px]">
+                    <Spinner class="size-[18px] text-link" />
+                    Downloading…
+                  </p>
+                </Show>
+                <Show when={saving.status()}>
+                  <div class="mb-4">
+                    <StatusNotice status={saving.status()} />
                   </div>
                 </Show>
                 <Show when={detail().description}>
@@ -173,6 +197,16 @@ export function Book() {
       </Switch>
     </Screen>
   )
+}
+
+/** What a book's file is called once it's saved: its title, or its series and number, with what it is. */
+function downloadName(detail: PublicationDetail): string {
+  const title = publicationTitle(detail)
+  const series = seriesTitle(detail)
+  const name = series && !title.includes(series) ? `${series} - ${title}` : title
+  // What Windows, the strictest, doesn't allow in a name.
+  const safe = name.replace(/[<>:"/\\|?*\p{Cc}]+/gu, " ").trim()
+  return `${safe.slice(0, 150) || detail.id}.${detail.format === "markdown" ? "md" : detail.format}`
 }
 
 /** Everyone credited other than the authors, one row per role, in the order the file first names each. */
